@@ -1,0 +1,12 @@
+{
+  "DiskNumber": 3,
+  "VpnAddress": "vpn.example.com",
+  "RdpServer": "rds01.example.local",
+  "RdpDomain": "EXAMPLE",
+  "RdpClient": "freerdp",
+  "AdminPassword": "BitteAendern-Admin1",
+  "UserPassword": "BitteAendern-User1",
+  "CiscoPackage": "C:\\Pfad\\cisco-secure-client-linux64-5.1.x-predeploy-k9.tar.gz",
+  "CiscoProfile": "C:\\Pfad\\Firma_VPN.xml",
+  "ProtectInstalled": true
+}

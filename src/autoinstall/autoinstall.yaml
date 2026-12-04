@@ -1,0 +1,78 @@
+#cloud-config
+# =============================================================================
+#  xubuntu-thinclient-builder - Autoinstall-Konfiguration (Subiquity, version 1)
+#
+#  Diese Datei ist eine VORLAGE. Build-ThinClientStick.ps1 ersetzt die Platzhalter (doppeltes At-Zeichen)
+#  und legt sie als /autoinstall.yaml in die Wurzel der Boot-Partition (TCBOOT). Dort sucht
+#  Subiquity laut offizieller Doku ("root of the installation medium").
+#
+#  Die Platzhalter tc-placeholder-hostname / /dev/tc-placeholder-disk werden ZUR LAUFZEIT von early.sh
+#  ersetzt. Subiquity liest /autoinstall.yaml nach den early-commands neu ein (dokumentiert).
+#  Die Platzhalter sind absichtlich gueltige Werte, damit die erste Schema-Pruefung besteht.
+# =============================================================================
+autoinstall:
+  version: 1
+
+  # Keine interaktiven Abschnitte -> keine Rueckfragen.
+  interactive-sections: []
+
+  # Installer nicht aus dem Netz aktualisieren (reproduzierbar; vom Stick getestete Version).
+  refresh-installer:
+    update: false
+
+  # Xubuntu-Standardinstallation. Die ID prueft das Build-Skript gegen casper/install-sources.yaml.
+  source:
+    id: "@@SOURCE_ID@@"
+    search_drivers: false
+
+  locale: de_DE.UTF-8
+  keyboard:
+    layout: de
+  timezone: Europe/Berlin
+
+  # "admin" ist in Subiquity reserviert (siehe docs/RECHERCHE.md). Deshalb wird hier
+  # "tcsetup" angelegt; late.sh benennt den Benutzer im Zielsystem in "admin" um.
+  identity:
+    realname: Administrator
+    username: tcsetup
+    hostname: tc-placeholder-hostname
+    password: "@@ADMIN_HASH@@"
+
+  # openssh-server installieren (benoetigt Netz). Passwort-Login per SSH aus.
+  ssh:
+    install-server: true
+    allow-pw: false
+
+  # Standardlayout des Desktop-Installers ("Festplatte loeschen"): direct = ext4 ohne LVM.
+  # Die Platte bestimmt early.sh (groesste interne, nie USB, nie das Boot-Medium).
+  storage:
+    layout:
+      name: direct
+      match:
+        path: /dev/tc-placeholder-disk
+
+  codecs:
+    install: false
+  drivers:
+    install: false
+
+  # Alle verfuegbaren Updates schon waehrend der Installation einspielen.
+  updates: all
+
+  packages:
+@@PACKAGES@@
+
+  early-commands:
+    # Daten-Partition TCDATA (auf dem Stick) suchen und beschreibbar einhaengen. Die Skripte
+    # werden nach /run/tc/scripts (RAM) kopiert und von dort ausgefuehrt - sonst haelt bash die
+    # Skriptdatei offen und der Stick liesse sich am Ende nicht sauber aushaengen.
+    - ["/bin/sh", "-c", "mkdir -p /run/tcdata /run/tc && dev=$(blkid -t LABEL=TCDATA -o device | head -n1) && [ -n \"$dev\" ] && mount -o rw,flush,noatime \"$dev\" /run/tcdata && rm -rf /run/tc/scripts && cp -r /run/tcdata/payload/scripts /run/tc/scripts"]
+    - ["/bin/bash", "/run/tc/scripts/early.sh"]
+
+  late-commands:
+    - ["/bin/bash", "/run/tc/scripts/late.sh"]
+
+  error-commands:
+    - ["/bin/bash", "-c", "[ -f /run/tc/scripts/error.sh ] && /bin/bash /run/tc/scripts/error.sh; true"]
+
+  shutdown: reboot

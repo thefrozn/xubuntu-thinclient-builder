@@ -1,0 +1,14 @@
+# Niemals einchecken: ISOs, Cisco-Pakete (Lizenz!), Profile, Schluessel, Reports, Test-VHDX
+*.iso
+*.iso.part
+*.vhdx
+*.tar.gz
+*.tgz
+*.deb
+reports/
+*_ed25519
+*_ed25519.pub
+known_hosts
+tests/*.json
+!tests/example-config.json
+.claude/settings.local.json

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Firmen-PC
+Comment=VPN prüfen und Verbindung zum Firmen-PC (RDP) starten
+Exec=/usr/local/lib/thinclient/kiosk.sh --once
+Icon=computer
+Terminal=false
+Categories=Network;RemoteAccess;

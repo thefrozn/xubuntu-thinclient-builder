@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- xubuntu-thinclient-builder: kein Dialog beim Anschliessen eines Monitors;
+     die Anordnung uebernimmt /usr/local/lib/thinclient/displays.sh (xrandr). -->
+<channel name="displays" version="1.0">
+  <property name="Notify" type="int" value="0"/>
+  <property name="AutoEnableProfiles" type="bool" value="false"/>
+</channel>

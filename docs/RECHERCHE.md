@@ -1,0 +1,114 @@
+# Recherche-Ergebnisse (Stand: 2026-12-04)
+
+Hier steht, was **geprüft** ist und was **noch offen** ist.
+Bitte nichts als Tatsache übernehmen, was unter „Offen“ steht. Das muss erst in der VM getestet werden.
+
+## Geprüft
+
+### Xubuntu-Version und ISO
+- Neueste LTS: **Xubuntu 26.04.1** („resolute“), veröffentlicht am 2026-08-26.
+  Quelle: https://cdimage.ubuntu.com/xubuntu/releases/26.04.1/release/
+- Neben den Versionen liegen dort auch `26.10/` und `27.04/`. Das sind keine LTS-Versionen.
+  LTS heißt: gerade Jahreszahl und `.04`. Das Build-Skript filtert danach.
+- Datei: `xubuntu-26.04.1-desktop-amd64.iso`, 4,8 GB.
+  SHA256 laut SHA256SUMS: `0cd5160f72ae6b7a26be7a29248b60cbd579b9e6aa8fbd274e95264da0ade43d`
+- **Stolperfalle:** `Invoke-WebRequest` liefert SHA256SUMS und `.list` als **Byte-Array**
+  (Content-Type octet-stream). Deshalb mit `[Text.Encoding]::UTF8.GetString()` dekodieren.
+- Laut `.list` enthält das ISO u. a.:
+  - `casper/install-sources.yaml`
+  - **mehrschichtige Squashfs-Dateien** (`minimal.squashfs`, `minimal.standard.squashfs`,
+    `minimal.standard.live.squashfs`)
+  - `EFI/boot/bootx64.efi` (shim), `grubx64.efi`, `mmx64.efi`
+  - `boot/grub/grub.cfg`
+  - `.disk/info`
+  - Daraus folgt: Es ist der neue **Subiquity-basierte Installer**, nicht Ubiquity.
+
+### Installer
+- Ab Xubuntu 24.04 gilt: „Ubiquity has been replaced by the Flutter-based Ubuntu Installer
+  (ubuntu-desktop-provision)“. Quelle: https://xubuntu.org/releasedocs/24.04/release-notes/
+- ubuntu-desktop-provision ist die Flutter-Oberfläche. Im Hintergrund arbeitet **Subiquity**.
+  Quelle: https://github.com/canonical/ubuntu-desktop-provision
+- Laut Subiquity 24.04.1 Release Notes funktioniert Autoinstall für Desktop und Flavors, **ausdrücklich
+  auch für Xubuntu**. Quelle: https://discourse.ubuntu.com/t/subiquity-24-04-1-has-been-released-to-the-stable-channel/44493
+
+### Autoinstall (offizielle Doku)
+Quellen:
+- https://canonical-subiquity.readthedocs-hosted.com/en/latest/tutorial/providing-autoinstall.html
+- https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html
+- https://canonical-subiquity.readthedocs-hosted.com/en/latest/explanation/zero-touch-autoinstall.html
+
+Was dort steht:
+- **Suchreihenfolge:** 1. Kernel-Kommandozeile (`subiquity.autoinstallpath=`), 2. Wurzel des
+  Installationssystems, 3. cloud-config, 4. **Wurzel des Installationsmediums** (das Verzeichnis
+  mit `casper/`), dort als Datei `autoinstall.yaml`.
+- **Bestätigungsabfrage** („Continue with autoinstall? (yes|no)“): Sie erscheint vor dem Schreiben
+  auf die Platte, **außer** das Wort `autoinstall` steht auf der Kernel-Kommandozeile.
+- Die Konfiguration liegt im Live-System unter **`/autoinstall.yaml`** (egal woher sie stammt).
+  Sie wird **nach den early-commands neu eingelesen**. Early-commands dürfen sie also ändern.
+  Darüber setzen wir Zielplatte und Hostnamen dynamisch.
+- **Source-IDs:** Xubuntu-Desktop-ISO: `xubuntu-desktop` (Standard) und `xubuntu-desktop-minimal`.
+  Prüfen lässt sich das über `casper/install-sources.yaml` im ISO.
+  Das Build-Skript liest die Datei aus und bricht ab, wenn die ID fehlt.
+- `storage.match` kennt die Schlüssel `path`, `model`, `vendor`, `serial`, `ssd`,
+  `size: largest|smallest` und `install-media`. Laut Doku liefern `size` und `ssd` nie das
+  Installationsmedium. Wir verlassen uns trotzdem nicht darauf und setzen `path` explizit.
+- `identity` (ein Benutzer, Passwort als Hash) ist Pflicht, außer `user-data` ist gesetzt.
+- `ssh.install-server` braucht auf dem Desktop-ISO **Zugriff aufs Ubuntu-Archiv**, also Netzwerk.
+- `late-commands` laufen im Installer, das Zielsystem ist unter `/target` eingehängt.
+  `curtin in-target -- <cmd>` führt Befehle im Zielsystem aus.
+- `error-commands`: Logs liegen unter `/var/log/installer`.
+- `shutdown: reboot` ist der Standard. In einem Discourse-Thread wird berichtet, dass `poweroff`
+  auf dem Desktop nicht funktioniert.
+- `updates: security|all`: wird vor dem Neustart angewendet.
+- Bei `kernel` installiert der Desktop standardmäßig die HWE-Variante.
+
+### Pakete in 26.04 (resolute)
+Quelle: https://packages.ubuntu.com/resolute/
+
+| Paket | Bereich | Hinweise |
+|---|---|---|
+| `freerdp3-x11` | universe | 3.32.2; Übergangspaket, Binary: `/usr/bin/xfreerdp3` |
+| `remmina` | main | 1.4.43 |
+| `remmina-plugin-rdp` | main | |
+| `zenity` | main | 4.2.1 |
+
+### FreeRDP
+- `/args-from:file|stdin|fd:<n>|env:<name>`: liest die Kommandozeile ein, ein Argument pro Zeile,
+  und lässt sich nicht mit anderen Argumenten kombinieren. Wir nutzen das, damit das Passwort nicht
+  in `ps` sichtbar ist. Quelle: https://man.archlinux.org/man/xfreerdp3.1.en
+
+### Benutzername „admin“ ist in Subiquity RESERVIERT (wichtig!)
+- In https://raw.githubusercontent.com/canonical/subiquity/main/reserved-usernames steht `admin`.
+  `user` steht dort nicht.
+- In `subiquity/server/controllers/identity.py` ruft `load_autoinstall_data()`
+  `validate_username()` auf und wirft bei reservierten Namen `AutoinstallError`.
+  Mit `identity.username: admin` bricht das Autoinstall also ab.
+- **Lösung:** `identity` legt den Hilfsbenutzer `tcsetup` an (Passwort-Hash von admin).
+  `late.sh` benennt ihn im Zielsystem mit `usermod -l admin -d /home/admin -m` und
+  `groupmod -n admin` um. Danach werden auch subuid/subgid und AccountsService angepasst.
+  Den Benutzer `user` legt `late.sh` selbst per `useradd` an.
+
+## Offen: muss in der VM oder auf echter Hardware geprüft werden
+1. **Startet der Xubuntu-Live-Desktop den Installer bei Autoinstall automatisch**, und läuft er ohne
+   Klick durch? Laut Doku ja, ein Xubuntu-spezifischer Praxistest fehlt aber.
+2. Ist `/cdrom` im Live-System das eingehängte Medium? Das ist der Casper-Standard, für 26.04 aber
+   nicht ausdrücklich dokumentiert. Unser Design hängt davon nicht ab: Die Daten-Partition wird
+   über das Label `TCDATA` gefunden.
+3. Startet der Desktop-Installer nach den late-commands **automatisch neu**, oder wartet er auf
+   „Jetzt neu starten“? Zur Absicherung setzen wir einen systemd-Timer, der nach 120 s neu startet.
+4. Wo liegt bei Cisco Secure Client 5.x unter Linux die Benutzer-Präferenzdatei mit
+   `DefaultHostName`? Wir schreiben `~/.anyconnect` **und** `~/.cisco/vpn/.anyconnect`.
+   Dazu gibt es keine offizielle Doku.
+5. Wird `AutoConnectOnStart` (Benutzer-Präferenz) unter Linux von `vpnui` beachtet?
+   Dazu gibt es keine offizielle Doku. Wenn nicht, muss der Benutzer einmal auf „Connect“ klicken.
+6. Remmina: Beendet sich `remmina -c datei.remmina` nach dem Ende der Verbindung?
+   Und funktionieren `viewmode=4` und `multimon=1` über beide Monitore?
+7. Xfce 4.20: Welche Werte hat die Property `displays:/Notify`? Wir setzen 0.
+8. ~~Ist `admin` reserviert?~~ Geklärt, siehe unten.
+9. ~~Dateien > 4 GB im ISO?~~ Geklärt: Die größte Datei hat 1984 MB (siehe STATUS.md).
+10. Enthält das signierte `EFI/boot/grubx64.efi` des ISOs das `ext2`-Modul, damit der GRUB-Schutz
+    `/etc/thinclient-builder.installed` auf der internen ext4-Platte findet? Laut Ubuntu-Build-Skripten
+    ist es eingebaut, auf dem 26.04-ISO ist das aber nicht geprüft. Wird die Datei nicht gefunden,
+    installiert GRUB wie bei einem neuen Gerät. Fehlerverhalten: wie in der Anforderung.
+11. Funktioniert `xfreerdp3 /args-from:stdin` mit FreeRDP 3.32 wie dokumentiert?
+12. Zeigt das Xubuntu-Live-System die VT-Ausgabe (`chvt 8`) über der grafischen Oberfläche an?
