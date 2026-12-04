@@ -29,7 +29,7 @@ Letzte Aktualisierung: 2026-12-04
 - [x] Parser PS 5.1 + 7: 0 Fehler. `bash -n`: OK. `tests/Test-BuildFunctions.ps1 -Online`: alle Tests grün.
       YAML-Parser-Test übersprungen, weil hier kein Python vorhanden ist.
 - [x] README.md (deutsch), `.gitattributes`, `.gitignore`
-- [ ] GitHub-Repo `thefrozn/xubuntu-thinclient-builder` (öffentlich) anlegen und pushen
+- [x] GitHub-Repo https://github.com/thefrozn/xubuntu-thinclient-builder (öffentlich) angelegt und gepusht
 - [ ] **Echter Stick-Build** (braucht Admin und einen USB-Stick). Ungetestet sind: Partitionierung,
       robocopy, ESP-Markierung per diskpart.
 - [ ] **VM-Test** (Hyper-V Gen2, Secure Boot „Microsoft UEFI CA“) → Anleitung in README Abschnitt 5
@@ -37,7 +37,7 @@ Letzte Aktualisierung: 2026-12-04
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
 
 ## Nächster Schritt
-Commit und Push. Danach braucht der Auftraggeber Hyper-V (Admin + Neustart), dann folgt der VM-Test
+Der Code ist auf GitHub. Danach braucht der Auftraggeber Hyper-V (Admin + Neustart), dann folgt der VM-Test
 nach README Abschnitt 5. Beim Test besonders auf die offenen Punkte in RECHERCHE.md achten.
 
 ## Unabhängiges Code-Review (2026-12-04): umgesetzt
