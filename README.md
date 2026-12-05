@@ -94,7 +94,9 @@ Beschrifte den Stick, z. B. mit **„LÖSCHT PC!“**.
 4. Nach dem Start erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt den Namen
    des Geräts und die Platte, die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange
    drücken), löscht die Platte.** Wenn du nichts tust, läuft die Installation.
-5. Warte. Die Installation läuft allein, je nach Internet ca. 15–40 Minuten.
+5. Warte. Die Installation läuft allein, je nach Internet ca. 15–40 Minuten. Du siehst dabei den
+   Xubuntu-Desktop, aber **kein Installer-Fenster**. Das ist normal: Installiert wird im Hintergrund.
+   Nichts anklicken.
 6. Am Ende steht 10 Minuten lang der **Report** mit Countdown am Bildschirm:
    *„Installation abgeschlossen. Gerät schaltet sich aus. Stick abziehen, dann einschalten.“*
    Danach **schaltet sich das Gerät aus**. Mit einer beliebigen Taste geht es sofort.
