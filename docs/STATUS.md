@@ -57,8 +57,15 @@ Letzte Aktualisierung: 2026-12-05
       Geheimnis-Prüfung OK. **Fehler:** Zeitzone UTC und Oberfläche Englisch (cloud-init abgeschaltet)
       → in `late.sh` behoben, Nachtest folgt. Kosmetik: Host-Key-Kommentar `root@xubuntu`,
       early.sh loggt in UTC. Kopie des Reports (ohne privaten Schlüssel): lokale Kopie beim Auftraggeber.
-- [ ] **Funktionstest 2** (Nachtest Sprache/Zeitzone) – zusammen mit dem Performancetest.
-- [ ] **Performancetest** (`cpu-limit realistic`): Bootzeit, CPU-Last. RDP-Start erst mit RDP-Server.
+- [x] **Funktionstest 2** (v0.1.1, 2026-12-05): Sprache Deutsch („Persönlicher Ordner“, „Papierkorb“)
+      und Uhrzeit korrekt (MEZ) – Korrektur bestätigt. Report, Stick-Prüfung OK, Taste schaltet aus.
+      Bootzeit nach Neustart: Desktop nach ca. 48 s, Kiosk-Fenster nach ca. 60 s
+      (`systemd-analyze`: Kernel 0,7 s + initrd 13 s + Userspace 19,9 s; Lauf 1: ca. 25 s – Ursache
+      des Unterschieds offen, Host-CPU-Messung `cpu-status` meldete immer 0 %).
+      **Neu gefunden:** Strg+Alt+T öffnet im Kiosk ein Terminal für `user` (ohne Adminrechte).
+- Langsame Tests (`realistic`) entfallen auf Wunsch des Auftraggebers; nur noch Schnelltests.
+- Testumgebung: eine geplante Aufgabe baut den Test-Stick ohne UAC
+  (lokaler Testordner). Nach Projektende löschen: die geplante Aufgabe entfernen.
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
 
