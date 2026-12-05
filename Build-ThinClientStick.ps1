@@ -485,11 +485,11 @@ function Invoke-TcBuild {
         if ($VhdxPath) {
             Set-TcProgress 34 'Erzeuge VHDX ...'
             if (Test-Path -LiteralPath $VhdxPath) { throw "VHDX existiert bereits: $VhdxPath" }
-            $dp = Join-Path $env:TEMP "tc-vhdx-$buildId.txt"
+            $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName "tc-vhdx-$buildId.txt"
             Set-Content -LiteralPath $dp -Encoding ASCII -Value @(
                 "create vdisk file=`"$VhdxPath`" maximum=$($VhdxSizeGB * 1024) type=expandable",
                 "select vdisk file=`"$VhdxPath`"", 'attach vdisk')
-            $out = & diskpart.exe /s $dp 2>&1; Remove-Item $dp -Force
+            $out = & diskpart.exe /s $dp 2>&1; [IO.File]::Delete($dp)
             if ($LASTEXITCODE -ne 0) { throw "diskpart (VHDX) fehlgeschlagen: $out" }
             $vhdAttached = $true
             Start-Sleep -Seconds 2
@@ -517,9 +517,9 @@ function Invoke-TcBuild {
         # Microsoft legt evtl. eine MSR-Partition an - die stoert nicht.
         $runDiskpart = {
             param([string]$What, [string[]]$Lines)
-            $dp = Join-Path $env:TEMP "tc-part-$buildId.txt"
+            $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName "tc-part-$buildId.txt"
             Set-Content -LiteralPath $dp -Encoding ASCII -Value $Lines
-            $out = & diskpart.exe /s $dp 2>&1; $rc = $LASTEXITCODE; Remove-Item $dp -Force
+            $out = & diskpart.exe /s $dp 2>&1; $rc = $LASTEXITCODE; [IO.File]::Delete($dp)
             Write-TcLog "diskpart ($What): Code $rc"
             return [pscustomobject]@{ Rc = $rc; Text = (($out | Where-Object { $_ }) -join ' | ') }
         }
@@ -649,10 +649,10 @@ SSH-Zugriff: reports\<hostname>\connect.cmd doppelklicken.
         if ($script:TcLogFile) { Copy-Item -LiteralPath $script:TcLogFile -Destination (Join-Path $data 'autoinstall\build.log') -Force -ErrorAction SilentlyContinue }
         # Partition 1 als EFI-Systempartition kennzeichnen (maximale Firmware-Kompatibilitaet).
         # Windows blendet sie danach aus; sichtbar bleibt nur TCDATA.
-        $dp = Join-Path $env:TEMP "tc-esp-$buildId.txt"
+        $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName "tc-esp-$buildId.txt"
         Set-Content -LiteralPath $dp -Encoding ASCII -Value @("select disk $diskNo", "select partition $($p1.PartitionNumber)",
             "remove letter=$($p1.DriveLetter) noerr", 'set id=c12a7328-f81f-11d2-ba4b-00a0c93ec93b override noerr')
-        $out = & diskpart.exe /s $dp 2>&1; Remove-Item $dp -Force
+        $out = & diskpart.exe /s $dp 2>&1; [IO.File]::Delete($dp)
         if ($LASTEXITCODE -ne 0) { Write-TcLog "Konnte Partition 1 nicht als ESP markieren (bootet meist trotzdem): $out" 'WARN' }
         else { Write-TcLog 'Partition 1 als EFI-Systempartition markiert.' 'OK' }
         Write-VolumeCache -DriveLetter $p2.DriveLetter -ErrorAction SilentlyContinue

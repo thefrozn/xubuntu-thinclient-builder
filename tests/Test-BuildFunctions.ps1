@@ -120,6 +120,27 @@ $g = (Get-Content (Join-Path $root 'src\grub\grub.cfg') -Raw).Replace('@@BUILD_I
 Check 'grub.cfg: keine Restplatzhalter' ($g -notmatch '@@')
 Check 'grub.cfg: autoinstall vor ---' ($g -match 'vmlinuz autoinstall noprompt fsck\.mode=skip consoleblank=0 --- quiet splash')
 
+# 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
+#     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den
+#     langen Pfad anlegen und per .NET loeschen.
+$src = Get-Content (Join-Path $root 'Build-ThinClientStick.ps1') -Raw
+Check 'Kein Remove-Item auf diskpart-Temp-Dateien' ($src -notmatch 'Remove-Item \$dp')
+Check 'Temp-Dateien ueber langen Pfad' (([regex]::Matches($src, 'Join-Path \$env:TEMP')).Count -eq 0)
+$kt = Join-Path $env:TEMP "tc-kurztest-$PID"
+New-Item -ItemType Directory -Force (Join-Path $kt 'Günter') | Out-Null
+$short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder((Join-Path $kt 'Günter')).ShortPath
+if ($short -match '~\d') {
+    $saveTemp = $env:TEMP; $env:TEMP = $short
+    try {
+        $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName 'tc-part-test.txt'
+        Set-Content -LiteralPath $dp -Encoding ASCII -Value 'rem test'
+        [IO.File]::Delete($dp)
+        Check 'Kurzpfad-TEMP (Umlaut): anlegen + loeschen' (-not (Test-Path -LiteralPath $dp)) $dp
+    } catch { Check 'Kurzpfad-TEMP (Umlaut): anlegen + loeschen' $false $_.Exception.Message }
+    finally { $env:TEMP = $saveTemp }
+} else { Write-Host 'SKIP Kurzpfad-Test: 8.3-Namen auf diesem Laufwerk abgeschaltet' }
+Remove-Item -LiteralPath $kt -Recurse -Force
+
 # 5. Online: neueste LTS + Cache
 if ($Online) {
     $rel = Get-TcLatestLts
