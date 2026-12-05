@@ -42,16 +42,23 @@ Letzte Aktualisierung: 2026-12-05
       `docs/FEHLERBEHEBUNG.md`, `docs/VM-TEST.md`, `docs/SICHERHEIT.md`. Siehe Abschnitt
       „Nachkorrektur 3“.
 - [x] Nachkorrekturen 2 und 3 committet und gepusht (2026-12-05).
-- [ ] **Echter Stick-Build** (braucht Admin und einen USB-Stick). Ungetestet sind: Partitionierung,
-      robocopy, ESP-Markierung per diskpart.
-- [ ] **VM-Test** (Hyper-V Gen2, Secure Boot „Microsoft UEFI CA“) → Anleitung in docs/VM-TEST.md
+- [x] **Echter Stick-Build (2026-12-05)** auf der Proxmox-Testumgebung (virtueller 16-GB-USB-Stick,
+      Wechselmedium, lokale Anleitung der Testumgebung). Drei Fehler gefunden und behoben:
+      1. `Initialize-Disk -PartitionStyle GPT` scheitert bei Wechselmedien (Windows meldet sie leer als
+         MBR statt RAW) → Partitionieren jetzt komplett per diskpart.
+      2. Direkt nach `clean` lehnt diskpart `convert gpt` ab („Datenträger ist MBR-formiert“), wenn der
+         Stick vorher GPT war → getrennte Läufe: leeren, neu einlesen, umwandeln (bis 4 Versuche).
+      3. robocopy übernimmt das Schreibschutz-Attribut trotz `/A-:RSH` → `grub.cfg` nicht
+         schreibbar → Attribut nach dem Kopieren entfernen.
+      Danach Build ok (ca. 1 min mit ISO im Cache), Secure Boot bootet, Warnung mit Countdown erscheint.
+- [ ] **Funktionstest** in der Testumgebung (`cpu-limit fast`) – läuft, Ergebnisse folgen.
+- [ ] **Performancetest** (`cpu-limit realistic`): Bootzeit, CPU-Last. RDP-Start erst mit RDP-Server.
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
 
 ## Nächster Schritt
-1. Nachkorrekturen 1–3 sind gepusht.
-2. Der Auftraggeber braucht Hyper-V (Admin + Neustart), dann folgt der VM-Test nach
-   docs/VM-TEST.md, am besten zuerst **ohne Cisco**. Beim Test besonders auf die offenen Punkte in
+1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).
+2. Funktionstest in der Proxmox-Testumgebung abschließen, dann Performancetest. Beim Test besonders auf die offenen Punkte in
    RECHERCHE.md achten (3a–3d: 10-Minuten-Anzeige, Tastendruck, poweroff; 14–16: tcsetup-Zeitpunkt,
    `stat` im Zielsystem, Stick-Prüfung; 17: Diagnose-Logs).
 

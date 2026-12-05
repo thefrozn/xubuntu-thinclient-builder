@@ -508,22 +508,43 @@ function Invoke-TcBuild {
         # --- Partitionieren --------------------------------------------------------------
         Set-TcProgress 35 "Loesche und partitioniere Datentraeger $diskNo ..."
         Write-TcLog "LOESCHE Datentraeger $diskNo ($($disk.FriendlyName), $([math]::Round($disk.Size / 1GB, 1)) GB)" 'WARN'
-        if ($disk.PartitionStyle -ne 'RAW') { Clear-Disk -Number $diskNo -RemoveData -RemoveOEM -Confirm:$false }
-        Start-Sleep -Seconds 2
-        Initialize-Disk -Number $diskNo -PartitionStyle GPT -ErrorAction SilentlyContinue
-        if ((Get-Disk -Number $diskNo).PartitionStyle -ne 'GPT') { throw 'GPT-Initialisierung fehlgeschlagen.' }
+        # Komplett per diskpart: Wechselmedien (die meisten USB-Sticks) meldet Windows nach
+        # Clear-Disk als MBR statt RAW, Initialize-Disk scheitert dort. "clean" + "convert gpt"
+        # funktioniert fuer Wechselmedien und feste Platten - aber nur in getrennten Laeufen:
+        # Direkt nach "clean" meldet diskpart bei einem Wechselmedium, das vorher GPT war,
+        # "Der angegebene Datentraeger ist MBR-formiert" (im Test auf tc-test beobachtet).
+        # Darum: leeren -> neu einlesen -> umwandeln (mit Wiederholung) -> partitionieren.
         # Microsoft legt evtl. eine MSR-Partition an - die stoert nicht.
+        $runDiskpart = {
+            param([string]$What, [string[]]$Lines)
+            $dp = Join-Path $env:TEMP "tc-part-$buildId.txt"
+            Set-Content -LiteralPath $dp -Encoding ASCII -Value $Lines
+            $out = & diskpart.exe /s $dp 2>&1; $rc = $LASTEXITCODE; Remove-Item $dp -Force
+            Write-TcLog "diskpart ($What): Code $rc"
+            return [pscustomobject]@{ Rc = $rc; Text = (($out | Where-Object { $_ }) -join ' | ') }
+        }
+        $r = & $runDiskpart 'leeren' @("select disk $diskNo", 'clean')
+        if ($r.Rc -ne 0) { throw "Leeren mit diskpart fehlgeschlagen (Code $($r.Rc)): $($r.Text)" }
+        for ($try = 1; $try -le 4; $try++) {
+            Start-Sleep -Seconds 3
+            Update-HostStorageCache
+            if ((Get-Disk -Number $diskNo).PartitionStyle -eq 'GPT') { break }
+            $r = & $runDiskpart "convert gpt, Versuch $try" @('rescan', "select disk $diskNo", 'convert gpt')
+        }
+        Update-HostStorageCache
+        if ((Get-Disk -Number $diskNo).PartitionStyle -ne 'GPT') { throw "GPT-Initialisierung fehlgeschlagen (diskpart convert gpt): $($r.Text)" }
+        $bootMB = [int64]($bootBytes / 1MB)
+        $dataMB = [math]::Min([int64]([math]::Floor($disk.Size / 1MB)) - $bootMB - 256, [int64]32000)
+        $r = & $runDiskpart 'partitionieren' @("select disk $diskNo",
+            "create partition primary size=$bootMB", 'format fs=fat32 quick label=TCBOOT', 'assign',
+            "create partition primary size=$dataMB", 'format fs=fat32 quick label=TCDATA', 'assign')
+        if ($r.Rc -ne 0) { throw "Partitionieren mit diskpart fehlgeschlagen (Code $($r.Rc)): $($r.Text)" }
+        Start-Sleep -Seconds 3
+        Update-HostStorageCache
         $basic = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
-        $p1 = New-Partition -DiskNumber $diskNo -Size $bootBytes -GptType $basic -AssignDriveLetter
-        Start-Sleep -Seconds 2
-        $null = Format-Volume -Partition $p1 -FileSystem FAT32 -NewFileSystemLabel 'TCBOOT' -Confirm:$false -Force
-        $free = (Get-Disk -Number $diskNo).LargestFreeExtent
-        $dataBytes = [math]::Min([int64]$free - 4MB, [int64]32000MB)
-        $p2 = New-Partition -DiskNumber $diskNo -Size ([int64]([math]::Floor($dataBytes / 1MB)) * 1MB) -GptType $basic -AssignDriveLetter
-        Start-Sleep -Seconds 2
-        $null = Format-Volume -Partition $p2 -FileSystem FAT32 -NewFileSystemLabel 'TCDATA' -Confirm:$false -Force
-        $p1 = Get-Partition -DiskNumber $diskNo -PartitionNumber $p1.PartitionNumber
-        $p2 = Get-Partition -DiskNumber $diskNo -PartitionNumber $p2.PartitionNumber
+        $parts = @(Get-Partition -DiskNumber $diskNo | Where-Object { $_.GptType -eq $basic } | Sort-Object Offset)
+        if ($parts.Count -ne 2) { throw "Nach dem Partitionieren $($parts.Count) statt 2 Datenpartitionen gefunden." }
+        $p1 = $parts[0]; $p2 = $parts[1]
         # DriveLetter ist [char]0, wenn kein Buchstabe vergeben wurde
         if (-not [char]::IsLetter([char]$p1.DriveLetter) -or -not [char]::IsLetter([char]$p2.DriveLetter)) {
             throw 'Partitionen haben keinen Laufwerksbuchstaben erhalten (alle Buchstaben belegt oder Automount deaktiviert?).'
@@ -551,6 +572,11 @@ function Invoke-TcBuild {
             -not (Test-Path -LiteralPath $t) -or (Get-Item -LiteralPath $t -Force).Length -ne $_.Length })
         if ($missing) { throw "Kopie unvollstaendig: $($missing.Count) Dateien fehlen/abweichend (z. B. $($missing[0].FullName))" }
         Write-TcLog "ISO-Inhalt vollstaendig kopiert ($($files.Count) Dateien)." 'OK'
+        # robocopy uebernimmt das Schreibschutz-Attribut der ISO-Dateien trotz /A-:RSH (im Test
+        # auf tc-test beobachtet). grub.cfg und md5sum.txt werden gleich ueberschrieben -> entfernen.
+        $ro = @(Get-ChildItem -LiteralPath $boot -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.IsReadOnly })
+        foreach ($f in $ro) { $f.IsReadOnly = $false }
+        Write-TcLog "Schreibschutz-Attribut bei $($ro.Count) Dateien entfernt."
 
         # --- Boot-Partition anpassen -----------------------------------------------------
         Set-TcProgress 89 'Schreibe GRUB- und Autoinstall-Konfiguration ...'
