@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-04
+Letzte Aktualisierung: 2026-12-05
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -30,6 +30,9 @@ Letzte Aktualisierung: 2026-12-04
       YAML-Parser-Test übersprungen, weil hier kein Python vorhanden ist.
 - [x] README.md (deutsch), `.gitattributes`, `.gitignore`
 - [x] GitHub-Repo https://github.com/thefrozn/xubuntu-thinclient-builder (öffentlich) angelegt und gepusht
+- [x] **Nachkorrektur 2026-12-05** (Auftrag wörtlich in ANFORDERUNGEN.md, Nachtrag):
+      Cisco optional (Checkbox, Standard aus) und Ausschalten statt Neustart (Report 10 min,
+      Taste = sofort aus). Getestet: siehe Abschnitt „Nachkorrektur“ unten. Committet und gepusht (2026-12-05).
 - [ ] **Echter Stick-Build** (braucht Admin und einen USB-Stick). Ungetestet sind: Partitionierung,
       robocopy, ESP-Markierung per diskpart.
 - [ ] **VM-Test** (Hyper-V Gen2, Secure Boot „Microsoft UEFI CA“) → Anleitung in README Abschnitt 5
@@ -37,8 +40,30 @@ Letzte Aktualisierung: 2026-12-04
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
 
 ## Nächster Schritt
-Der Code ist auf GitHub. Danach braucht der Auftraggeber Hyper-V (Admin + Neustart), dann folgt der VM-Test
-nach README Abschnitt 5. Beim Test besonders auf die offenen Punkte in RECHERCHE.md achten.
+1. Nachkorrektur committen und pushen (sobald der Auftraggeber es freigibt).
+2. Der Auftraggeber braucht Hyper-V (Admin + Neustart), dann folgt der VM-Test nach README
+   Abschnitt 5, am besten zuerst **ohne Cisco**. Beim Test besonders auf die offenen Punkte in
+   RECHERCHE.md achten (neu: 3a–3d, 10-Minuten-Anzeige, Tastendruck, poweroff).
+
+## Nachkorrektur 2026-12-05: Cisco optional + Ausschalten
+- GUI: Checkbox „Cisco Secure Client VPN installieren“ (Standard aus). VPN-Adresse, Paket und
+  Profil sind nur mit Haken aktiv und werden nur dann geprüft (`Test-TcCiscoEnabled`). Die
+  VPN-Adresse ist dafür von Abschnitt 2 nach Abschnitt 4 gewandert.
+- `thinclient.conf` (jetzt aus `New-TcConfText`): `TC_CISCO_ENABLED='true'|'false'`. Ohne Cisco
+  bleiben VPN-Adresse, Paket und Profil leer, und `payload\cisco` wird nicht angelegt.
+- `-NoGui`-JSON: `CiscoEnabled` fehlt → false, mit Warnung, falls Cisco-Felder gesetzt sind.
+- `late.sh`: `cisco_plan` (common.sh) → skip/install/missing. Report-Zeilen über `cisco_report_lines`.
+  Ende: Report kopieren → Merker `install-complete` → aushängen → `final_screen_and_poweroff`
+  (common.sh). Der 120-s-Reboot-Timer ist entfernt.
+- `autoinstall.yaml`: `shutdown: poweroff`. `grub.cfg`: `consoleblank=0`.
+- `kiosk.sh`: `prepare_connection` = `ensure_vpn` (Cisco) oder `wait_for_rdp` (ohne).
+- Test-Hooks (nur per Umgebungsvariable, im Live-/Zielsystem nicht gesetzt): `TC_RUN`, `TC_DATA`,
+  `TC_TARGET`, `TC_TTY`, `TC_TTY_IN`, `TC_FINAL_SECONDS`, `TC_TEST_POWEROFF_FILE`,
+  `TC_KIOSK_CONF`, `TC_KIOSK_LIB`, `TC_KIOSK_CISCO_BASE`, `TC_RDP_WAIT`, `TC_RDP_RETRY`.
+- Tests (alle grün, Git Bash / PS 5.1 + 7): `tests/test-install-end.sh`, `tests/test-kiosk.sh`
+  (inkl. echtem TCP-Listener), `tests/test-late-sim.sh` (late.sh komplett mit Attrappen, 4 Varianten),
+  `tests/Test-BuildFunctions.ps1` (neu: Cisco an/aus, thinclient.conf PowerShell → Bash).
+  Die GUI wurde unsichtbar aufgebaut und gerendert: Felder ausgegraut/aktiv korrekt.
 
 ## Unabhängiges Code-Review (2026-12-04): umgesetzt
 - **late.sh:** Fehlt der identity-Benutzer im Zielsystem (älteres Subiquity-Verhalten), wird `admin`

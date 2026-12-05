@@ -3,8 +3,9 @@
 #  late.sh - laeuft als Subiquity "late-command" im Live-System (root).
 #  Das installierte System ist unter /target eingehaengt; Befehle darin per in_target.
 #
-#  Aufgaben: Benutzer, SSH, Cisco Secure Client, Kiosk, Xfce/Energie, Netzwerk,
-#            Report + connect.cmd auf den Stick, Report 60 s anzeigen, Stick aushaengen.
+#  Aufgaben: Benutzer, SSH, Cisco Secure Client (optional), Kiosk, Xfce/Energie, Netzwerk,
+#            Report + connect.cmd auf den Stick, Stick aushaengen, Report 10 min anzeigen,
+#            AUSSCHALTEN (poweroff, nicht Neustart).
 #  Kritische Schritte brechen mit Fehler ab (-> error.sh). Optionale Schritte nur Warnung.
 # =============================================================================
 set -uo pipefail
@@ -15,9 +16,14 @@ require_data_partition
 
 SCRIPTS="$TC_DATA/payload/scripts"
 KIOSK_SRC="$TC_DATA/payload/kiosk"
-T=/target
+T="${TC_TARGET:-/target}"          # TC_TARGET nur fuer Tests (curtin arbeitet immer mit /target)
 WARNINGS=()
 warn() { log "WARNUNG: $*"; WARNINGS+=("$*"); }
+FINAL_SECONDS="${TC_FINAL_SECONDS:-600}"     # Report-Anzeige am Ende: 10 Minuten
+
+# Cisco optional: Entscheidung VOR allen Schritten treffen (siehe cisco_plan in common.sh)
+cisco_plan "$TC_DATA/payload/cisco"
+log "Cisco: TC_CISCO_ENABLED=${TC_CISCO_ENABLED:-false} -> $CISCO_ACTION ${CISCO_REASON}"
 
 log "===== late.sh gestartet (Host $TC_HOSTNAME) ====="
 [ -d "$T/etc" ] || die "Zielsystem ist nicht unter $T eingehaengt."
@@ -147,11 +153,13 @@ install -d -m 0755 "$T/usr/local/lib/thinclient" "$T/etc/thinclient" "$T/var/lib
 for f in "$KIOSK_SRC"/*; do
     install -m 0755 "$f" "$T/usr/local/lib/thinclient/$(basename "$f")"
 done
-install -m 0755 "$SCRIPTS/install-cisco.sh" "$T/usr/local/lib/thinclient/install-cisco.sh"
-# Nur nicht-geheime Werte ins Zielsystem (keine Passwort-Hashes)
+# Nur nicht-geheime Werte ins Zielsystem (keine Passwort-Hashes).
+# TC_CISCO_ENABLED steuert den Kiosk: true = erst VPN, dann RDP; false = direkt RDP.
+if [ "$CISCO_ACTION" = "skip" ]; then KIOSK_CISCO=false; KIOSK_VPN=""; else KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_ADDRESS:-}"; fi
 {
     echo "# xubuntu-thinclient-builder - erzeugt $(date '+%Y-%m-%d %H:%M:%S')"
-    printf 'TC_VPN_ADDRESS=%q\n' "$TC_VPN_ADDRESS"
+    printf 'TC_CISCO_ENABLED=%q\n' "$KIOSK_CISCO"
+    printf 'TC_VPN_ADDRESS=%q\n' "$KIOSK_VPN"
     printf 'TC_RDP_SERVER=%q\n'  "$TC_RDP_SERVER"
     printf 'TC_RDP_DOMAIN=%q\n'  "$TC_RDP_DOMAIN"
     printf 'TC_RDP_CLIENT=%q\n'  "$TC_RDP_CLIENT"
@@ -161,7 +169,7 @@ write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Thin Client Kiosk
-Comment=VPN und RDP automatisch starten (nur Benutzer "user")
+Comment=Verbindung zum Firmen-PC automatisch starten (nur Benutzer "user")
 Exec=/usr/local/lib/thinclient/kiosk.sh --loop
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
@@ -242,23 +250,38 @@ network:
 EOF
 
 # =============================================================================
-# 8. Cisco Secure Client
+# 8. Cisco Secure Client (optional)
 # =============================================================================
 log "--- Cisco Secure Client ---"
-CISCO_DIR=/var/lib/thinclient/cisco
-install -d -m 0700 "$T$CISCO_DIR"
-cp "$TC_DATA/payload/cisco/$TC_CISCO_FILE"    "$T$CISCO_DIR/" || die "Cisco-Paket fehlt auf dem Stick: $TC_CISCO_FILE"
-cp "$TC_DATA/payload/cisco/$TC_CISCO_PROFILE" "$T$CISCO_DIR/" || die "Cisco-Profil fehlt auf dem Stick: $TC_CISCO_PROFILE"
-CISCO_VERSION=""
-if in_target /usr/local/lib/thinclient/install-cisco.sh "$CISCO_DIR/$TC_CISCO_FILE" "$CISCO_DIR/$TC_CISCO_PROFILE" >> "$TC_LOG" 2>&1; then
-    CISCO_VERSION="$(cat "$T/var/lib/thinclient/cisco-version" 2>/dev/null || echo unbekannt)"
-    log "Cisco Secure Client installiert: $CISCO_VERSION"
-else
-    warn "Cisco-Installation fehlgeschlagen - wird beim ersten Start automatisch wiederholt (siehe install.log)"
-    CISCO_VERSION="NICHT INSTALLIERT (Wiederholung beim ersten Start)"
-fi
-# Wiederholungsdienst: tut nichts, sobald Cisco installiert ist (ConditionPathExists)
-write_file /etc/systemd/system/thinclient-cisco-retry.service 0644 <<EOF
+CISCO_STATUS=skip; CISCO_ERR=""; CISCO_VERSION=""
+case "$CISCO_ACTION" in
+skip)
+    log "Cisco nicht gewaehlt - keine Installation, kein Dienst, keine Cisco-Einstellungen"
+    ;;
+missing)
+    # Gewuenscht, aber Dateien fehlen: deutlich melden, Installation laeuft weiter
+    CISCO_STATUS=error; CISCO_ERR="$CISCO_REASON"
+    warn "CISCO GEWAEHLT, ABER NICHT INSTALLIERT: $CISCO_REASON"
+    ;;
+install)
+    CISCO_DIR=/var/lib/thinclient/cisco
+    install -d -m 0700 "$T$CISCO_DIR"
+    install -m 0755 "$SCRIPTS/install-cisco.sh" "$T/usr/local/lib/thinclient/install-cisco.sh"
+    if ! cp "$TC_DATA/payload/cisco/$TC_CISCO_FILE" "$TC_DATA/payload/cisco/$TC_CISCO_PROFILE" "$T$CISCO_DIR/"; then
+        CISCO_STATUS=error; CISCO_ERR="Paket/Profil konnten nicht vom Stick kopiert werden"
+        warn "Cisco: $CISCO_ERR"
+    elif in_target /usr/local/lib/thinclient/install-cisco.sh "$CISCO_DIR/$TC_CISCO_FILE" "$CISCO_DIR/$TC_CISCO_PROFILE" >> "$TC_LOG" 2>&1; then
+        CISCO_STATUS=installed
+        CISCO_VERSION="$(cat "$T/var/lib/thinclient/cisco-version" 2>/dev/null || echo unbekannt)"
+        log "Cisco Secure Client installiert: $CISCO_VERSION"
+    else
+        CISCO_STATUS=error; CISCO_ERR="Installation fehlgeschlagen - wird beim ersten Start wiederholt, siehe install.log"
+        warn "Cisco: $CISCO_ERR"
+    fi
+    if [ "$CISCO_STATUS" != "installed" ] && [ -f "$T$CISCO_DIR/$TC_CISCO_FILE" ]; then
+        # Wiederholungsdienst nur, wenn Paket und Profil im Zielsystem liegen.
+        # Tut nichts mehr, sobald Cisco installiert ist (ConditionPathExists).
+        write_file /etc/systemd/system/thinclient-cisco-retry.service 0644 <<EOT
 [Unit]
 Description=Thin Client: Cisco Secure Client nachinstallieren (falls bei Installation fehlgeschlagen)
 ConditionPathExists=!/var/lib/thinclient/cisco-installed
@@ -272,9 +295,11 @@ ExecStartPost=-/bin/systemctl start vpnagentd.service
 
 [Install]
 WantedBy=multi-user.target
-EOF
-try in_target systemctl enable thinclient-cisco-retry.service
-
+EOT
+        try in_target systemctl enable thinclient-cisco-retry.service
+    fi
+    ;;
+esac
 # =============================================================================
 # 9. Marker (fuer den GRUB-Schutz gegen Endlos-Neuinstallation)
 # =============================================================================
@@ -318,9 +343,8 @@ echo "Benutzer          : admin (sudo, SSH nur mit Schluessel), user (Autologin,
 echo "SSH-Host-Key      : ${HOSTKEY_FPS[0]}"
 for fp in "${HOSTKEY_FPS[@]:1}"; do echo "                    $fp"; done
 echo "Admin-Schluessel  : $ADMIN_KEY_FP"
-echo "VPN-Adresse       : $TC_VPN_ADDRESS"
+cisco_report_lines "$CISCO_STATUS" "$CISCO_ERR" "$CISCO_VERSION"
 echo "RDP-Server        : $TC_RDP_SERVER (Domaene: ${TC_RDP_DOMAIN:-keine}, Client: $TC_RDP_CLIENT)"
-echo "Cisco-Version     : $CISCO_VERSION"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?}"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
     echo "WARNUNGEN         :"
@@ -387,18 +411,16 @@ sync
 log "Report geschrieben: $REPORT"
 
 # =============================================================================
-# 11. Report 60 s anzeigen, Stick sauber aushaengen, Neustart absichern
+# 11. Stick aushaengen, Report 10 Minuten anzeigen, AUSSCHALTEN
+#     Reihenfolge: Report/Schluessel sind geschrieben -> sync -> aushaengen -> Anzeige -> poweroff.
+#     Ausgeschaltet wird HIER (nicht vom Installer), damit die Anzeige nicht durch den
+#     Installer beendet wird. autoinstall.yaml setzt zusaetzlich "shutdown: poweroff".
 # =============================================================================
-# Schriftgroesse nach Bildschirm: der Report (~28 Zeilen) soll ganz sichtbar sein
-vt_begin_fit 32
-vt_print '\033[H\033[2J\033[1;97;42m  INSTALLATION ABGESCHLOSSEN  \033[0m\n\n'
-vt_print "$(tr -d '\r' < "$REPORT" | cut -c1-"$(vt_cols)")\n\n"
-for i in $(seq 60 -1 1); do
-    # nur die Countdown-Zeile aktualisieren (kein Flackern, kein Scrollen)
-    vt_print "\r\033[1;93m  Neustart in $(printf '%2d' "$i") s - Stick wird vorher ausgehaengt.\033[0m\033[K"
-    sleep 1
-done
-log "Haenge TCDATA aus. Ende von late.sh."
+cp "$REPORT" "$TC_RUN/report-final.txt"          # Kopie im RAM fuer die Anzeige
+# Merker fuer error.sh: Wird dieser Prozess beim Ausschalten beendet, darf das NICHT als
+# Installationsfehler gelten (sonst wuerde error.sh den Stick erneut einhaengen).
+touch "$TC_RUN/install-complete"
+log "Haenge TCDATA aus. Danach ${FINAL_SECONDS} s Report-Anzeige, dann Ausschalten."
 cd /
 sync
 DATA_DEV="$(findmnt -no SOURCE "$TC_DATA" 2>/dev/null || true)"
@@ -409,16 +431,15 @@ umount_data() {
     for m in $(findmnt -rno TARGET -S "$DATA_DEV" 2>/dev/null); do umount "$m" 2>/dev/null; done
     ! findmnt -rno TARGET -S "$DATA_DEV" >/dev/null 2>&1
 }
+TC_LOG="$TC_RUN/install-final.log"                 # ab hier nicht mehr auf den Stick schreiben
 if umount_data || { sleep 2; sync; umount_data; }; then
-    vt_print "\n\033[1;92m  Stick sauber ausgehaengt - kann entfernt werden.\033[0m\n"
+    UMOUNT_MSG="Stick sauber ausgehaengt."
 else
     umount -l "$TC_DATA" 2>/dev/null || true
-    vt_print "\n\033[1;93m  Stick konnte nicht vollstaendig ausgehaengt werden (Daten sind geschrieben).\033[0m\n"
+    UMOUNT_MSG="Stick nicht vollstaendig ausgehaengt (Daten sind geschrieben)."
 fi
-sleep 2
-vt_end
-
-# Fallback: Falls der Desktop-Installer nach Abschluss auf "Neu starten" wartet,
-# startet dieser Timer den Rechner nach 120 s trotzdem neu (offener Punkt, siehe RECHERCHE.md).
-systemd-run --on-active=120 --unit=tc-fallback-reboot /bin/systemctl reboot >/dev/null 2>&1 || true
+log "$UMOUNT_MSG"
+sync
+printf '\n%s\n' "$UMOUNT_MSG" >> "$TC_RUN/report-final.txt"
+final_screen_and_poweroff "$TC_RUN/report-final.txt" "$FINAL_SECONDS"
 exit 0

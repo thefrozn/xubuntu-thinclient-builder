@@ -94,8 +94,16 @@ Quelle: https://packages.ubuntu.com/resolute/
 2. Ist `/cdrom` im Live-System das eingehängte Medium? Das ist der Casper-Standard, für 26.04 aber
    nicht ausdrücklich dokumentiert. Unser Design hängt davon nicht ab: Die Daten-Partition wird
    über das Label `TCDATA` gefunden.
-3. Startet der Desktop-Installer nach den late-commands **automatisch neu**, oder wartet er auf
-   „Jetzt neu starten“? Zur Absicherung setzen wir einen systemd-Timer, der nach 120 s neu startet.
+3. ~~Startet der Desktop-Installer nach den late-commands automatisch neu?~~ Nicht mehr relevant:
+   Seit der Nachkorrektur (2026-12-05) schaltet `late.sh` selbst aus (`systemctl poweroff`).
+   **Neu offen (VM-Test):**
+   a. Läuft der late-command 10 Minuten durch, ohne dass Subiquity oder die Desktop-Oberfläche ihn
+      per Zeitlimit abbricht? In Doku und Code ist uns kein Zeitlimit für late-commands bekannt,
+      geprüft ist das aber nicht.
+   b. Kommen Tastendrücke auf VT 8 an, während die grafische Sitzung auf einem anderen VT läuft?
+   c. Funktioniert `systemctl poweroff` aus dem late-command heraus (Live-System, Installer läuft noch)?
+   d. Löst das Beenden des Installers beim Ausschalten error-commands aus? Falls ja, sorgt der Merker
+      `install-complete` dafür, dass `error.sh` nichts tut.
 4. Wo liegt bei Cisco Secure Client 5.x unter Linux die Benutzer-Präferenzdatei mit
    `DefaultHostName`? Wir schreiben `~/.anyconnect` **und** `~/.cisco/vpn/.anyconnect`.
    Dazu gibt es keine offizielle Doku.
@@ -112,3 +120,5 @@ Quelle: https://packages.ubuntu.com/resolute/
     installiert GRUB wie bei einem neuen Gerät. Fehlerverhalten: wie in der Anforderung.
 11. Funktioniert `xfreerdp3 /args-from:stdin` mit FreeRDP 3.32 wie dokumentiert?
 12. Zeigt das Xubuntu-Live-System die VT-Ausgabe (`chvt 8`) über der grafischen Oberfläche an?
+13. Ohne Cisco: Ist der RDP-Server im Firmen-LAN direkt erreichbar? Das hängt vom Netz des
+    Auftraggebers ab. Der Kiosk wartet und meldet sich, wenn nicht.

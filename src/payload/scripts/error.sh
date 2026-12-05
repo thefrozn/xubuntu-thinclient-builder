@@ -8,6 +8,10 @@ set -uo pipefail
 . "$(dirname "$0")/common.sh"
 state_load
 
+# late.sh war bereits fertig (Report geschrieben, Stick ausgehaengt) und schaltet gerade aus.
+# Wird der Installer dabei beendet, ist das KEIN Installationsfehler -> nichts tun.
+[ -f "$TC_RUN/install-complete" ] && exit 0
+
 if ! mountpoint -q "$TC_DATA"; then
     mkdir -p "$TC_DATA"
     dev="$(blkid -t LABEL=TCDATA -o device | head -n1)"

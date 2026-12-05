@@ -4,8 +4,20 @@ Ein PowerShell-Skript erstellt unter Windows einen USB-Stick. Startet ein Thin C
 Stick, wird er **ohne Rückfrage** mit **Xubuntu LTS** installiert und eingerichtet. Danach läuft er
 als Kiosk:
 
-> Einschalten → automatische Anmeldung → **Cisco Secure Client** (VPN, inkl. Passwort/2FA) →
+> Einschalten → automatische Anmeldung → (optional) **Cisco Secure Client** (VPN, inkl. Passwort/2FA) →
 > **RDP-Sitzung** im Vollbild über alle Monitore → nach dem Abmelden startet die Anmeldung neu.
+
+**Zwei Varianten**, wählbar per Haken „Cisco Secure Client VPN installieren“ (Standard: **aus**):
+
+| | Mit Cisco | Ohne Cisco (Standard) |
+|---|---|---|
+| Auf dem Stick | Cisco-Paket, VPN-Profil, VPN-Adresse | nichts davon |
+| Nach dem Auto-Login | Cisco-Fenster → warten bis VPN verbunden → RDP | warten, bis Netzwerk steht und der RDP-Server auf TCP 3389 antwortet → RDP |
+| Kommt keine Verbindung zustande | Cisco-Fenster bleibt offen bzw. öffnet sich erneut | nach 3 Minuten Meldung „nicht erreichbar“, dann automatisch neuer Versuch |
+| Report | `Cisco VPN: installiert`, VPN-Adresse, Version | `Cisco VPN: nicht gewählt` |
+
+In beiden Varianten startet die RDP-Verbindung nach Abmeldung oder Abbruch neu, und das Symbol
+„Firmen-PC“ funktioniert.
 
 Getestete Basis: **Xubuntu 26.04.1 LTS**. Das Skript ermittelt automatisch die jeweils neueste LTS.
 
@@ -25,8 +37,9 @@ Getestete Basis: **Xubuntu 26.04.1 LTS**. Das Skript ermittelt automatisch die j
 
 ## 1. Stick bauen (Windows 10/11)
 
-**Voraussetzungen:** USB-Stick mit mindestens **8 GB**, Internet, Cisco-Secure-Client-Paket für
-Linux (`…-predeploy-k9.tar.gz` oder `.deb`) und das VPN-Profil (`.xml`) deiner Firma.
+**Voraussetzungen:** USB-Stick mit mindestens **8 GB** und Internet. Nur für die Variante mit VPN:
+Cisco-Secure-Client-Paket für Linux (`…-predeploy-k9.tar.gz` oder `.deb`) und das VPN-Profil
+(`.xml`) deiner Firma.
 
 1. Repository herunterladen (grüner Button „Code“ → „Download ZIP“) und entpacken.
 2. `Build-ThinClientStick.ps1` per Rechtsklick → **„Mit PowerShell ausführen“** starten.
@@ -35,8 +48,10 @@ Linux (`…-predeploy-k9.tar.gz` oder `.deb`) und das VPN-Profil (`.xml`) deiner
    powershell -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
    ```
    Das Skript fordert selbst Adminrechte an.
-3. Im Fenster ausfüllen: Stick, VPN-Adresse, RDP-Server, Domäne, RDP-Client (FreeRDP/Remmina),
-   Passwörter für `admin` und `user`, Cisco-Paket und Profil. Dann **„Stick erstellen“**.
+3. Im Fenster ausfüllen: Stick, RDP-Server, Domäne, RDP-Client (FreeRDP/Remmina) und die
+   Passwörter für `admin` und `user`. **Optional** den Haken „Cisco Secure Client VPN installieren“
+   setzen. Erst dann sind VPN-Adresse, Cisco-Paket und VPN-Profil aktiv und Pflichtfelder.
+   Dann **„Stick erstellen“**.
 4. Das Skript lädt das ISO (≈ 5 GB) beim ersten Mal herunter, prüft es per SHA256 und legt es
    im Cache unter `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache` ab. Danach richtet es den Stick
    ein. Am Ende erscheint eine Zusammenfassung.
@@ -58,8 +73,11 @@ Es werden nur Windows-Bordmittel verwendet: Storage-Cmdlets, `Mount-DiskImage`, 
 3. Es gibt kein Menü. Nach dem Start erscheint ein **roter Countdown (15 s)** mit Hostname,
    Zielplatte und Größe. **Wer jetzt nicht ausschaltet, löscht die Platte.**
 4. Die Installation läuft automatisch (je nach Internetverbindung ca. 15–40 Minuten).
-5. Danach wird der **Report 60 Sekunden** angezeigt. Der Stick wird ausgehängt, und der Rechner
-   startet neu. Ab jetzt kann der Stick abgezogen werden.
+5. Am Ende werden Report und Schlüssel auf den Stick geschrieben und der Stick wird sauber
+   ausgehängt. Danach steht der **Report 10 Minuten** mit Countdown am Bildschirm:
+   *„Installation abgeschlossen. Gerät schaltet sich aus. Stick abziehen, dann einschalten.“*
+   Danach **schaltet sich der Rechner aus** (kein Neustart). Ein **beliebiger Tastendruck**
+   schaltet sofort aus. Den Stick erst abziehen, wenn das Gerät aus ist, dann wieder einschalten.
 6. Auf dem Stick liegt danach unter `reports\<hostname>\`:
    - `report.txt`: Hardware, IP, MAC, Seriennummer, Fingerprints, Versionen
    - `connect.cmd`: **Doppelklick** öffnet eine SSH-Verbindung als `admin` (Windows-OpenSSH)
@@ -70,9 +88,14 @@ Es werden nur Windows-Bordmittel verwendet: Storage-Cmdlets, `Mount-DiskImage`, 
 
 ## 3. Betrieb
 
-- Der Thin Client meldet `user` automatisch an. Danach öffnet sich das **Cisco-Fenster** (Passwort/2FA).
-- Sobald das VPN steht, startet der **RDP-Client** im Vollbild über alle Monitore. Bei FreeRDP
-  fragt ein Fenster nach Benutzername und Passwort, Remmina fragt selbst.
+- Der Thin Client meldet `user` automatisch an.
+- **Mit Cisco:** Es öffnet sich das **Cisco-Fenster** (Passwort/2FA). Sobald das VPN steht, startet
+  der RDP-Client.
+- **Ohne Cisco:** Ein Hinweisfenster zeigt „Warte auf Netzwerk …“ bzw. „Warte auf Firmen-PC …“,
+  bis der RDP-Server auf Port 3389 antwortet (bzw. auf dem Port aus `server:port`). Dann startet
+  der RDP-Client.
+- Der **RDP-Client** läuft im Vollbild über alle Monitore. Bei FreeRDP fragt ein Fenster nach
+  Benutzername und Passwort, Remmina fragt selbst.
 - Nach dem Abmelden oder Abbrechen startet die Anmeldung von vorn. Das Symbol **„Firmen-PC“** auf
   dem Desktop startet die Verbindung manuell.
 - Sicherheitsupdates werden automatisch installiert (`unattended-upgrades`).
@@ -87,7 +110,9 @@ Es werden nur Windows-Bordmittel verwendet: Storage-Cmdlets, `Mount-DiskImage`, 
 | Thin Client bootet nicht vom Stick | Im UEFI „USB Boot“ aktivieren, den CSM/Legacy-Modus **aus**. Secure Boot muss die „Microsoft UEFI CA“ (Drittanbieter) erlauben. Bei Lenovo/HP heißt das oft „Allow 3rd party UEFI CA“. |
 | Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Die Logs liegen auf dem Stick unter `reports\<hostname>\install.log` und `installer-logs\`. Häufig fehlt das Netzwerk (Kabel/DHCP) oder es ist keine interne Platte ≥ 16 GB vorhanden. |
 | „Bereits installiert – vom internen Datenträger starten“ | Das ist der Schutz gegen Endlos-Neuinstallation. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
-| Cisco-Fenster erscheint nicht | `report.txt` → „Cisco-Version“ prüfen. Ist dort „NICHT INSTALLIERT“ vermerkt, wiederholt der Dienst `thinclient-cisco-retry` die Installation beim nächsten Start. Log: `journalctl -u thinclient-cisco-retry`. |
+| Cisco-Fenster erscheint nicht | `report.txt` → Zeile „Cisco VPN“ prüfen. „nicht gewählt“: Der Stick wurde ohne Cisco gebaut. „Fehler (Installation fehlgeschlagen …)“: Der Dienst `thinclient-cisco-retry` wiederholt die Installation beim nächsten Start, Log: `journalctl -u thinclient-cisco-retry`. „Fehler (… fehlt auf dem Stick)“: Stick neu bauen. |
+| „Firmen-PC ist nicht erreichbar“ (ohne Cisco) | Netzwerkkabel und DHCP prüfen. Ist der RDP-Server aus dem LAN direkt erreichbar (Port 3389)? Falls er nur per VPN erreichbar ist, den Stick mit Cisco bauen. Es wird automatisch erneut versucht. |
+| Gerät bleibt nach der Installation an | Der Report steht 10 Minuten am Bildschirm, danach schaltet das Gerät aus. Mit einem Tastendruck geht es sofort. |
 | VPN verbindet nicht automatisch | Einmal im Cisco-Fenster auf „Connect“ klicken. Ob `AutoConnectOnStart` unter Linux greift, hängt vom VPN-Profil ab (siehe `docs/RECHERCHE.md`). |
 | Monitore in falscher Reihenfolge | Die Reihenfolge folgt den Anschlüssen (z. B. DP-1 links, DP-2 rechts). Kabel tauschen. |
 | SSH: „Permission denied“ | Läuft `connect.cmd` vom Stick des richtigen Geräts? IP geändert (DHCP)? Dann `TC_IP` in `connect.cmd` anpassen. |
@@ -119,14 +144,17 @@ Start-VM TC-Test; vmconnect.exe localhost TC-Test
 1. Kein GRUB-Menü. Der Live-Desktop startet, der Installer läuft von selbst.
 2. Der rote Countdown nennt als Zielplatte `/dev/sda` (64 GB). Die Stick-VHDX wird als Boot-Medium
    erkannt und ausgeschlossen.
-3. Nach der Installation werden Report (60 s) und Neustart angezeigt.
-4. Die VM startet erneut von der Stick-VHDX. Jetzt muss das Menü **„bereits installiert“** kommen
-   und nach 10 s von der Platte booten. Das testet den Schutz.
-5. Danach folgen Autologin, das Cisco-Fenster und der RDP-Dialog.
+3. Nach der Installation steht der Report mit Countdown (10:00) am Bildschirm. Eine Taste drücken:
+   Die VM muss sich sofort **ausschalten** (Zustand „Aus“, kein Neustart).
+4. VM wieder starten (Stick-VHDX noch eingebunden). Jetzt muss das Menü **„bereits installiert“**
+   kommen und nach 10 s von der Platte booten. Das testet den Schutz.
+5. Danach folgen Autologin und, je nach Variante, das Cisco-Fenster oder „Warte auf Firmen-PC …“,
+   dann der RDP-Dialog.
 6. Reports ansehen: VM ausschalten, `tc-stick.vhdx` im Explorer doppelklicken → Laufwerk `TCDATA`.
 
-Ohne echtes Cisco-Paket kannst du für den Test eine beliebige Datei mit passender Endung angeben.
-Die Installation meldet dann eine Cisco-Warnung im Report, alles andere lässt sich trotzdem prüfen.
+Ohne echtes Cisco-Paket am einfachsten die Variante **ohne Cisco** testen. Wer die Cisco-Logik
+trotzdem prüfen will, kann eine beliebige Datei mit passender Endung angeben. Der Report meldet
+dann „Cisco VPN: Fehler (Installation fehlgeschlagen …)“, alles andere lässt sich trotzdem prüfen.
 Zwei Monitore lassen sich in Hyper-V nicht realistisch testen.
 
 ## Projektstruktur
@@ -137,9 +165,10 @@ src/autoinstall/autoinstall.yaml Autoinstall-Vorlage (Subiquity)
 src/grub/grub.cfg                GRUB-Vorlage (Timeout 0, Schutz vor Neuinstallation)
 src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh (Einrichtung, Report),
                                  error.sh, install-cisco.sh, common.sh
-src/payload/kiosk/               kiosk.sh (VPN → RDP-Schleife), displays.sh, Firmen-PC.desktop
+src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
 src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
-tests/                           Test-BuildFunctions.ps1, test-hostname.sh
+tests/                           Test-BuildFunctions.ps1, test-hostname.sh, test-install-end.sh,
+                                 test-kiosk.sh, test-late-sim.sh (alle ohne Admin/Root lauffähig)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status
 ```
 

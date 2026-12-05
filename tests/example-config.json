@@ -1,5 +1,6 @@
 {
   "DiskNumber": 3,
+  "CiscoEnabled": true,
   "VpnAddress": "vpn.example.com",
   "RdpServer": "rds01.example.local",
   "RdpDomain": "EXAMPLE",

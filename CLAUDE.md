@@ -1,7 +1,8 @@
 # CLAUDE.md – Hinweise für KI-Assistenten
 
 Projekt: **xubuntu-thinclient-builder**. Ein PowerShell-Skript erstellt einen USB-Stick, der
-Thin Clients vollautomatisch mit Xubuntu LTS installiert (Kiosk: Cisco VPN → RDP).
+Thin Clients vollautomatisch mit Xubuntu LTS installiert (Kiosk: optional Cisco VPN → RDP;
+am Ende der Installation schaltet sich das Gerät aus).
 
 **Bevor du weiterarbeitest, lies `docs/STATUS.md`.** Dort stehen Fortschritt, nächster Schritt und
 Umgebungsdetails.

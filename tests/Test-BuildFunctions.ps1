@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Nicht-destruktive Tests der Funktionen aus Build-ThinClientStick.ps1 (ohne Adminrechte).
     Laedt nur die Funktionsdefinitionen (per AST), fuehrt NICHTS am Datentraeger aus.
@@ -47,7 +47,7 @@ $pkg = Join-Path $env:TEMP 'cisco-secure-client-linux64-5.1.8.105-predeploy-k9.t
 $prof = Join-Path $env:TEMP 'Firma_VPN.xml'; Set-Content $prof '<AnyConnectProfile/>'
 $good = [pscustomobject]@{ DiskNumber = 3; VpnAddress = 'vpn.firma.de'; RdpServer = 'rds01.firma.local'; RdpDomain = 'FIRMA'
     RdpClient = 'freerdp'; AdminPassword = 'Admin-Pass1'; UserPassword = 'User-Pass1'; AdminPasswordHash = $null; UserPasswordHash = $null
-    CiscoPackage = $pkg; CiscoProfile = $prof; ProtectInstalled = $true }
+    CiscoEnabled = $true; CiscoPackage = $pkg; CiscoProfile = $prof; ProtectInstalled = $true }
 Check 'Gueltige Konfiguration' ((Test-TcConfig $good).Count -eq 0) ((Test-TcConfig $good) -join '; ')
 foreach ($case in @(
         @{ VpnAddress = 'vpn.firma.de; rm -rf /' }, @{ RdpServer = 'srv`$(id)' }, @{ RdpDomain = "FIR'MA" },
@@ -58,6 +58,45 @@ foreach ($case in @(
 foreach ($v in 'vpn.firma.de/gruppe', 'https://vpn.firma.de', 'vpn.firma.de:8443', '10.1.2.3') {
     $ok = $good.PSObject.Copy(); $ok.VpnAddress = $v
     Check "VPN-Adresse erlaubt: $v" ((Test-TcConfig $ok).Count -eq 0)
+}
+# Cisco optional: ohne Haken werden VPN/Paket/Profil NICHT geprueft, mit Haken sind sie Pflicht
+$noCisco = $good.PSObject.Copy(); $noCisco.CiscoEnabled = $false; $noCisco.VpnAddress = ''; $noCisco.CiscoPackage = ''; $noCisco.CiscoProfile = ''
+Check 'Ohne Cisco: leere VPN/Paket/Profil erlaubt' ((Test-TcConfig $noCisco).Count -eq 0) ((Test-TcConfig $noCisco) -join '; ')
+$noProp = $noCisco.PSObject.Copy(); $noProp.PSObject.Properties.Remove('CiscoEnabled')
+Check 'Ohne Cisco: Eigenschaft fehlt -> Standard aus' ((Test-TcConfig $noProp).Count -eq 0 -and -not (Test-TcCiscoEnabled $noProp))
+$garbage = $noCisco.PSObject.Copy(); $garbage.VpnAddress = 'x; rm -rf /'; $garbage.CiscoPackage = 'C:\gibtsnicht.tgz'
+Check 'Ohne Cisco: Cisco-Felder werden ignoriert' ((Test-TcConfig $garbage).Count -eq 0)
+$cOn = $noCisco.PSObject.Copy(); $cOn.CiscoEnabled = $true
+Check 'Mit Cisco: leere Felder -> 3 Fehler' ((Test-TcConfig $cOn).Count -eq 3) ((Test-TcConfig $cOn) -join '; ')
+foreach ($v in @(@('true', $true), @('false', $false), @('1', $true), @($null, $false))) {
+    $o = $noCisco.PSObject.Copy(); $o.CiscoEnabled = $v[0]
+    Check "CiscoEnabled='$($v[0])' -> $($v[1])" ((Test-TcCiscoEnabled $o) -eq $v[1])
+}
+# Ende-zu-Ende: GUI-Werte -> thinclient.conf (PowerShell) -> Bash -> cisco_plan (wie late.sh)
+if (Test-Path $bash) {
+    $tmpd = Join-Path $env:TEMP ('tc-conf-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+    New-Item -ItemType Directory -Path (Join-Path $tmpd 'payload\cisco') -Force | Out-Null
+    $common = (Join-Path $root 'src\payload\scripts\common.sh').Replace('\', '/')
+    $sh = 'export TC_RUN="$1/run" TC_DATA="$1"; . "$2"; . "$3"; cisco_plan "$1/payload/cisco"; printf "%s|%s|%s|%s|%s" "$TC_CISCO_ENABLED" "$TC_VPN_ADDRESS" "$TC_CISCO_FILE" "$TC_CISCO_PROFILE" "$CISCO_ACTION"'
+    # Als Datei (PS 5.1 zerlegt Anfuehrungszeichen in Argumenten fuer externe Programme)
+    $shFile = Join-Path $tmpd 'check.sh'; Write-TcLfFile -Path $shFile -Text $sh
+    $cases = @(
+        @{ Name = 'mit Cisco, Dateien auf dem Stick'; Cfg = $good; Copy = $true
+           Expect = "true|vpn.firma.de|$(Split-Path -Leaf $pkg)|$(Split-Path -Leaf $prof)|install" },
+        @{ Name = 'mit Cisco, Dateien fehlen auf dem Stick'; Cfg = $good; Copy = $false
+           Expect = "true|vpn.firma.de|$(Split-Path -Leaf $pkg)|$(Split-Path -Leaf $prof)|missing" },
+        @{ Name = 'ohne Cisco (Felder ausgefuellt, aber Haken aus)'; Cfg = $(($x = $good.PSObject.Copy()).CiscoEnabled = $false; $x); Copy = $false
+           Expect = 'false||||skip' })
+    foreach ($c in $cases) {
+        Get-ChildItem (Join-Path $tmpd 'payload\cisco') | Remove-Item
+        if ($c.Copy) { Copy-Item $pkg, $prof (Join-Path $tmpd 'payload\cisco') }
+        $cf = Join-Path $tmpd 'thinclient.conf'
+        Write-TcLfFile -Path $cf -Text ((New-TcConfText -Cfg $c.Cfg -BuildId 'b1' -XubuntuVersion '26.04.1' -UserHash $h -AdminHash $h) + "`n")
+        $res = & $bash $shFile.Replace('\', '/') $tmpd.Replace('\', '/') $common $cf.Replace('\', '/')
+        Check "thinclient.conf $($c.Name) -> $($c.Expect)" ($res -eq $c.Expect) "erhalten: $res"
+        if ($c.Expect -like 'false*') { Check 'thinclient.conf ohne Cisco: keine VPN-Adresse im Text' (-not ((Get-Content $cf -Raw) -match 'vpn\.firma')) }
+    }
+    Remove-Item $tmpd -Recurse -Force
 }
 Remove-Item $pkg, $prof
 
@@ -79,7 +118,7 @@ if ($py) {
 Remove-Item $out
 $g = (Get-Content (Join-Path $root 'src\grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', 'x').Replace('@@PROTECT_INSTALLED@@', '1')
 Check 'grub.cfg: keine Restplatzhalter' ($g -notmatch '@@')
-Check 'grub.cfg: autoinstall vor ---' ($g -match 'vmlinuz autoinstall noprompt fsck\.mode=skip --- quiet splash')
+Check 'grub.cfg: autoinstall vor ---' ($g -match 'vmlinuz autoinstall noprompt fsck\.mode=skip consoleblank=0 --- quiet splash')
 
 # 5. Online: neueste LTS + Cache
 if ($Online) {

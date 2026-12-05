@@ -2,12 +2,12 @@
 <#
 .SYNOPSIS
     Erstellt einen USB-Stick, der Thin Clients vollautomatisch mit Xubuntu LTS installiert
-    (Kiosk: Cisco Secure Client VPN -> RDP).
+    (Kiosk: optional Cisco Secure Client VPN -> RDP).
 
 .DESCRIPTION
     - Ermittelt die neueste Xubuntu-LTS-Version, laedt das ISO, prueft es per SHA256SUMS (Cache).
     - Richtet den Stick UEFI-/Secure-Boot-faehig ein (GPT, 2x FAT32: TCBOOT + TCDATA).
-    - Legt Autoinstall-Konfiguration, Cisco-Paket/Profil, Skripte und /reports an.
+    - Legt Autoinstall-Konfiguration, Skripte, /reports und (nur wenn gewaehlt) Cisco-Paket/Profil an.
     - Passwoerter werden ausschliesslich als SHA-512-crypt-Hash abgelegt.
     Nur Windows-Bordmittel (Storage-Cmdlets, Mount-DiskImage, robocopy, diskpart, WinForms).
 
@@ -16,9 +16,10 @@
 .PARAMETER NoGui
     Ohne Fenster bauen; Werte kommen aus -ConfigFile (JSON). Fuer Tests/Automatisierung.
 .PARAMETER ConfigFile
-    JSON mit DiskNumber, VpnAddress, RdpServer, RdpDomain, RdpClient (freerdp|remmina),
-    AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, CiscoPackage, CiscoProfile,
-    ProtectInstalled (true/false).
+    JSON mit DiskNumber, RdpServer, RdpDomain, RdpClient (freerdp|remmina),
+    AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, ProtectInstalled (true/false),
+    CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
+    VpnAddress, CiscoPackage, CiscoProfile.
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
     einen Hyper-V-Test. Es wird KEIN physischer Datentraeger angefasst.
@@ -393,6 +394,31 @@ function Get-TcIso {
     return [pscustomobject]@{ Path = $isoPath; Version = $rel.Version }
 }
 
+function New-TcConfText {
+    <# Inhalt von autoinstall\thinclient.conf (Bash-Syntax, sicher gequotet). Ohne Cisco bleiben
+       VPN-Adresse, Paket und Profil leer. Passwoerter nur als Hash. #>
+    param([Parameter(Mandatory)]$Cfg, [string]$BuildId, [string]$XubuntuVersion, [string]$UserHash, [string]$AdminHash)
+    $cisco = Test-TcCiscoEnabled $Cfg
+    $q = { param($v) ConvertTo-TcShellQuoted ([string]$v) }
+    @(
+        '# xubuntu-thinclient-builder - Konfiguration aus der GUI (wird von den Installationsskripten gelesen)',
+        '# Passwoerter liegen NUR als SHA-512-crypt-Hash vor.',
+        "TC_BUILD_ID=$(& $q $BuildId)",
+        "TC_BUILD_DATE=$(& $q (Get-Date -Format 'yyyy-MM-dd HH:mm'))",
+        "TC_XUBUNTU_VERSION=$(& $q $XubuntuVersion)",
+        "TC_CISCO_ENABLED=$(& $q $(if ($cisco) { 'true' } else { 'false' }))",
+        "TC_VPN_ADDRESS=$(& $q $(if ($cisco) { $Cfg.VpnAddress } else { '' }))",
+        "TC_RDP_SERVER=$(& $q $Cfg.RdpServer)",
+        "TC_RDP_DOMAIN=$(& $q $Cfg.RdpDomain)",
+        "TC_RDP_CLIENT=$(& $q $Cfg.RdpClient)",
+        "TC_USER_HASH=$(& $q $UserHash)",
+        "TC_ADMIN_HASH=$(& $q $AdminHash)",
+        "TC_CISCO_FILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }))",
+        "TC_CISCO_PROFILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }))",
+        "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))"
+    ) -join "`n"
+}
+
 # =============================================================================
 #  Haupt-Build (laeuft in der GUI in einem Hintergrund-Runspace)
 # =============================================================================
@@ -412,6 +438,12 @@ function Invoke-TcBuild {
     $adminHash = if ($Cfg.AdminPasswordHash) { $Cfg.AdminPasswordHash } else { New-TcPasswordHash $Cfg.AdminPassword }
     $userHash = if ($Cfg.UserPasswordHash) { $Cfg.UserPasswordHash } else { New-TcPasswordHash $Cfg.UserPassword }
     $Cfg.AdminPassword = $null; $Cfg.UserPassword = $null
+    # Cisco optional: ohne Haken kommen weder Paket noch Profil noch VPN-Adresse auf den Stick
+    $cisco = Test-TcCiscoEnabled $Cfg
+    $vpnAddr = if ($cisco) { $Cfg.VpnAddress } else { '' }
+    $ciscoFile = if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }
+    $ciscoProf = if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }
+    Write-TcLog ('Cisco Secure Client VPN: {0}' -f $(if ($cisco) { "JA ($ciscoFile, $ciscoProf, VPN $vpnAddr)" } else { 'nicht gewaehlt' }))
     foreach ($h in $adminHash, $userHash) { if ($h -notmatch '^\$6\$(rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Ungueltiger Passwort-Hash.' } }
     Write-TcLog 'Passwort-Hashes erzeugt (Selbsttest der Implementierung bestanden).' 'OK'
 
@@ -546,22 +578,7 @@ function Invoke-TcBuild {
 
         # --- Daten-Partition: /autoinstall, /payload, /reports ---------------------------
         Set-TcProgress 92 'Schreibe Konfiguration, Payload und Skripte ...'
-        $conf = @(
-            '# xubuntu-thinclient-builder - Konfiguration aus der GUI (wird von den Installationsskripten gelesen)',
-            '# Passwoerter liegen NUR als SHA-512-crypt-Hash vor.',
-            "TC_BUILD_ID=$(ConvertTo-TcShellQuoted $buildId)",
-            "TC_BUILD_DATE=$(ConvertTo-TcShellQuoted (Get-Date -Format 'yyyy-MM-dd HH:mm'))",
-            "TC_XUBUNTU_VERSION=$(ConvertTo-TcShellQuoted $iso.Version)",
-            "TC_VPN_ADDRESS=$(ConvertTo-TcShellQuoted $Cfg.VpnAddress)",
-            "TC_RDP_SERVER=$(ConvertTo-TcShellQuoted $Cfg.RdpServer)",
-            "TC_RDP_DOMAIN=$(ConvertTo-TcShellQuoted $Cfg.RdpDomain)",
-            "TC_RDP_CLIENT=$(ConvertTo-TcShellQuoted $Cfg.RdpClient)",
-            "TC_USER_HASH=$(ConvertTo-TcShellQuoted $userHash)",
-            "TC_ADMIN_HASH=$(ConvertTo-TcShellQuoted $adminHash)",
-            "TC_CISCO_FILE=$(ConvertTo-TcShellQuoted (Split-Path -Leaf $Cfg.CiscoPackage))",
-            "TC_CISCO_PROFILE=$(ConvertTo-TcShellQuoted (Split-Path -Leaf $Cfg.CiscoProfile))",
-            "TC_PROTECT_INSTALLED=$(ConvertTo-TcShellQuoted ([string][int][bool]$Cfg.ProtectInstalled))"
-        ) -join "`n"
+        $conf = New-TcConfText -Cfg $Cfg -BuildId $buildId -XubuntuVersion $iso.Version -UserHash $userHash -AdminHash $adminHash
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\thinclient.conf') -Text ($conf + "`n")
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\build-id') -Text "$buildId`n"
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\autoinstall.yaml.INFO-KOPIE') -Text ("# INFO-KOPIE. Wirksam ist /autoinstall.yaml auf der Boot-Partition TCBOOT.`n" + $ai)
@@ -571,9 +588,12 @@ function Invoke-TcBuild {
                 Copy-TcLfFile -Source $_.FullName -Destination (Join-Path $data "payload\$sub\$($_.Name)")
             }
         }
-        New-Item -ItemType Directory -Path (Join-Path $data 'payload\cisco'), (Join-Path $data 'reports') -Force | Out-Null
-        Copy-Item -LiteralPath $Cfg.CiscoPackage -Destination (Join-Path $data 'payload\cisco\') -Force
-        Copy-Item -LiteralPath $Cfg.CiscoProfile -Destination (Join-Path $data 'payload\cisco\') -Force
+        New-Item -ItemType Directory -Path (Join-Path $data 'reports') -Force | Out-Null
+        if ($cisco) {
+            New-Item -ItemType Directory -Path (Join-Path $data 'payload\cisco') -Force | Out-Null
+            Copy-Item -LiteralPath $Cfg.CiscoPackage -Destination (Join-Path $data 'payload\cisco\') -Force
+            Copy-Item -LiteralPath $Cfg.CiscoProfile -Destination (Join-Path $data 'payload\cisco\') -Force
+        }
 
         $readme = @"
 XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $buildId, Xubuntu $($iso.Version))
@@ -588,13 +608,13 @@ XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $buildId, Xubuntu $($iso.Version)
 
 Ordner:
   autoinstall\   Konfiguration (thinclient.conf, Passwoerter nur als SHA-512-Hash)
-  payload\       Cisco-Paket und -Profil, Installations- und Kiosk-Skripte
+  payload\       Installations- und Kiosk-Skripte, ggf. Cisco-Paket und -Profil
   reports\       Pro installiertem Geraet: report.txt, install.log, connect.cmd, Schluessel
 
 SSH-Zugriff: reports\<hostname>\connect.cmd doppelklicken.
 "@
         [IO.File]::WriteAllText((Join-Path $data 'LIESMICH.txt'), ($readme -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding($true)))
-        Write-TcLog 'Daten-Partition: autoinstall\, payload\ (Cisco, Skripte), reports\ angelegt.' 'OK'
+        Write-TcLog ('Daten-Partition: autoinstall\, payload\ (Skripte{0}), reports\ angelegt.' -f $(if ($cisco) { ', Cisco' } else { '' })) 'OK'
 
         # --- Abschluss: Cache leeren, Boot-Partition als ESP markieren -------------------
         Set-TcProgress 96 'Schreibe Puffer und schliesse ab ...'
@@ -618,9 +638,10 @@ Stick erfolgreich erstellt.
 Xubuntu:       $($iso.Version) (SHA256 geprueft, Source-ID $sourceId)
 Datentraeger:  $(if ($VhdxPath) { "VHDX $VhdxPath" } else { "$diskNo - $($disk.FriendlyName)" })
 Partitionen:   TCBOOT (FAT32, EFI, ISO-Inhalt) + TCDATA ($($p2.DriveLetter):, FAT32, beschreibbar)
-VPN:           $($Cfg.VpnAddress)
+Cisco VPN:     $(if ($cisco) { "ja - $ciscoFile / $ciscoProf" } else { 'nicht gewaehlt (Kiosk verbindet direkt per RDP)' })
+VPN-Adresse:   $(if ($cisco) { $vpnAddr } else { '-' })
 RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)
-Cisco:         $(Split-Path -Leaf $Cfg.CiscoPackage) / $(Split-Path -Leaf $Cfg.CiscoProfile)
+Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS
 Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)
 Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })
 Build-ID:      $buildId
@@ -642,11 +663,21 @@ ACHTUNG:
 # =============================================================================
 #  Eingabepruefung (gemeinsam fuer GUI und -NoGui)
 # =============================================================================
+function Test-TcCiscoEnabled {
+    <# $true nur, wenn CiscoEnabled ausdruecklich gesetzt ist (Standard: aus). #>
+    param($Cfg)
+    $prop = $Cfg.PSObject.Properties['CiscoEnabled']
+    if (-not $prop -or $null -eq $prop.Value) { return $false }
+    if ($prop.Value -is [string]) { return $prop.Value -match '^(true|1|ja|yes)$' }
+    return [bool]$prop.Value
+}
+
 function Test-TcConfig {
     param($Cfg)
     $e = New-Object System.Collections.Generic.List[string]
+    $cisco = Test-TcCiscoEnabled $Cfg
     if (-not $VhdxPath -and ($null -eq $Cfg.DiskNumber)) { $e.Add('Bitte einen USB-Stick auswaehlen.') }
-    if ($Cfg.VpnAddress -notmatch '^(https://)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?$') { $e.Add('VPN-Adresse ungueltig (z. B. vpn.firma.de oder vpn.firma.de/gruppe).') }
+    if ($cisco -and $Cfg.VpnAddress -notmatch '^(https://)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?$') { $e.Add('VPN-Adresse ungueltig (z. B. vpn.firma.de oder vpn.firma.de/gruppe).') }
     if ($Cfg.RdpServer -notmatch '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$') { $e.Add('RDP-Server ungueltig (Hostname oder IP, optional :Port).') }
     if ($Cfg.RdpDomain -and $Cfg.RdpDomain -notmatch '^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$') { $e.Add('Windows-Domaene ungueltig (z. B. FIRMA oder firma.local).') }
     if ($Cfg.RdpClient -notin 'freerdp', 'remmina') { $e.Add('RDP-Client muss FreeRDP oder Remmina sein.') }
@@ -658,6 +689,7 @@ function Test-TcConfig {
             elseif ($pw -match '[\x00-\x1f]') { $e.Add("Passwort fuer $($u.ToLower()) enthaelt Steuerzeichen.") }
         }
     }
+    if (-not $cisco) { return , $e }     # Cisco nicht gewaehlt: Paket/Profil/VPN werden nicht geprueft
     if (-not $Cfg.CiscoPackage -or -not (Test-Path -LiteralPath $Cfg.CiscoPackage -PathType Leaf)) { $e.Add('Cisco-Paket nicht gefunden.') }
     elseif ($Cfg.CiscoPackage -notmatch '\.(tar\.gz|tgz|deb)$') { $e.Add('Cisco-Paket muss .tar.gz, .tgz oder .deb sein.') }
     elseif ((Split-Path -Leaf $Cfg.CiscoPackage) -notmatch '^[A-Za-z0-9._+-]+$') { $e.Add('Dateiname des Cisco-Pakets enthaelt unzulaessige Zeichen (nur A-Z a-z 0-9 . _ + -).') }
@@ -677,7 +709,7 @@ function Show-TcGui {
 
     $form = New-Object Windows.Forms.Form
     $form.Text = 'Xubuntu Thin-Client-Stick erstellen'
-    $form.Size = New-Object Drawing.Size(820, 900)
+    $form.Size = New-Object Drawing.Size(820, 930)
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
     $form.Font = New-Object Drawing.Font('Segoe UI', 9)
@@ -702,7 +734,6 @@ function Show-TcGui {
 
     # --- Verbindung ---
     Add-Header '2. Verbindung' $y; $y += 26
-    Add-Label 'VPN-Adresse:' 20 $y | Out-Null; $tbVpn = Add-TextBox 200 $y 400; $y += 30
     Add-Label 'RDP-Server:' 20 $y | Out-Null; $tbRdp = Add-TextBox 200 $y 400; $y += 30
     Add-Label 'Windows-Domäne:' 20 $y | Out-Null; $tbDom = Add-TextBox 200 $y 400; $y += 30
     Add-Label 'RDP-Client (Autostart):' 20 $y | Out-Null
@@ -716,7 +747,12 @@ function Show-TcGui {
     Add-Label 'Passwort "user":' 20 $y | Out-Null; $tbU1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbU2 = Add-TextBox 535 $y 220 -Password; $y += 38
 
     # --- Cisco ---
-    Add-Header '4. Cisco Secure Client' $y; $y += 26
+    Add-Header '4. Cisco Secure Client (optional)' $y; $y += 26
+    $chkCisco = New-Object Windows.Forms.CheckBox; $chkCisco.Text = 'Cisco Secure Client VPN installieren'; $chkCisco.Checked = $false
+    $chkCisco.Location = New-Object Drawing.Point(20, $y); $chkCisco.Size = New-Object Drawing.Size(300, 22); $form.Controls.Add($chkCisco)
+    $lblCiscoHint = Add-Label 'Ohne Haken: Kiosk verbindet direkt per RDP.' 330 ($y - 3) 450; $lblCiscoHint.ForeColor = [Drawing.Color]::DimGray
+    $y += 28
+    Add-Label 'VPN-Adresse:' 20 $y | Out-Null; $tbVpn = Add-TextBox 200 $y 470; $y += 30
     Add-Label 'Linux-Paket (.tar.gz/.deb):' 20 $y | Out-Null; $tbPkg = Add-TextBox 200 $y 470
     $btnPkg = New-Object Windows.Forms.Button; $btnPkg.Text = 'Auswählen ...'; $btnPkg.Location = New-Object Drawing.Point(680, ($y - 1)); $btnPkg.Size = New-Object Drawing.Size(105, 26); $form.Controls.Add($btnPkg); $y += 30
     Add-Label 'VPN-Profil (.xml):' 20 $y | Out-Null; $tbProf = Add-TextBox 200 $y 470
@@ -733,7 +769,7 @@ function Show-TcGui {
     $y += 42
     $bar = New-Object Windows.Forms.ProgressBar; $bar.Location = New-Object Drawing.Point(20, $y); $bar.Size = New-Object Drawing.Size(765, 22); $form.Controls.Add($bar); $y += 30
     $tbLog = New-Object Windows.Forms.TextBox; $tbLog.Multiline = $true; $tbLog.ReadOnly = $true; $tbLog.ScrollBars = 'Vertical'
-    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (850 - $y - 20)); $form.Controls.Add($tbLog)
+    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (880 - $y - 20)); $form.Controls.Add($tbLog)
 
     # --- Verhalten ---
     $refresh = {
@@ -748,6 +784,9 @@ function Show-TcGui {
     $btnPkg.Add_Click({ $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'Cisco Secure Client Linux (*.tar.gz;*.tgz;*.deb)|*.tar.gz;*.tgz;*.deb|Alle Dateien (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { $tbPkg.Text = $d.FileName } })
     $btnProf.Add_Click({ $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'VPN-Profil (*.xml)|*.xml'; if ($d.ShowDialog() -eq 'OK') { $tbProf.Text = $d.FileName } })
     $btnClose.Add_Click({ $form.Close() })
+    # Cisco-Felder nur aktiv (und Pflicht), wenn der Haken gesetzt ist
+    $ciscoToggle = { foreach ($c in $tbVpn, $tbPkg, $btnPkg, $tbProf, $btnProf) { $c.Enabled = $chkCisco.Checked } }
+    $chkCisco.Add_CheckedChanged($ciscoToggle); & $ciscoToggle
     & $refresh
     if ($VhdxPath) { $cbDisk.Items.Clear(); [void]$cbDisk.Items.Add("TESTMODUS: VHDX $VhdxPath ($VhdxSizeGB GB) - kein USB-Stick"); $cbDisk.SelectedIndex = 0; $cbDisk.Enabled = $false; $btnRefresh.Enabled = $false; $chkExt.Enabled = $false }
 
@@ -766,11 +805,12 @@ function Show-TcGui {
         if ($tbU1.Text -ne $tbU2.Text) { $errs.Add('Die Passwörter für user stimmen nicht überein.') }
         $cfg = [pscustomobject]@{
             DiskNumber = $(if ($disk) { $disk.Number } else { $null }); DiskSizeBytes = $(if ($disk) { $disk.SizeBytes } else { $null })
-            VpnAddress = $tbVpn.Text.Trim(); RdpServer = $tbRdp.Text.Trim(); RdpDomain = $tbDom.Text.Trim()
+            CiscoEnabled = $chkCisco.Checked
+            VpnAddress = $(if ($chkCisco.Checked) { $tbVpn.Text.Trim() } else { '' }); RdpServer = $tbRdp.Text.Trim(); RdpDomain = $tbDom.Text.Trim()
             RdpClient = $cbClient.SelectedItem.ToString().ToLower()
             AdminPassword = $tbA1.Text; UserPassword = $tbU1.Text
             AdminPasswordHash = $null; UserPasswordHash = $null
-            CiscoPackage = $tbPkg.Text.Trim(); CiscoProfile = $tbProf.Text.Trim(); ProtectInstalled = $chkProtect.Checked
+            CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
         }
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }
         if ($errs.Count) { [void][Windows.Forms.MessageBox]::Show(($errs -join "`n"), 'Bitte prüfen', 'OK', 'Warning'); return }
@@ -804,7 +844,7 @@ catch { $TcSync.Error = $_.Exception.Message; Write-TcLog ("ABBRUCH: " + $_.Exce
 finally { $TcSync.Done = $true }
 '@).AddArgument($cfg)
         $script:TcBusy = $true
-        foreach ($c in $btnBuild, $btnClose, $cbDisk, $btnRefresh) { $c.Enabled = $false }
+        foreach ($c in $btnBuild, $btnClose, $cbDisk, $btnRefresh, $chkCisco) { $c.Enabled = $false }
         $script:TcHandle = $ps.BeginInvoke(); $script:TcPs = $ps
         $timer.Start()
     })
@@ -818,7 +858,7 @@ finally { $TcSync.Done = $true }
             $timer.Stop(); $script:TcBusy = $false
             try { $script:TcPs.EndInvoke($script:TcHandle) } catch { }
             $script:TcPs.Runspace.Close(); $script:TcPs.Dispose()
-            $btnClose.Enabled = $true; $btnBuild.Enabled = $true; if (-not $VhdxPath) { $cbDisk.Enabled = $true; $btnRefresh.Enabled = $true }
+            $btnClose.Enabled = $true; $btnBuild.Enabled = $true; $chkCisco.Enabled = $true; if (-not $VhdxPath) { $cbDisk.Enabled = $true; $btnRefresh.Enabled = $true }
             if ($s.Error) { [void][Windows.Forms.MessageBox]::Show("Fehler:`n`n$($s.Error)`n`nDetails im Log:`n$($script:TcLogFile)", 'Abbruch', 'OK', 'Error') }
             else { [void][Windows.Forms.MessageBox]::Show($s.Summary, 'Zusammenfassung', 'OK', 'Information') }
             $script:TcSync = $null
@@ -863,10 +903,14 @@ if ($NoGui) {
     if (-not $ConfigFile) { throw '-NoGui benoetigt -ConfigFile <json>.' }
     $cfg = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
     foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled',
-                   'VpnAddress', 'RdpServer', 'RdpClient', 'CiscoPackage', 'CiscoProfile') {
+                   'VpnAddress', 'RdpServer', 'RdpClient', 'CiscoPackage', 'CiscoProfile', 'CiscoEnabled') {
         if (-not $cfg.PSObject.Properties[$p]) { $cfg | Add-Member -NotePropertyName $p -NotePropertyValue $null }
     }
     if ($null -eq $cfg.ProtectInstalled) { $cfg.ProtectInstalled = $true }
+    if ($null -eq $cfg.CiscoEnabled) {
+        $cfg.CiscoEnabled = $false
+        if ($cfg.CiscoPackage -or $cfg.CiscoProfile) { Write-TcLog 'CiscoEnabled fehlt in der Konfiguration -> Cisco wird NICHT installiert (Standard). Fuer Cisco "CiscoEnabled": true setzen.' 'WARN' }
+    }
     $errs = Test-TcConfig $cfg
     if ($errs.Count) { $errs | ForEach-Object { Write-TcLog $_ 'ERROR' }; exit 2 }
     if (-not $VhdxPath) {

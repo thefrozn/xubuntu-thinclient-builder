@@ -75,4 +75,6 @@ autoinstall:
   error-commands:
     - ["/bin/bash", "-c", "[ -f /run/tc/scripts/error.sh ] && /bin/bash /run/tc/scripts/error.sh; true"]
 
-  shutdown: reboot
+  # Am Ende AUSSCHALTEN, nicht neu starten. late.sh zeigt den Report 10 Minuten an und schaltet
+  # selbst aus (poweroff); dieser Wert greift nur, falls late.sh vorher zurueckkehrt.
+  shutdown: poweroff

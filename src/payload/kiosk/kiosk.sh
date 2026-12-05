@@ -2,20 +2,26 @@
 # =============================================================================
 #  kiosk.sh - Kiosk-Ablauf in der Benutzersitzung (Zielsystem)
 #
-#    kiosk.sh --loop   Autostart (nur Benutzer "user"): endlos VPN -> RDP -> VPN -> RDP ...
-#    kiosk.sh --once   Desktop-Verknuepfung "Firmen-PC": einmal VPN pruefen und RDP starten
+#    kiosk.sh --loop   Autostart (nur Benutzer "user"): endlos Verbindung pruefen -> RDP -> ...
+#    kiosk.sh --once   Desktop-Verknuepfung "Firmen-PC": einmal pruefen und RDP starten
 #
-#  Ablauf: Cisco Secure Client (vpnui) starten -> warten bis "vpn state" = Connected ->
-#          RDP-Client (FreeRDP oder Remmina) im Vollbild ueber alle Monitore ->
-#          nach Abmeldung/Abbruch von vorn (nur --loop).
+#  Ablauf MIT Cisco (TC_CISCO_ENABLED=true):
+#          Cisco Secure Client (vpnui) starten -> warten bis "vpn state" = Connected -> RDP
+#  Ablauf OHNE Cisco (TC_CISCO_ENABLED=false):
+#          warten, bis Netzwerk steht und der RDP-Server per TCP (Standard 3389) erreichbar ist
+#          (Zeitlimit, danach Meldung und neuer Versuch) -> RDP
+#  RDP-Client (FreeRDP oder Remmina) im Vollbild ueber alle Monitore ->
+#  nach Abmeldung/Abbruch von vorn (nur --loop).
 # =============================================================================
 set -u
 MODE="${1:---once}"
-LIB=/usr/local/lib/thinclient
-# shellcheck disable=SC1091
-. /etc/thinclient/thinclient.conf
+LIB="${TC_KIOSK_LIB:-/usr/local/lib/thinclient}"              # TC_KIOSK_*: nur fuer Tests
+# shellcheck disable=SC1090
+. "${TC_KIOSK_CONF:-/etc/thinclient/thinclient.conf}"
+RDP_WAIT="${TC_RDP_WAIT:-180}"        # so lange auf Netzwerk/RDP-Server warten, dann Meldung
+RDP_RETRY="${TC_RDP_RETRY:-15}"       # Pause vor dem naechsten Versuch
 
-CISCO=/opt/cisco/secureclient
+CISCO="${TC_KIOSK_CISCO_BASE:-/opt/cisco/secureclient}"
 VPN="$CISCO/bin/vpn"
 VPNUI="$CISCO/bin/vpnui"
 LOGF="$HOME/.cache/thinclient-kiosk.log"
@@ -23,6 +29,7 @@ LOCK="${XDG_RUNTIME_DIR:-/tmp}/thinclient-rdp.lock"
 mkdir -p "$HOME/.cache"
 
 log() { echo "$(date '+%F %T') [$MODE] $*" >> "$LOGF"; }
+cisco_enabled() { [ "${TC_CISCO_ENABLED:-false}" = "true" ]; }
 
 # Autostart nur fuer den Kiosk-Benutzer (admin soll eine normale Sitzung bekommen)
 if [ "$MODE" = "--loop" ] && [ "$(id -un)" != "user" ]; then
@@ -49,9 +56,10 @@ setup_session() {
     gio set "$desk/Firmen-PC.desktop" metadata::xfce-exe-checksum \
         "$(sha256sum "$desk/Firmen-PC.desktop" | cut -d' ' -f1)" 2>/dev/null || true
 
-    # Cisco: VPN-Adresse vorbelegen und automatisch verbinden lassen.
+    # Cisco: VPN-Adresse vorbelegen und automatisch verbinden lassen (nur mit Cisco).
     # Der genaue Ort der Benutzer-Praeferenzen ist fuer Secure Client 5 unter Linux nicht
     # offiziell dokumentiert -> beide bekannten Orte schreiben (siehe docs/RECHERCHE.md).
+    cisco_enabled || return 0
     local f
     for f in "$HOME/.anyconnect" "$HOME/.cisco/vpn/.anyconnect"; do
         [ -f "$f" ] && grep -q "<DefaultHostName>${TC_VPN_ADDRESS}</DefaultHostName>" "$f" && continue
@@ -103,6 +111,58 @@ ensure_vpn() {
     done
     log "VPN verbunden"
     return 0
+}
+
+# ---------------------------------------------------------------------------
+# Ohne Cisco: auf Netzwerk und RDP-Server warten
+# ---------------------------------------------------------------------------
+# TC_RDP_SERVER ist "host" oder "host:port" (vom Build-Skript geprueft, kein IPv6)
+rdp_host() { echo "${TC_RDP_SERVER%%:*}"; }
+rdp_port() { case "$TC_RDP_SERVER" in *:*) echo "${TC_RDP_SERVER##*:}" ;; *) echo 3389 ;; esac; }
+
+network_up() {
+    # Standardroute vorhanden = Netzwerk (DHCP) steht
+    ip -4 route show default 2>/dev/null | grep -q . || ip -6 route show default 2>/dev/null | grep -q .
+}
+
+rdp_reachable() {
+    # TCP-Verbindungsaufbau mit Bash-Bordmittel /dev/tcp, max. 3 s
+    timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$(rdp_host)" "$(rdp_port)" 2>/dev/null
+}
+
+WAIT_PID=""
+show_wait() {    # nicht blockierendes Hinweisfenster
+    hide_wait
+    zenity --progress --pulsate --no-cancel --width=420 --title="Firmen-PC" --text="$1" \
+        < <(sleep "$(( RDP_WAIT + 30 ))") >/dev/null 2>&1 &
+    WAIT_PID=$!
+}
+hide_wait() { [ -n "$WAIT_PID" ] && kill "$WAIT_PID" 2>/dev/null; WAIT_PID=""; return 0; }
+
+# Gibt 0 zurueck, sobald der RDP-Server erreichbar ist; 1 nach RDP_WAIT Sekunden.
+wait_for_rdp() {
+    local end state="" new
+    rdp_reachable && { log "RDP-Server $(rdp_host):$(rdp_port) erreichbar"; return 0; }
+    end=$(( $(date +%s) + RDP_WAIT ))
+    while [ "$(date +%s)" -lt "$end" ]; do
+        if ! network_up; then new="Warte auf Netzwerk ..."
+        elif rdp_reachable; then
+            hide_wait; log "RDP-Server $(rdp_host):$(rdp_port) erreichbar"; return 0
+        else new="Netzwerk steht. Warte auf Firmen-PC ($(rdp_host), Port $(rdp_port)) ..."
+        fi
+        if [ "$new" != "$state" ]; then state="$new"; log "$state"; show_wait "$state"; fi
+        sleep 3
+    done
+    hide_wait
+    log "Zeitlimit: RDP-Server $(rdp_host):$(rdp_port) nach ${RDP_WAIT} s nicht erreichbar"
+    zenity --error --width=460 --timeout=20 --title="Firmen-PC" \
+        --text="Der Firmen-PC ($(rdp_host)) ist nicht erreichbar.\n\nBitte Netzwerkkabel prüfen.\nEs wird automatisch erneut versucht." 2>/dev/null
+    return 1
+}
+
+# Verbindung vorbereiten: mit Cisco das VPN, ohne Cisco Netzwerk + RDP-Server
+prepare_connection() {
+    if cisco_enabled; then ensure_vpn; else wait_for_rdp; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -181,11 +241,12 @@ run_rdp() {
 # ---------------------------------------------------------------------------
 # Hauptablauf
 # ---------------------------------------------------------------------------
-log "Start (Benutzer $(id -un))"
+log "Start (Benutzer $(id -un), Cisco: $(cisco_enabled && echo ja || echo nein))"
 [ "$MODE" = "--loop" ] && setup_session
+trap hide_wait EXIT
 
 while true; do
-    if ensure_vpn; then
+    if prepare_connection; then
         (
             # Nur EINE RDP-Sitzung gleichzeitig (Autostart-Schleife und Desktop-Symbol)
             if ! flock -n 9; then
@@ -196,7 +257,8 @@ while true; do
             run_rdp
         ) 9>"$LOCK"
     else
-        sleep 30
+        [ "$MODE" = "--loop" ] || break
+        if cisco_enabled; then sleep 30; else sleep "$RDP_RETRY"; fi
     fi
     [ "$MODE" = "--loop" ] || break
     sleep 3

@@ -97,3 +97,58 @@ Am Ende der Installation:
 - Wenn du etwas nicht sicher weißt (z. B. Autoinstall-Details der Xubuntu-Variante), prüfe es
   und triff keine Annahmen.
 ```
+
+---
+
+## Nachtrag 2026-12-05: Cisco optional, Ausschalten statt Neustart (wörtlich)
+
+```
+Nachkorrektur am bestehenden Thin-Client-Autoinstall-Projekt.
+Lies zuerst den aktuellen Code (PowerShell-Builder, Autoinstall-Konfiguration,
+Kiosk-Skripte, Report, README) und ändere nur, was für die folgenden Punkte nötig ist.
+
+1. Cisco optional: Stick-Erstellung (PowerShell-GUI)
+   - Neue Checkbox "Cisco Secure Client VPN installieren", Standard: aus.
+   - Nur wenn angehakt: VPN-Adresse, Cisco-Paket und VPN-Profil sind aktiv und Pflichtfelder.
+     Wenn nicht angehakt, sind die Felder ausgegraut und werden nicht geprüft.
+   - Ohne Cisco kommen kein Paket, kein Profil und keine VPN-Adresse auf den Stick.
+   - Die Auswahl in der Stick-Konfiguration speichern (z. B. CISCO_ENABLED=true/false).
+
+2. Cisco optional: Installation
+   - Cisco nur installieren, wenn CISCO_ENABLED=true ist UND Paket und Profil auf dem Stick liegen.
+   - Ist CISCO_ENABLED=true, aber Paket oder Profil fehlen: deutlich ins Log und in den Report
+     schreiben, die Installation aber nicht abbrechen.
+   - Ohne Cisco keine Cisco-Autostarts, Desktop-Einträge oder Abhängigkeiten anlegen.
+
+3. Cisco optional: Kiosk-Start
+   - Mit Cisco: unverändert (erst VPN verbunden, dann RDP).
+   - Ohne Cisco: nach dem Auto-Login warten, bis das Netzwerk steht und der RDP-Server auf
+     TCP 3389 erreichbar ist (mit Timeout und erneutem Versuch), dann den gewählten RDP-Client
+     im Vollbild über beide Monitore starten.
+   - Der automatische Neustart nach Abmeldung oder Abbruch gilt in beiden Fällen.
+   - Die Desktop-Verknüpfung "Firmen-PC" funktioniert in beiden Fällen.
+
+4. Cisco optional: Report
+   - Neue Zeile "Cisco VPN: installiert / nicht gewählt / Fehler (Grund)".
+   - VPN-Adresse und Cisco-Version nur ausgeben, wenn installiert, sonst "nicht installiert".
+
+5. Ende der Installation: Ausschalten statt Neustart
+   - Nach der Installation den Rechner AUSSCHALTEN (poweroff), nicht neu starten.
+   - Reihenfolge: Report und Schlüssel auf den Stick schreiben → sync → Stick sauber
+     aushängen → Report 10 MINUTEN gut lesbar auf dem Bildschirm anzeigen, mit sichtbarem
+     Countdown und dem Hinweis "Installation abgeschlossen. Gerät schaltet sich aus.
+     Stick abziehen, dann einschalten." → poweroff.
+   - Ein beliebiger Tastendruck beendet die Anzeige vorzeitig und schaltet sofort aus.
+   - Sicherstellen, dass der Ubuntu-Installer am Ende nicht selbst neu startet
+     (Autoinstall-Option shutdown: poweroff setzen bzw. passend überschreiben) und dass
+     die 10-Minuten-Anzeige nicht durch Timeouts des Installers abgebrochen wird.
+
+6. README
+   - Beide Varianten (mit/ohne Cisco) und das Ausschalten am Ende kurz erklären.
+
+7. Test und Abschluss
+   - Beide Varianten prüfen (mit und ohne Cisco), mindestens die Logik und die Skripte,
+     dazu das Ausschalten inklusive 10-Minuten-Anzeige und Tastendruck.
+   - Sag mir, was du getestet hast und was ich selbst in der VM testen sollte.
+   - Am Ende: kurze Liste der geänderten Dateien und was sich jeweils geändert hat.
+```

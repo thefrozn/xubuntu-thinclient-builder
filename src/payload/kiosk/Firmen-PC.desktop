@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Firmen-PC
-Comment=VPN prüfen und Verbindung zum Firmen-PC (RDP) starten
+Comment=Verbindung zum Firmen-PC (RDP) starten - mit VPN, falls eingerichtet
 Exec=/usr/local/lib/thinclient/kiosk.sh --once
 Icon=computer
 Terminal=false

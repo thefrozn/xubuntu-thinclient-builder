@@ -5,7 +5,7 @@
 | Partition | Typ | Dateisystem | Label | Inhalt |
 |---|---|---|---|---|
 | 1 | EFI System Partition | FAT32 | `TCBOOT` | Vollständiger ISO-Inhalt, eigene `boot/grub/grub.cfg`, `/autoinstall.yaml` (vom Mechanismus vorgegeben) |
-| 2 | Basic Data | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Cisco, Profil, Skripte), `/reports` |
+| 2 | Basic Data | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Skripte; Cisco-Paket und Profil nur mit Cisco), `/reports` |
 
 **Warum zwei Partitionen?**
 - Casper hängt das Boot-Medium unter `/cdrom` nur lesend ein, weil die Squashfs-Dateien darauf in
@@ -54,8 +54,20 @@ siehe STATUS.md.
      Danach geht es zurück zur grafischen Oberfläche.
 5. Subiquity installiert (Layout `direct` = Standardlayout des Desktop-Installers), lädt Updates
    und Pakete.
-6. **late-commands** rufen `payload/scripts/late.sh` auf: Benutzer anlegen, SSH, Cisco, Kiosk,
-   Xfce-Einstellungen, Report, 60-s-Anzeige, Aushängen, Neustart (mit Fallback-Timer).
+6. **late-commands** rufen `payload/scripts/late.sh` auf: Benutzer anlegen, SSH, Cisco (optional),
+   Kiosk, Xfce-Einstellungen, Report → `sync` → Stick aushängen → Report **10 Minuten** auf VT 8
+   (Countdown, beliebige Taste beendet vorzeitig) → **Ausschalten** (`systemctl poweroff`).
+   - Ausgeschaltet wird **in late.sh selbst**, nicht vom Installer. So kann der Installer die
+     Anzeige nicht vorzeitig beenden, und das Verhalten hängt nicht davon ab, ob
+     `shutdown: poweroff` auf dem Desktop-Installer greift (dazu gibt es Berichte, dass nicht).
+     `shutdown: poweroff` steht trotzdem in `autoinstall.yaml`, falls late.sh vorher zurückkehrt.
+   - Der Report wird vor dem Aushängen nach `/run/tc` (RAM) kopiert und von dort angezeigt.
+   - Merker `/run/tc/install-complete`: Beendet der Shutdown den Installer, sieht Subiquity das
+     evtl. als Fehler und startet error-commands. `error.sh` tut dann nichts (sonst würde es den
+     Stick erneut einhängen und „FEHLGESCHLAGEN“ schreiben).
+   - Kernel-Parameter `consoleblank=0`, damit die Konsole in den 10 Minuten nicht dunkel wird.
+   - Tastendrücke aus der Installationszeit werden vor dem Countdown verworfen.
+   - Hängt das reguläre Ausschalten, folgt nach 90 s `poweroff -f`, dann SysRq.
 7. **error-commands** rufen `payload/scripts/error.sh` auf: Logs auf den Stick kopieren und den
    Fehler am Bildschirm anzeigen.
 
@@ -71,8 +83,16 @@ siehe STATUS.md.
 - LightDM-Autologin für `user` (`/etc/lightdm/lightdm.conf.d/50-thinclient.conf`).
 - XDG-Autostart `/etc/xdg/autostart/thinclient-kiosk.desktop` startet
   `/usr/local/lib/thinclient/kiosk.sh`, aber nur für `user`.
-- Kiosk-Schleife: Monitore erweitern → VPN verbunden? Falls nicht, `vpnui` starten und warten
-  (`vpn state`) → RDP starten → nach Ende von vorn.
+- Kiosk-Schleife: Monitore erweitern → Verbindung vorbereiten → RDP starten → nach Ende von vorn.
+  - **Mit Cisco** (`TC_CISCO_ENABLED=true` in `/etc/thinclient/thinclient.conf`): VPN verbunden?
+    Falls nicht, `vpnui` starten und warten (`vpn state`).
+  - **Ohne Cisco:** warten, bis eine Standardroute existiert (Netzwerk/DHCP) und der RDP-Server
+    per TCP antwortet (Bash `/dev/tcp`, 3 s pro Versuch; Port 3389 oder aus `server:port`).
+    Hinweisfenster per `zenity --progress`. Nach 180 s Meldung „nicht erreichbar“, dann neuer Versuch.
+- **Cisco optional:** Die Entscheidung trifft `cisco_plan` in `common.sh`: installiert wird nur bei
+  `TC_CISCO_ENABLED=true` **und** wenn Paket und Profil auf dem Stick liegen. Fehlen sie, gibt es
+  eine deutliche Warnung in Log und Report, die Installation läuft weiter. Ohne Cisco werden weder
+  `install-cisco.sh` noch der Wiederholungsdienst noch Cisco-Benutzereinstellungen angelegt.
 - FreeRDP: Zugangsdaten per `zenity --forms`. Die Argumente gehen per `/args-from:stdin` an
   `xfreerdp3`, damit das Passwort nicht in der Prozessliste steht. Optionen `/multimon /f`.
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
