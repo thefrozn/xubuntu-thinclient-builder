@@ -105,6 +105,20 @@ if [ -d "$T/etc/cloud" ]; then
     touch "$T/etc/cloud/cloud-init.disabled"
     log "cloud-init im Zielsystem deaktiviert"
 fi
+
+# Sprache und Zeitzone: Subiquity setzt sie auf dem Desktop erst beim ersten Start per cloud-init
+# (Modelle "locale"/"timezone" der postinstall-Stufe, siehe subiquity-server-debug.log). Da
+# cloud-init oben abgeschaltet wird, setzen wir sie hier selbst - sonst laeuft das System auf UTC
+# und Englisch (im Test auf tc-test beobachtet). Werte wie in autoinstall.yaml.
+TC_LOCALE="${TC_LOCALE:-de_DE.UTF-8}"
+TC_TIMEZONE="${TC_TIMEZONE:-Europe/Berlin}"
+[ -e "$T/usr/share/zoneinfo/$TC_TIMEZONE" ] || die "Zeitzone $TC_TIMEZONE fehlt im Zielsystem."
+run in_target ln -sfn "/usr/share/zoneinfo/$TC_TIMEZONE" /etc/localtime
+printf '%s\n' "$TC_TIMEZONE" > "$T/etc/timezone"
+run in_target locale-gen "$TC_LOCALE"
+run in_target update-locale "LANG=$TC_LOCALE"
+grep -qx "LANG=$TC_LOCALE" "$T/etc/default/locale" || die "Sprache $TC_LOCALE nicht in /etc/default/locale eingetragen."
+log "Sprache $TC_LOCALE und Zeitzone $TC_TIMEZONE gesetzt"
 log "admin: $(in_target id admin 2>&1)"
 
 # 1b. user (ohne Adminrechte), Passwort nur als SHA-512-crypt-Hash

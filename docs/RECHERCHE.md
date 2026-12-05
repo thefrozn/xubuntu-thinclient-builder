@@ -89,8 +89,15 @@ Quelle: https://packages.ubuntu.com/resolute/
   Den Benutzer `user` legt `late.sh` selbst per `useradd` an.
 
 ## Offen: muss in der VM oder auf echter Hardware geprüft werden
-1. **Startet der Xubuntu-Live-Desktop den Installer bei Autoinstall automatisch**, und läuft er ohne
-   Klick durch? Laut Doku ja, ein Xubuntu-spezifischer Praxistest fehlt aber.
+1. ~~Startet der Xubuntu-Live-Desktop den Installer bei Autoinstall automatisch?~~ **Geprüft
+   2026-12-05 (tc-test):** Es erscheint KEIN Installer-Fenster, nur der Live-Desktop. Der
+   Subiquity-Server installiert aber ohne Klick im Hintergrund durch (ca. 16 min). Die Anzeige ist
+   irreführend, die Installation läuft trotzdem.
+1b. **Geprüft 2026-12-05:** Sprache (`locale`) und Zeitzone (`timezone`) setzt Subiquity auf dem
+   Desktop erst beim ersten Start per cloud-init (postinstall-Modelle im
+   `subiquity-server-debug.log`). Weil `late.sh` cloud-init abschaltet, lief das System auf UTC und
+   Englisch → `late.sh` setzt beides jetzt selbst. Die Tastatur setzt Subiquity direkt
+   (`setup_target: configuring keyboard`).
 2. Ist `/cdrom` im Live-System das eingehängte Medium? Das ist der Casper-Standard, für 26.04 aber
    nicht ausdrücklich dokumentiert. Unser Design hängt davon nicht ab: Die Daten-Partition wird
    über das Label `TCDATA` gefunden.

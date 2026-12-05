@@ -47,7 +47,8 @@ sim() {
     case "${SIM_TCSETUP:-now}" in
         now) touch "$ST/tcsetup" ;; renamed) touch "$ST/admin" ;; both) touch "$ST/tcsetup" "$ST/admin" ;;
     esac
-    touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin"
+    touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin" "$T/usr/share/zoneinfo/Europe" "$T/etc/default"
+    touch "$T/usr/share/zoneinfo/Europe/Berlin"
     printf '#!/bin/sh\n' > "$T/usr/sbin/sshd"; touch "$T/usr/bin/unattended-upgrade"
     chmod +x "$T/usr/sbin/sshd"
     echo 'PRETTY_NAME="Ubuntu 26.04.1 LTS"' > "$T/etc/os-release"
@@ -109,6 +110,8 @@ case "\$1 \${2:-}" in
           echo "/etc/ssh/sshd_config.d/00-thinclient.conf line 3: Bad configuration option: Foo" >&2; exit 255
       fi ;;
   "ssh-keygen -A") echo "ssh-keygen: generating new host keys: ED25519" ;;
+  "ln -sfn") echo "\$3" > "$T\$4" ;;   # Git Bash kann keine echten Symlinks
+  "update-locale "*) [ -n "\${SIM_LOCALE_BROKEN:-}" ] || echo "\$2" > "$T/etc/default/locale" ;;
   "ssh-keygen -q")
       printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\n%s\n-----END OPENSSH PRIVATE KEY-----\n' "$KEYBODY" > "$T/root/tc_admin_ed25519"
       echo "ssh-ed25519 AAAAPUB admin" > "$T/root/tc_admin_ed25519.pub"
@@ -236,6 +239,10 @@ sim_ok
 has   "Report: Cisco nicht gewaehlt"     "Cisco VPN         : nicht gewählt" "$REP"
 has   "Report: VPN nicht installiert"    "VPN-Adresse       : nicht installiert" "$REP"
 has   "Report: Version nicht installiert" "Cisco-Version     : nicht installiert" "$REP"
+has   "Zeitzone gesetzt"                "Europe/Berlin" "$T/etc/timezone"
+has   "localtime -> Europe/Berlin"       "/usr/share/zoneinfo/Europe/Berlin" "$T/etc/localtime"
+has   "Sprache gesetzt"                 "LANG=de_DE.UTF-8" "$T/etc/default/locale"
+has   "locale-gen aufgerufen"           "locale-gen de_DE.UTF-8" "$CALLS"
 has   "Ziel-Konfig: Cisco aus"           "TC_CISCO_ENABLED=false" "$T/etc/thinclient/thinclient.conf"
 has   "Ziel-Konfig: keine VPN-Adresse"   "TC_VPN_ADDRESS=''" "$T/etc/thinclient/thinclient.conf"
 missing "kein install-cisco.sh im Ziel"  "$T/usr/local/lib/thinclient/install-cisco.sh"
@@ -316,6 +323,9 @@ sim_abort "Endkontrolle: Passwort-Hash von admin stimmt nicht"
 
 sim "admin ohne sudo" false none 0 SIM_NOSUDO=1
 sim_abort "Endkontrolle: admin ist nicht in der Gruppe sudo"
+
+sim "Sprache nicht gesetzt" false none 0 SIM_LOCALE_BROKEN=1
+sim_abort "Sprache de_DE.UTF-8 nicht in /etc/default/locale eingetragen"
 
 # ================================== SSH ======================================
 sim "sshd -t schlaegt fehl" false none 0 SIM_SSHD_FAIL=1

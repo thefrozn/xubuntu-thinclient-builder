@@ -51,7 +51,13 @@ Letzte Aktualisierung: 2026-12-05
       3. robocopy übernimmt das Schreibschutz-Attribut trotz `/A-:RSH` → `grub.cfg` nicht
          schreibbar → Attribut nach dem Kopieren entfernen.
       Danach Build ok (ca. 1 min mit ISO im Cache), Secure Boot bootet, Warnung mit Countdown erscheint.
-- [ ] **Funktionstest** in der Testumgebung (`cpu-limit fast`) – läuft, Ergebnisse folgen.
+- [x] **Funktionstest 1** (`cpu-limit fast`, 2026-12-05): Installation ok in ca. 16 min, kein
+      Installer-Fenster sichtbar (läuft im Hintergrund), Report 10 min, Taste schaltet aus, Erststart
+      bis Kiosk-Fenster ca. 25 s, status.txt ERFOLGREICH, Stick-Prüfung OK, logs/ 2,4 MB,
+      Geheimnis-Prüfung OK. **Fehler:** Zeitzone UTC und Oberfläche Englisch (cloud-init abgeschaltet)
+      → in `late.sh` behoben, Nachtest folgt. Kosmetik: Host-Key-Kommentar `root@xubuntu`,
+      early.sh loggt in UTC. Kopie des Reports (ohne privaten Schlüssel): lokale Kopie beim Auftraggeber.
+- [ ] **Funktionstest 2** (Nachtest Sprache/Zeitzone) – zusammen mit dem Performancetest.
 - [ ] **Performancetest** (`cpu-limit realistic`): Bootzeit, CPU-Last. RDP-Start erst mit RDP-Server.
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
