@@ -19,12 +19,24 @@ BASE=/opt/cisco/secureclient
 STATE=/var/lib/thinclient
 export DEBIAN_FRONTEND=noninteractive
 
-log() { echo "[install-cisco] $*"; }
+# Verbose: Meldungen mit Zeitstempel, Bash-Trace jeder Zeile (auf stderr -> landet im
+# Log logs/skripte/install-cisco.log bzw. im Journal des Wiederholungsdienstes), Ende mit Exit-Code.
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [install-cisco] $*"; }
+WORK=""
+on_exit() {
+    local rc=$?
+    { set +x; } 2>/dev/null
+    [ -n "$WORK" ] && rm -rf "$WORK"
+    log "===== ENDE: Exit $rc ====="
+}
+trap on_exit EXIT
+log "===== START: $PKG $PROFILE ====="
+PS4='+ $(date +%H:%M:%S) install-cisco:${LINENO}: '
+set -x
 [ -f "$PKG" ]     || { log "Paket nicht gefunden: $PKG"; exit 1; }
 [ -f "$PROFILE" ] || { log "Profil nicht gefunden: $PROFILE"; exit 1; }
 
 WORK="$(mktemp -d /tmp/tc-cisco.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
 
 install_debs() {
     # NUR das VPN-Modul installieren (DART, Posture, NVM usw. nicht - NVM bringt z. B. einen

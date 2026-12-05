@@ -22,3 +22,7 @@ Umgebungsdetails.
 - Nach jedem Arbeitsschritt `docs/STATUS.md` aktualisieren.
 - Commits: Autor ist `thefrozn`. Remote: `github.com/thefrozn/xubuntu-thinclient-builder` (öffentlich).
 - `gh` liegt unter `C:\Program Files\GitHub CLI\gh.exe`, falls es nicht im PATH ist.
+- Textersetzungen per PowerShell: `„` und `“` gelten dort als Anführungszeichen und `$1` in
+  doppelt gequoteten Strings als Variable. Für Doku-Änderungen das Edit-Tool nehmen.
+- Benutzer-Doku: `README.md` (kurz), Details in `docs/FEHLERBEHEBUNG.md`, `docs/VM-TEST.md`,
+  `docs/SICHERHEIT.md`.

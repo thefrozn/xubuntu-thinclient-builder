@@ -1,5 +1,23 @@
 # Architektur und Design-Entscheidungen
 
+## Projektstruktur
+
+```
+Build-ThinClientStick.ps1        Stick-Erstellung (GUI, Download, Partitionierung, Hashes)
+src/autoinstall/autoinstall.yaml Autoinstall-Vorlage (Subiquity)
+src/grub/grub.cfg                GRUB-Vorlage (Timeout 0, Schutz vor Neuinstallation)
+src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh (Einrichtung, Report),
+                                 error.sh (Fehlerfall), install-cisco.sh, common.sh (gemeinsame
+                                 Funktionen: Logging, Diagnose-Logs, Stick-Prüfung, connect.cmd)
+src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
+src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
+tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, test-diag-logs.sh,
+                                 test-hostname.sh, test-install-end.sh, test-kiosk.sh,
+                                 test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
+docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
+                                 Fehlerbehebung, Sicherheit, VM-Test
+```
+
 ## Stick-Layout (GPT)
 
 | Partition | Typ | Dateisystem | Label | Inhalt |
@@ -55,12 +73,28 @@ siehe STATUS.md.
 5. Subiquity installiert (Layout `direct` = Standardlayout des Desktop-Installers), lädt Updates
    und Pakete.
 6. **late-commands** rufen `payload/scripts/late.sh` auf: Benutzer anlegen, SSH, Cisco (optional),
-   Kiosk, Xfce-Einstellungen, Report → `sync` → Stick aushängen → Report **10 Minuten** auf VT 8
+   Kiosk, Xfce-Einstellungen, Report → `sync` → **Stick prüfen** → `status.txt` → Stick aushängen
+   → Report **10 Minuten** auf VT 8
    (Countdown, beliebige Taste beendet vorzeitig) → **Ausschalten** (`systemctl poweroff`).
    - Ausgeschaltet wird **in late.sh selbst**, nicht vom Installer. So kann der Installer die
      Anzeige nicht vorzeitig beenden, und das Verhalten hängt nicht davon ab, ob
      `shutdown: poweroff` auf dem Desktop-Installer greift (dazu gibt es Berichte, dass nicht).
      `shutdown: poweroff` steht trotzdem in `autoinstall.yaml`, falls late.sh vorher zurückkehrt.
+   - **Abbruch** (`die` → Exit 1 → error-commands → `error.sh`) bei: `sshd -t` schlägt fehl;
+     `authorized_keys` fehlt/leer/ohne neuen Schlüssel, nicht `admin 600`; `.ssh` nicht
+     `admin 700`; Benutzer-Endkontrolle (admin fehlt, kein sudo, Hash falsch, tcsetup existiert
+     noch). Besitzer/Rechte werden per `stat` **im Zielsystem** geprüft, weil nur dessen
+     `/etc/passwd` den Namen `admin` kennt. `die` schreibt den Grund nach
+     `/run/tc/fail-reason`; `error.sh` übernimmt ihn in `status.txt`, einen Kurz-`report.txt`
+     und auf den Bildschirm.
+   - **Stick-Prüfung** vor dem Aushängen: `sync`, Seiten-Cache verwerfen (`drop_caches`, damit
+     wirklich vom Stick gelesen wird), dann `report.txt`, `admin_ed25519`, `admin_ed25519.pub`,
+     `known_hosts`, `connect.cmd` auf „vorhanden und nicht leer“ prüfen, den privaten Schlüssel
+     per SHA-256 mit dem Original (Prüfsumme vor `shred` gemerkt). Ergebnis in `status.txt` und
+     Log. Fehler brechen **nicht** ab (das System ist fertig installiert), sondern erzeugen eine rote
+     ACHTUNG-Zeile auf dem Abschlussbildschirm.
+   - Aushängen mit bis zu 5 Versuchen (je 2 s Pause + `sync`). `umount -l` nur als letzte
+     Notlösung, dann ACHTUNG-Zeile „Report evtl. unvollständig, Stick prüfen“.
    - Der Report wird vor dem Aushängen nach `/run/tc` (RAM) kopiert und von dort angezeigt.
    - Merker `/run/tc/install-complete`: Beendet der Shutdown den Installer, sieht Subiquity das
      evtl. als Fehler und startet error-commands. `error.sh` tut dann nichts (sonst würde es den
@@ -71,9 +105,35 @@ siehe STATUS.md.
 7. **error-commands** rufen `payload/scripts/error.sh` auf: Logs auf den Stick kopieren und den
    Fehler am Bildschirm anzeigen.
 
+## Diagnose-Logs (`reports/<hostname>/logs/`)
+- Entstehen **immer**: `late.sh` sammelt sie nach dem Report (vor der Stick-Prüfung), `error.sh`
+  im Fehlerfall, auch wenn die Installation vor `late.sh` abbricht. `error.sh` hängt TCDATA dafür
+  bei Bedarf neu ein (Label `TCDATA`). Steht der Hostname noch nicht fest:
+  `reports/_unbekannt-<JJJJMMTT-hhmmss>/logs/`.
+- Verbose-Modus (`tc_script_init` in `common.sh`) für early/late/error: eigenes Log je Skript in
+  `/run/tc/logs` (RAM) mit Zeitstempel; `step` schreibt „SCHRITT START/ENDE (Exit, Dauer)“,
+  `run`/`try` jeden Befehl mit Ausgabe und Exit-Code; ein EXIT-Trap schreibt das Skript-Ende mit
+  Exit-Code. Zusätzlich Bash-Trace (`set -x`, `BASH_XTRACEFD`) in `<skript>.trace.log`;
+  Zeitstempel `EPOCHREALTIME`, weil `date` im PS4 pro Zeile einen Prozess starten würde.
+  `install-cisco.sh` loggt mit Zeitstempel und Trace auf stdout/stderr; `late.sh` speichert das
+  als `install-cisco.log`.
+- `die` merkt Grund und Schritt (`/run/tc/fail-reason`, `fail-step`) → `FEHLER.txt` (oberste
+  Datei; alles andere liegt in Unterordnern) mit den letzten 200 Zeilen des fehlgeschlagenen Skripts
+  bzw. des Subiquity-Logs, wenn der Installer selbst abbrach.
+- Geheimnisse: `sanitize_log` filtert **vor** dem Kopieren (private Schlüssel-Blöcke, crypt-Hashes
+  `$1$`, `$5$`, `$6$`, `$y$` usw., Werte hinter password/passwd/hashed_passwd/secret/token). `check_secrets`
+  prüft **danach** per grep (Hash-Muster, BEGIN … PRIVATE KEY, exakte Hashes aus der Konfiguration,
+  Inhalt des neuen Admin-Schlüssels) und löscht Dateien mit Treffer. Ergebnis:
+  `logs/PRUEFUNG-GEHEIMNISSE.txt` und Log. Während des Sammelns ist der Trace aus.
+- Installer-Dateinamen werden FAT-tauglich gemacht (`:*?"<>|\` → `_`), Binärdateien nur aufgelistet.
+
 ## Benutzer
 - `identity` erstellt `tcsetup`, weil `admin` reserviert ist. `late.sh` benennt ihn in `admin` um.
   `admin` hat sudo.
+- Timing: `late.sh` prüft bis zu 10-mal im Abstand von 3 s. `tcsetup` da → umbenennen; nur
+  `admin` da → war schon umbenannt; beide da → Abbruch; keiner da → Fallback `useradd admin`.
+  Danach wird der admin-Hash immer (erneut) gesetzt und eine Endkontrolle gemacht (admin existiert,
+  in `sudo`, Hash in `/etc/shadow` = `TC_ADMIN_HASH`, `tcsetup` existiert nicht). Sonst Abbruch.
 - `user` legt `late.sh` per `useradd` an (Gruppen audio, video, plugdev; kein sudo).
 - Passwörter liegen nur als SHA-512-crypt vor (`$6$rounds=...$salt$hash`).
   Der Hash wird in PowerShell per C#-Implementierung berechnet und gegen die offiziellen
@@ -104,6 +164,11 @@ siehe STATUS.md.
 - `known_hosts` mit dem echten Host-Key wird in den Report-Ordner geschrieben. `connect.cmd` nutzt
   ihn, dadurch ist der erste Verbindungsaufbau bereits verifiziert. Trotzdem steht wie verlangt
   `accept-new` drin.
+- `connect.cmd` (erzeugt von `write_connect_cmd` in `common.sh`): Schlüssel in einen eindeutigen
+  Ordner `%TEMP%\tc-ssh-<Zufall>`, ACL per `icacls` nur Lesen für den aktuellen Benutzer
+  (Vererbung entfernt). Nach `ssh` wird der Ordner immer gelöscht (Fehlercode wird vorher
+  gemerkt und am Ende weitergegeben). Beim Start werden alte `tc-ssh-*`-Ordner entfernt; das
+  deckt den Fall ab, dass das Fenster hart geschlossen wurde (Batch kennt kein `finally`).
 - sshd-Drop-in `00-thinclient.conf`: Der Name beginnt mit 00, weil bei sshd der erste Wert gewinnt
   und z. B. `50-cloud-init.conf` sonst Vorrang hätte.
 - cloud-init (falls im Zielsystem vorhanden): `ssh_deletekeys: false`. Sonst würden die Host-Keys

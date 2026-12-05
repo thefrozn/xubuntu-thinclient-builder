@@ -1,0 +1,66 @@
+# Fehlerbehebung
+
+## Zuerst: Logs auf dem Stick
+
+Jede Installation, ob erfolgreich oder nicht, legt auf dem Stick (Laufwerk `TCDATA`) einen Ordner an:
+
+- `reports\<gerätename>\`, oder
+- `reports\_unbekannt-<Datum-Uhrzeit>\`, wenn der Fehler so früh kam, dass der Gerätename noch nicht
+  feststand.
+
+| Datei / Ordner | Inhalt |
+|---|---|
+| `status.txt` | Ergebnis: `ERFOLGREICH`, `ERFOLGREICH MIT WARNUNGEN`, `INSTALLIERT, ABER DATEIEN AUF DEM STICK UNVOLLSTAENDIG` oder `FEHLGESCHLAGEN` mit Grund. Bei Erfolg folgt die Stick-Prüfung je Datei (`ok`, `FEHLT`, `LEER`, `PRUEFSUMME FALSCH`). |
+| `report.txt` | Hardware, Netzwerk, Versionen, Warnungen. Bei einem Fehler ein Kurzreport mit Grund. |
+| `install.log` | Gesamt-Log aller Schritte |
+| `logs\FEHLER.txt` | **nur bei Fehler:** fehlgeschlagener Schritt, Grund, letzte 200 Logzeilen. **Hier anfangen.** |
+| `logs\skripte\` | ausführliche Logs der Installationsskripte (`early`, `late`, `error`, `install-cisco`): jeder Schritt mit Start, Ende und Exit-Code. Die `*.trace.log` enthalten jede ausgeführte Zeile; der Zeitstempel dort zählt Sekunden seit 1970. |
+| `logs\installer\` | alle Logs des Ubuntu-Installers (Subiquity, curtin, cloud-init) |
+| `logs\system\` | Systemprotokoll (`journal.log`), Kernel (`dmesg.log`), Platten (`lsblk`, `blkid`), Netzwerk (`ip-a`), Hardware (`lspci`, `lsusb`, `cpuinfo`, `free`) |
+| `logs\PRUEFUNG-GEHEIMNISSE.txt` | Ergebnis der Suche nach Passwort-Hashes und Schlüsseln in den Logs |
+
+Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
+
+## Häufige Probleme
+
+| Problem | Ursache / Lösung |
+|---|---|
+| Stick erscheint nicht in der Liste | Es werden nur USB-Wechseldatenträger angezeigt. Manche Sticks melden sich als Festplatte: dann „Auch externe USB-Festplatten anzeigen“ anhaken und **genau** prüfen. |
+| „Stick zu klein: mindestens … GB noetig.“ | Größeren Stick nehmen (mindestens 8 GB). |
+| Download bricht ab | Einfach erneut starten. Der Download wird fortgesetzt (`.part`-Datei im Cache `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache`). |
+| „SHA256 stimmt nicht“ | Die Datei war beschädigt und wurde gelöscht. Erneut starten. |
+| Thin Client startet nicht vom Stick | Im UEFI „USB Boot“ einschalten und den CSM-/Legacy-Modus **aus**. Secure Boot darf an bleiben, muss aber die „Microsoft UEFI CA“ (Drittanbieter) erlauben. Bei Lenovo/HP heißt das oft „Allow 3rd party UEFI CA“. |
+| Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Der **Grund** steht am Bildschirm, in `status.txt`, `report.txt` und `logs\FEHLER.txt`. Häufig fehlt das Netzwerk (Kabel/DHCP) oder es gibt keine interne Platte ≥ 16 GB. Abgebrochen wird außerdem, wenn die SSH-Konfiguration ungültig ist (`sshd -t`), `authorized_keys`/`.ssh` von `admin` falsche Rechte haben oder `admin` nicht korrekt angelegt ist (sudo, Passwort-Hash, Hilfsbenutzer `tcsetup` noch vorhanden). |
+| „Stick (TCDATA) nicht beschreibbar - Logs konnten NICHT gesichert werden.“ | Der Stick wurde während der Installation abgezogen oder ist defekt. Stick neu bauen. |
+| „Thin Client ist bereits installiert …“ | Das ist der Schutz gegen Endlos-Neuinstallation. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
+| „ACHTUNG: … Report evtl. unvollständig, Stick prüfen“ | Stick an Windows anstecken und `reports\<gerätename>\status.txt` lesen. Fehlt der private Schlüssel oder ist er beschädigt, ist SSH-Zugang nur nach Neuinstallation möglich. Wurde nur „lazy“ (notfalls) ausgehängt, den Stick unter Windows prüfen lassen (Eigenschaften → Tools → Prüfen). |
+| Gerät bleibt nach der Installation an | Der Report steht 10 Minuten am Bildschirm, danach schaltet das Gerät aus. Mit einem Tastendruck geht es sofort. |
+| Cisco-Fenster erscheint nicht | `report.txt` → Zeile „Cisco VPN“ prüfen. „nicht gewählt“: Der Stick wurde ohne Cisco gebaut. „Fehler (Installation fehlgeschlagen …)“: Der Dienst `thinclient-cisco-retry` wiederholt die Installation beim nächsten Start; Log auf dem Stick: `logs\skripte\install-cisco.log`, auf dem Gerät: `journalctl -u thinclient-cisco-retry`. „Fehler (… fehlt auf dem Stick)“: Stick neu bauen. |
+| VPN verbindet nicht automatisch | Einmal im Cisco-Fenster auf „Connect“ klicken. Ob `AutoConnectOnStart` unter Linux greift, hängt vom VPN-Profil ab (siehe [RECHERCHE.md](RECHERCHE.md)). |
+| „Der Firmen-PC (…) ist nicht erreichbar.“ (ohne Cisco) | Netzwerkkabel und DHCP prüfen. Ist der RDP-Server aus dem LAN direkt erreichbar (Port 3389 bzw. der Port aus `server:port`)? Falls er nur per VPN erreichbar ist, den Stick mit Cisco bauen. Es wird automatisch erneut versucht. |
+| Monitore in falscher Reihenfolge | Die Reihenfolge folgt den Anschlüssen (z. B. DP-1 links, DP-2 rechts). Kabel tauschen. |
+| SSH: „Permission denied“ | Läuft `connect.cmd` vom Stick des richtigen Geräts? IP geändert (DHCP)? Dann `TC_IP` oben in `connect.cmd` anpassen. |
+| `connect.cmd`: „OpenSSH-Client fehlt“ | PowerShell als Administrator: `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0` |
+| `connect.cmd`: „Temporaerer Schluessel konnte nicht geloescht werden“ | Den genannten Ordner `%TEMP%\tc-ssh-…` von Hand löschen. Der nächste Start von `connect.cmd` versucht es ebenfalls. |
+| Log des Kiosks | Auf dem Thin Client: `/home/user/.cache/thinclient-kiosk.log` |
+
+## Betrieb im Detail
+
+- Der Thin Client meldet `user` automatisch an.
+- **Mit Cisco:** Das Cisco-Fenster öffnet sich (Passwort/2FA). Sobald das VPN steht, startet der
+  RDP-Client.
+- **Ohne Cisco:** Ein Hinweisfenster zeigt „Warte auf Netzwerk …“ bzw. „Warte auf Firmen-PC …“,
+  bis der RDP-Server antwortet. Nach 3 Minuten ohne Antwort kommt eine Meldung, danach ein neuer
+  Versuch.
+- Der RDP-Client läuft im Vollbild über alle Monitore. Bei FreeRDP fragt ein Fenster nach
+  Benutzername und Passwort, Remmina fragt selbst.
+- Nach dem Abmelden oder Abbrechen startet die Anmeldung von vorn. Das Symbol „Firmen-PC“ auf dem
+  Desktop startet die Verbindung von Hand.
+- Sicherheitsupdates werden automatisch installiert (`unattended-upgrades`).
+
+## Aufbau des Sticks
+
+| Partition | Inhalt |
+|---|---|
+| `TCBOOT` (FAT32, EFI) | Xubuntu-ISO-Inhalt, angepasste `boot/grub/grub.cfg`, `autoinstall.yaml`. Unter Windows ausgeblendet. |
+| `TCDATA` (FAT32) | `autoinstall\` (Konfiguration), `payload\` (Skripte, ggf. Cisco), `reports\` (Ergebnisse). Unter Windows sichtbar. |

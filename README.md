@@ -1,177 +1,166 @@
 # xubuntu-thinclient-builder
 
-Ein PowerShell-Skript erstellt unter Windows einen USB-Stick. Startet ein Thin Client von diesem
-Stick, wird er **ohne Rückfrage** mit **Xubuntu LTS** installiert und eingerichtet. Danach läuft er
-als Kiosk:
+Ein USB-Stick, der Thin Clients vollautomatisch zu RDP-Arbeitsplätzen macht.
 
-> Einschalten → automatische Anmeldung → (optional) **Cisco Secure Client** (VPN, inkl. Passwort/2FA) →
-> **RDP-Sitzung** im Vollbild über alle Monitore → nach dem Abmelden startet die Anmeldung neu.
+- Stick unter Windows per Klick bauen
+- Einstecken, einschalten, fertig: keine Fragen, keine Eingaben
+- Startet direkt in die RDP-Anmeldung, im Vollbild auf zwei Monitoren
+- Optional mit Cisco VPN
 
-**Zwei Varianten**, wählbar per Haken „Cisco Secure Client VPN installieren“ (Standard: **aus**):
-
-| | Mit Cisco | Ohne Cisco (Standard) |
-|---|---|---|
-| Auf dem Stick | Cisco-Paket, VPN-Profil, VPN-Adresse | nichts davon |
-| Nach dem Auto-Login | Cisco-Fenster → warten bis VPN verbunden → RDP | warten, bis Netzwerk steht und der RDP-Server auf TCP 3389 antwortet → RDP |
-| Kommt keine Verbindung zustande | Cisco-Fenster bleibt offen bzw. öffnet sich erneut | nach 3 Minuten Meldung „nicht erreichbar“, dann automatisch neuer Versuch |
-| Report | `Cisco VPN: installiert`, VPN-Adresse, Version | `Cisco VPN: nicht gewählt` |
-
-In beiden Varianten startet die RDP-Verbindung nach Abmeldung oder Abbruch neu, und das Symbol
-„Firmen-PC“ funktioniert.
-
-Getestete Basis: **Xubuntu 26.04.1 LTS**. Das Skript ermittelt automatisch die jeweils neueste LTS.
+**Stick bauen → Thin Client booten → ausschalten lassen → einschalten → RDP**
 
 ---
 
-## ⚠️ Sicherheitshinweise – bitte zuerst lesen
+## Was du brauchst
 
-| Risiko | Was das bedeutet | Was du tun solltest |
-|---|---|---|
-| **Der Stick löscht jeden Rechner**, von dem er bootet | Nach 15 Sekunden Warnung (ohne Eingabe) wird die größte interne Platte **vollständig gelöscht**. Das passiert auch an einem fremden PC, an dem versehentlich vom Stick gestartet wird. | Stick deutlich beschriften („LÖSCHT PC!“), wegschließen, nicht verleihen. Abbrechen geht nur durch **Ausschalten** während des Countdowns. |
-| **Private SSH-Schlüssel auf dem Stick** | Unter `reports\<hostname>\admin_ed25519` liegt pro Gerät der Schlüssel für `admin` (mit **sudo**). Wer den Stick hat, hat Root-Zugriff auf alle installierten Thin Clients (im selben Netz). | Schlüssel nach der Installation an einen sicheren Ort verschieben (z. B. Passwort-Tresor) und vom Stick löschen. FAT32 kennt keine Dateirechte. |
-| Passwort-Hashes auf dem Stick | `admin` und `user` liegen nur als SHA-512-crypt-Hash vor (100 000 Runden), aber ein Hash lässt sich offline angreifen. | Lange Passwörter verwenden (≥ 12 Zeichen). |
-| Endlos-Neuinstallation | Bleibt der Stick nach der Installation stecken und steht USB in der Bootreihenfolge vorn, würde er wieder installieren. | Ist in der GUI standardmäßig abgesichert: Ein bereits installierter Thin Client bootet von der internen Platte. Eine Neuinstallation muss man im Menü ausdrücklich wählen. |
-| RDP-Zertifikat | FreeRDP nutzt `/cert:tofu`: Das erste Server-Zertifikat wird gemerkt, Änderungen werden abgelehnt. | Bei einem neuen Server-Zertifikat `~/.config/freerdp/server/*` des Benutzers `user` löschen. |
+- Windows-10/11-PC mit Adminrechten und Internet
+- USB-Stick mit mindestens **8 GB**. **Alles darauf wird gelöscht.**
+- Thin Client mit UEFI (moderne Firmware statt altem BIOS) und LAN-Kabel. Installiert wird auf die
+  größte interne Platte (mindestens 16 GB).
+- Adresse deines RDP-Servers (z. B. `rds01.firma.local`) und den Namen der Windows-Domäne
+  (z. B. `FIRMA`)
+- Nur mit VPN: das Cisco-Secure-Client-Paket für Linux (`.tar.gz` oder `.deb`), das VPN-Profil
+  (`.xml`) und die VPN-Adresse. Das bekommst du von deiner IT.
 
----
+## Schritt für Schritt
 
-## 1. Stick bauen (Windows 10/11)
+### A) Herunterladen
 
-**Voraussetzungen:** USB-Stick mit mindestens **8 GB** und Internet. Nur für die Variante mit VPN:
-Cisco-Secure-Client-Paket für Linux (`…-predeploy-k9.tar.gz` oder `.deb`) und das VPN-Profil
-(`.xml`) deiner Firma.
+1. Öffne https://github.com/thefrozn/xubuntu-thinclient-builder im Browser.
+2. Klicke auf den grünen Button **„Code“**, dann auf **„Download ZIP“**.
+3. Öffne deinen Download-Ordner. Rechtsklick auf `xubuntu-thinclient-builder-main.zip` →
+   **„Alle extrahieren…“** → **„Extrahieren“**. Ein Explorer-Fenster mit dem entpackten Ordner geht auf.
 
-1. Repository herunterladen (grüner Button „Code“ → „Download ZIP“) und entpacken.
-2. `Build-ThinClientStick.ps1` per Rechtsklick → **„Mit PowerShell ausführen“** starten.
-   Oder in PowerShell:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
-   ```
-   Das Skript fordert selbst Adminrechte an.
-3. Im Fenster ausfüllen: Stick, RDP-Server, Domäne, RDP-Client (FreeRDP/Remmina) und die
-   Passwörter für `admin` und `user`. **Optional** den Haken „Cisco Secure Client VPN installieren“
-   setzen. Erst dann sind VPN-Adresse, Cisco-Paket und VPN-Profil aktiv und Pflichtfelder.
-   Dann **„Stick erstellen“**.
-4. Das Skript lädt das ISO (≈ 5 GB) beim ersten Mal herunter, prüft es per SHA256 und legt es
-   im Cache unter `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache` ab. Danach richtet es den Stick
-   ein. Am Ende erscheint eine Zusammenfassung.
-
-Es werden nur Windows-Bordmittel verwendet: Storage-Cmdlets, `Mount-DiskImage`, `robocopy`,
-`diskpart` und WinForms. Fremdtools sind nicht nötig.
-
-**Aufbau des Sticks**
-
-| Partition | Inhalt |
-|---|---|
-| `TCBOOT` (FAT32, EFI) | ISO-Inhalt, angepasste `boot/grub/grub.cfg`, `autoinstall.yaml`. Unter Windows ausgeblendet. |
-| `TCDATA` (FAT32) | `autoinstall\` (Konfiguration), `payload\` (Cisco, Skripte), `reports\` (Ergebnisse). Unter Windows sichtbar. |
-
-## 2. Thin Client installieren
-
-1. **Netzwerkkabel** anschließen. Die Installation braucht Internet (DHCP).
-2. Im BIOS/UEFI vom Stick starten (meist F12, F9 oder F10). Secure Boot darf aktiv bleiben.
-3. Es gibt kein Menü. Nach dem Start erscheint ein **roter Countdown (15 s)** mit Hostname,
-   Zielplatte und Größe. **Wer jetzt nicht ausschaltet, löscht die Platte.**
-4. Die Installation läuft automatisch (je nach Internetverbindung ca. 15–40 Minuten).
-5. Am Ende werden Report und Schlüssel auf den Stick geschrieben und der Stick wird sauber
-   ausgehängt. Danach steht der **Report 10 Minuten** mit Countdown am Bildschirm:
-   *„Installation abgeschlossen. Gerät schaltet sich aus. Stick abziehen, dann einschalten.“*
-   Danach **schaltet sich der Rechner aus** (kein Neustart). Ein **beliebiger Tastendruck**
-   schaltet sofort aus. Den Stick erst abziehen, wenn das Gerät aus ist, dann wieder einschalten.
-6. Auf dem Stick liegt danach unter `reports\<hostname>\`:
-   - `report.txt`: Hardware, IP, MAC, Seriennummer, Fingerprints, Versionen
-   - `connect.cmd`: **Doppelklick** öffnet eine SSH-Verbindung als `admin` (Windows-OpenSSH)
-   - `admin_ed25519`, `known_hosts`, `install.log`, `status.txt`
-
-**Hostname:** `hersteller-cpu-RAMg-PLATTEg-MAC4`, z. B. `dell-n5105-8g-64g-a1b2`. Ist der Name in
-`reports\` schon vorhanden, wird `-1` … `-9`, dann `-0` angehängt.
-
-## 3. Betrieb
-
-- Der Thin Client meldet `user` automatisch an.
-- **Mit Cisco:** Es öffnet sich das **Cisco-Fenster** (Passwort/2FA). Sobald das VPN steht, startet
-  der RDP-Client.
-- **Ohne Cisco:** Ein Hinweisfenster zeigt „Warte auf Netzwerk …“ bzw. „Warte auf Firmen-PC …“,
-  bis der RDP-Server auf Port 3389 antwortet (bzw. auf dem Port aus `server:port`). Dann startet
-  der RDP-Client.
-- Der **RDP-Client** läuft im Vollbild über alle Monitore. Bei FreeRDP fragt ein Fenster nach
-  Benutzername und Passwort, Remmina fragt selbst.
-- Nach dem Abmelden oder Abbrechen startet die Anmeldung von vorn. Das Symbol **„Firmen-PC“** auf
-  dem Desktop startet die Verbindung manuell.
-- Sicherheitsupdates werden automatisch installiert (`unattended-upgrades`).
-
-## 4. Fehlerbehebung
-
-| Problem | Ursache / Lösung |
-|---|---|
-| Stick erscheint nicht in der Liste | Es werden nur USB-Wechseldatenträger angezeigt. Manche Sticks melden sich als Festplatte: dann „Auch externe USB-Festplatten anzeigen“ aktivieren und **genau** prüfen. |
-| Download bricht ab | Einfach erneut starten. Der Download wird fortgesetzt (`.part` im Cache). |
-| „SHA256 stimmt nicht“ | Die Datei war beschädigt und wurde gelöscht. Erneut starten. |
-| Thin Client bootet nicht vom Stick | Im UEFI „USB Boot“ aktivieren, den CSM/Legacy-Modus **aus**. Secure Boot muss die „Microsoft UEFI CA“ (Drittanbieter) erlauben. Bei Lenovo/HP heißt das oft „Allow 3rd party UEFI CA“. |
-| Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Die Logs liegen auf dem Stick unter `reports\<hostname>\install.log` und `installer-logs\`. Häufig fehlt das Netzwerk (Kabel/DHCP) oder es ist keine interne Platte ≥ 16 GB vorhanden. |
-| „Bereits installiert – vom internen Datenträger starten“ | Das ist der Schutz gegen Endlos-Neuinstallation. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
-| Cisco-Fenster erscheint nicht | `report.txt` → Zeile „Cisco VPN“ prüfen. „nicht gewählt“: Der Stick wurde ohne Cisco gebaut. „Fehler (Installation fehlgeschlagen …)“: Der Dienst `thinclient-cisco-retry` wiederholt die Installation beim nächsten Start, Log: `journalctl -u thinclient-cisco-retry`. „Fehler (… fehlt auf dem Stick)“: Stick neu bauen. |
-| „Firmen-PC ist nicht erreichbar“ (ohne Cisco) | Netzwerkkabel und DHCP prüfen. Ist der RDP-Server aus dem LAN direkt erreichbar (Port 3389)? Falls er nur per VPN erreichbar ist, den Stick mit Cisco bauen. Es wird automatisch erneut versucht. |
-| Gerät bleibt nach der Installation an | Der Report steht 10 Minuten am Bildschirm, danach schaltet das Gerät aus. Mit einem Tastendruck geht es sofort. |
-| VPN verbindet nicht automatisch | Einmal im Cisco-Fenster auf „Connect“ klicken. Ob `AutoConnectOnStart` unter Linux greift, hängt vom VPN-Profil ab (siehe `docs/RECHERCHE.md`). |
-| Monitore in falscher Reihenfolge | Die Reihenfolge folgt den Anschlüssen (z. B. DP-1 links, DP-2 rechts). Kabel tauschen. |
-| SSH: „Permission denied“ | Läuft `connect.cmd` vom Stick des richtigen Geräts? IP geändert (DHCP)? Dann `TC_IP` in `connect.cmd` anpassen. |
-| Log des Kiosks | Auf dem Thin Client: `/home/user/.cache/thinclient-kiosk.log` |
-
-## 5. Test in einer VM (Hyper-V, Generation 2, Secure Boot)
+Oder, falls du Git hast:
 
 ```powershell
-# 1. Hyper-V aktivieren (einmalig, als Admin, danach Neustart)
-Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
-
-# 2. "Stick" als VHDX bauen (kein USB-Stick nötig). Es öffnet sich die normale GUI.
-.\Build-ThinClientStick.ps1 -VhdxPath C:\HyperV\tc-stick.vhdx
-
-# 3. VM anlegen: Gen 2, Secure Boot mit "Microsoft UEFI CA", 4 GB RAM, 64-GB-Zielplatte
-New-VM -Name TC-Test -Generation 2 -MemoryStartupBytes 4GB -SwitchName 'Default Switch' `
-       -NewVHDPath C:\HyperV\tc-disk.vhdx -NewVHDSizeBytes 64GB
-Set-VMMemory   TC-Test -DynamicMemoryEnabled $false
-Set-VMProcessor TC-Test -Count 2
-Set-VMFirmware TC-Test -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
-Add-VMHardDiskDrive TC-Test -Path C:\HyperV\tc-stick.vhdx
-Set-VMFirmware TC-Test -FirstBootDevice (Get-VMHardDiskDrive TC-Test | Where-Object Path -like '*tc-stick*')
-
-# 4. Starten und zusehen
-Start-VM TC-Test; vmconnect.exe localhost TC-Test
+git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
 ```
 
-**Was du sehen solltest:**
-1. Kein GRUB-Menü. Der Live-Desktop startet, der Installer läuft von selbst.
-2. Der rote Countdown nennt als Zielplatte `/dev/sda` (64 GB). Die Stick-VHDX wird als Boot-Medium
-   erkannt und ausgeschlossen.
-3. Nach der Installation steht der Report mit Countdown (10:00) am Bildschirm. Eine Taste drücken:
-   Die VM muss sich sofort **ausschalten** (Zustand „Aus“, kein Neustart).
-4. VM wieder starten (Stick-VHDX noch eingebunden). Jetzt muss das Menü **„bereits installiert“**
-   kommen und nach 10 s von der Platte booten. Das testet den Schutz.
-5. Danach folgen Autologin und, je nach Variante, das Cisco-Fenster oder „Warte auf Firmen-PC …“,
-   dann der RDP-Dialog.
-6. Reports ansehen: VM ausschalten, `tc-stick.vhdx` im Explorer doppelklicken → Laufwerk `TCDATA`.
+### B) Stick bauen
 
-Ohne echtes Cisco-Paket am einfachsten die Variante **ohne Cisco** testen. Wer die Cisco-Logik
-trotzdem prüfen will, kann eine beliebige Datei mit passender Endung angeben. Der Report meldet
-dann „Cisco VPN: Fehler (Installation fehlgeschlagen …)“, alles andere lässt sich trotzdem prüfen.
-Zwei Monitore lassen sich in Hyper-V nicht realistisch testen.
+1. Stecke den USB-Stick ein.
+2. Öffne den entpackten Ordner so weit, bis du die Datei `Build-ThinClientStick.ps1` siehst.
+3. Klicke oben in die Adressleiste des Explorers, tippe `powershell` und drücke **Enter**.
+   Ein PowerShell-Fenster öffnet sich in diesem Ordner.
+4. Kopiere diesen Befehl hinein und drücke **Enter**:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
+   ```
+   `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start. Deshalb kommt keine
+   Sicherheitsabfrage zu Skripten aus dem Internet.
+5. Windows fragt: *„Möchten Sie zulassen, dass durch diese App Änderungen an Ihrem Gerät
+   vorgenommen werden?“* Klicke **„Ja“**. Das Skript braucht Adminrechte, um den Stick einzurichten.
+   Danach öffnet sich das Fenster **„Xubuntu Thin-Client-Stick erstellen“**.
+6. Fülle das Fenster aus:
 
-## Projektstruktur
+   | Feld | Was hinein gehört |
+   |---|---|
+   | **1. USB-Stick** | dein Stick, erkennbar an Name und Größe (z. B. „SanDisk … (28,7 GB)“). Steckt er erst seit eben, klicke „Aktualisieren“. |
+   | „Auch externe USB-Festplatten anzeigen“ | nur anhaken, wenn dein Stick nicht in der Liste steht. Dann **genau** auf Name und Größe achten. |
+   | „Ich bestätige: ALLE DATEN … GELÖSCHT“ | anhaken. Ohne diesen Haken baut das Skript nichts. |
+   | **RDP-Server** | Name oder IP des RDP-Servers, optional mit Port (`server:3390`) |
+   | **Windows-Domäne** | z. B. `FIRMA`. Darf leer bleiben, wenn ihr keine Domäne nutzt. |
+   | **RDP-Client (Autostart)** | „FreeRDP“ lassen. „Remmina“ ist ein anderes RDP-Programm mit derselben Aufgabe. |
+   | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben |
+   | **Passwort „user“** | Konto, das sich automatisch anmeldet, mindestens 8 Zeichen, zweimal eingeben |
+   | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist. Ohne Haken bleiben die drei Felder darunter grau. |
+   | VPN-Adresse / Linux-Paket / VPN-Profil | nur mit Haken: Adresse eintippen, Paket und Profil per „Auswählen …“ wählen |
+   | **Schutz: bereits installierte … nicht erneut installieren** | angehakt lassen. Dann startet ein schon installierter Thin Client die Installation nicht noch einmal. |
 
+7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu herunter (ca. 5 GB) und
+   prüft die Datei. Danach wird der Stick beschrieben. Der Balken zeigt den Fortschritt.
+   Am Ende erscheint das Fenster **„Zusammenfassung“**.
+8. Klicke **„OK“** und dann **„Schließen“**.
+9. Klicke unten rechts in der Taskleiste auf das USB-Symbol **„Hardware sicher entfernen und Medium
+   auswerfen“**, wähle deinen Stick und ziehe ihn erst dann ab.
+
+Beschrifte den Stick, z. B. mit **„LÖSCHT PC!“**.
+
+### C) Thin Client installieren
+
+1. Stecke das **LAN-Kabel** und den **Stick** in den Thin Client. Die Installation braucht Internet.
+2. Schalte ihn ein und drücke sofort mehrmals die Taste für das **Boot-Menü**:
+
+   | Hersteller | Taste |
+   |---|---|
+   | Dell | F12 |
+   | HP | F9 (bei manchen Modellen erst Esc, dann F9) |
+   | Lenovo | F12 |
+   | Fujitsu | F12 |
+   | IGEL | F12 (Intel-Geräte: F10). Klappt das nicht: Entf drücken und im UEFI „USB Boot“ einschalten. |
+
+3. Wähle im Boot-Menü den USB-Stick (meist mit „UEFI“ und dem Namen des Sticks).
+4. Nach dem Start erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt den Namen
+   des Geräts und die Platte, die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange
+   drücken), löscht die Platte.** Wenn du nichts tust, läuft die Installation.
+5. Warte. Die Installation läuft allein, je nach Internet ca. 15–40 Minuten.
+6. Am Ende steht 10 Minuten lang der **Report** mit Countdown am Bildschirm:
+   *„Installation abgeschlossen. Gerät schaltet sich aus. Stick abziehen, dann einschalten.“*
+   Danach **schaltet sich das Gerät aus**. Mit einer beliebigen Taste geht es sofort.
+7. Ziehe den Stick erst ab, wenn das Gerät **aus** ist. Dann schalte es wieder ein.
+
+Ein roter Bildschirm **„INSTALLATION FEHLGESCHLAGEN“** nennt den Grund und den Ordner mit den Logs
+auf dem Stick. Siehe [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt).
+
+### D) Fertig
+
+Nach dem Einschalten meldet sich der Thin Client automatisch an:
+
+- **Ohne VPN:** Das Fenster „Warte auf Firmen-PC …“ erscheint, bis der RDP-Server antwortet. Dann
+  kommt die RDP-Anmeldung.
+- **Mit VPN:** Das Cisco-Fenster erscheint (Passwort, ggf. zweiter Faktor). Sobald das VPN steht,
+  kommt die RDP-Anmeldung.
+- Nach dem Abmelden startet die Anmeldung von vorn. Das Symbol **„Firmen-PC“** auf dem Desktop
+  startet sie von Hand.
+
+Auf dem Stick liegt für jedes Gerät ein Ordner `reports\<gerätename>\`. Der Gerätename hat die Form
+`hersteller-cpu-RAMg-PLATTEg-MAC4`, z. B. `dell-n5105-8g-64g-a1b2`. Darin liegen:
+
+| Datei | Inhalt |
+|---|---|
+| `report.txt` | Hardware, IP, MAC, Seriennummer, Fingerabdrücke, Versionen |
+| `status.txt` | „ERFOLGREICH“ oder „FEHLGESCHLAGEN“ mit Grund, dazu die Prüfung der Dateien auf dem Stick |
+| `connect.cmd` | SSH-Verbindung zum Gerät als `admin`, per Doppelklick |
+| `admin_ed25519`, `known_hosts` | privater SSH-Schlüssel und Fingerabdruck des Geräts (für `connect.cmd`) |
+| `logs\` | Diagnose-Logs, nur für die Fehlersuche |
+
+**Per SSH verbinden:** SSH ist ein Fernzugang zur Kommandozeile des Geräts. Stecke den Stick an
+deinen Windows-PC und doppelklicke `reports\<gerätename>\connect.cmd`. Das braucht den
+OpenSSH-Client, der ab Windows 10 Version 1809 dabei ist. Fehlt er, öffne PowerShell als
+Administrator (Rechtsklick auf Start → „Terminal (Administrator)“, unter Windows 10 „Windows
+PowerShell (Administrator)“) und führe aus:
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0
 ```
-Build-ThinClientStick.ps1        Stick-Erstellung (GUI, Download, Partitionierung, Hashes)
-src/autoinstall/autoinstall.yaml Autoinstall-Vorlage (Subiquity)
-src/grub/grub.cfg                GRUB-Vorlage (Timeout 0, Schutz vor Neuinstallation)
-src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh (Einrichtung, Report),
-                                 error.sh, install-cisco.sh, common.sh
-src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
-src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
-tests/                           Test-BuildFunctions.ps1, test-hostname.sh, test-install-end.sh,
-                                 test-kiosk.sh, test-late-sim.sh (alle ohne Admin/Root lauffähig)
-docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status
-```
 
-Wie Autoinstall bei Xubuntu 26.04 funktioniert und welche Punkte noch per VM-Test bestätigt werden
-müssen, steht in [`docs/RECHERCHE.md`](docs/RECHERCHE.md). Die Design-Entscheidungen stehen in
-[`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md).
+## Wichtig
+
+- **Der Stick löscht jeden Rechner, von dem er bootet**, auch einen fremden PC. Abbrechen geht nur
+  durch Ausschalten während des 15-Sekunden-Countdowns.
+- **Auf dem Stick liegen private Schlüssel** (`admin_ed25519`). Damit kommt man als Admin auf die
+  Geräte. Bewahre den Stick sicher auf und verschiebe die Schlüssel am besten in einen
+  Passwort-Tresor.
+- Der Ordner `logs\` ist nur für die Fehlersuche. Nach einer erfolgreichen Installation kannst du ihn
+  löschen. Passwörter und Schlüssel werden vor dem Speichern herausgefiltert.
+
+Mehr dazu: [docs/SICHERHEIT.md](docs/SICHERHEIT.md)
+
+## Wenn etwas nicht klappt
+
+| Problem | Lösung |
+|---|---|
+| Stick steht nicht in der Liste | „Aktualisieren“ klicken. Sonst „Auch externe USB-Festplatten anzeigen“ anhaken und genau prüfen. |
+| Thin Client startet nicht vom Stick | Im UEFI „USB Boot“ einschalten, „CSM“/„Legacy“ ausschalten. Bei Secure Boot die „Microsoft UEFI CA“ bzw. „3rd party UEFI CA“ erlauben. |
+| Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Der Grund steht am Bildschirm. Die Logs liegen auf dem Stick unter `reports\<gerätename>\logs\`, zuerst `FEHLER.txt` lesen. Häufig fehlt das LAN-Kabel oder eine interne Platte ≥ 16 GB. |
+| „Der Firmen-PC (…) ist nicht erreichbar.“ | LAN-Kabel prüfen. Ist der RDP-Server nur per VPN erreichbar, baue den Stick mit Cisco neu. |
+| Menü „Thin Client ist bereits installiert …“ beim Booten vom Stick | Das ist der Schutz. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
+
+Alles Weitere: [docs/FEHLERBEHEBUNG.md](docs/FEHLERBEHEBUNG.md)
+
+---
+
+- **VM-Test** ohne echten Thin Client (Hyper-V, braucht Windows Pro oder Enterprise): [docs/VM-TEST.md](docs/VM-TEST.md)
+- **Projektstruktur und Technik:** [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)
+- **Lizenz:** noch nicht festgelegt

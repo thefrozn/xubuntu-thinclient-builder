@@ -15,7 +15,9 @@
 set -uo pipefail
 . "$(dirname "$0")/common.sh"
 
+tc_script_init
 log "===== early.sh gestartet ====="
+step "Stick pruefen"
 require_data_partition
 conf_load
 
@@ -32,6 +34,7 @@ if [ -n "$BOOT_DISK" ] && [ "$BOOT_DISK" != "$DATA_DISK" ]; then
 fi
 [ -f "$TC_DATA/autoinstall/build-id" ] || die "build-id fehlt auf TCDATA - Stick unvollstaendig?"
 
+step "Zielplatte bestimmen"
 # --- 2. Zielplatte bestimmen --------------------------------------------------------------------
 is_usb_disk() {
     # USB, wenn der sysfs-Pfad ueber einen USB-Controller fuehrt oder udev ID_BUS=usb meldet.
@@ -75,6 +78,7 @@ done
 TARGET_MODEL="$(cat "/sys/block/${TARGET#/dev/}/device/model" 2>/dev/null | trim || true)"
 log "Zielplatte: $TARGET ($TARGET_MODEL, $TARGET_SIZE Bytes)"
 
+step "Hostname bilden"
 # --- 3. Hostname --------------------------------------------------------------------------------
 sanitize() {   # Kleinbuchstaben, nur a-z 0-9 -, keine doppelten/fuehrenden/abschliessenden '-'
     echo "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9-]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//'
@@ -187,6 +191,7 @@ state_set TC_MAC "${MAC:-}"
 state_set TC_DATA_DISK "$DATA_DISK"
 log "Hostname: $HOSTNAME_TC"
 
+step "autoinstall.yaml anpassen"
 # --- 4. /autoinstall.yaml anpassen --------------------------------------------------------------
 AI=/autoinstall.yaml
 [ -f "$AI" ] || die "$AI nicht gefunden."
@@ -199,6 +204,7 @@ sed -e 's/^\(\s*password:\).*/\1 "<entfernt>"/' "$AI" > "$REPORT_DIR/autoinstall
 rm -f "$REPORT_DIR/autoinstall.effective.yaml.orig"
 log "/autoinstall.yaml angepasst (Hostname, Zielplatte)."
 
+step "Warnung mit Countdown"
 # --- 5. Warnung mit Countdown (15 s, keine Eingabe; Abbruch nur durch Ausschalten) ---------------
 SIZE_GB=$(( TARGET_SIZE / 1000000000 ))
 vt_begin

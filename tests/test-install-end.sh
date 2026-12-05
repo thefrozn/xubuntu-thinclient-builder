@@ -3,6 +3,7 @@
 #   - Cisco optional: cisco_plan (installieren / nicht gewaehlt / Dateien fehlen)
 #   - Report-Zeilen zu Cisco
 #   - Report-Anzeige mit Countdown, Tastendruck beendet vorzeitig, danach Ausschalten
+#   - Warnzeile auf dem Abschlussbildschirm, Stick-Pruefung (verify_stick_files), die -> fail-reason
 #   - error.sh tut nichts, wenn late.sh bereits fertig ist (Ausschalten ist kein Fehler)
 # Aufruf: bash tests/test-install-end.sh
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -97,6 +98,41 @@ run_screen 3 /dev/null
 check "EOF auf Eingabe: volle Dauer, kein Fehler" 1 "$([ "$DUR" -ge 3 ] && [ "$DUR" -le 5 ] && echo 1 || echo "$DUR s")"
 run_screen 2 "$W/gibt-es-nicht"
 check "Eingabe fehlt: trotzdem ausgeschaltet" POWEROFF "$(cat "$TC_TEST_POWEROFF_FILE" 2>/dev/null)"
+
+# 5) Warnzeile (z. B. lazy unmount) erscheint rot oben
+run_screen 1 /dev/null
+hasnt "ohne Warnung keine ACHTUNG-Zeile" "ACHTUNG" "$W/tty"
+rm -f "$TC_TEST_POWEROFF_FILE"; : > "$W/tty"
+TC_TTY="$W/tty" TC_TTY_IN=/dev/null final_screen_and_poweroff "$W/report.txt" 1 "Report evtl. unvollständig, Stick prüfen"
+has "Warnzeile angezeigt" "ACHTUNG: Report evtl. unvollständig, Stick prüfen" "$W/tty"
+has "mit Warnung trotzdem ausgeschaltet" "POWEROFF" "$TC_TEST_POWEROFF_FILE"
+
+echo "--- Stick-Pruefung (verify_stick_files) ---"
+SD="$W/stick"; mkdir -p "$SD"
+echo PRIV > "$W/orig_key"; SHA="$(sha256sum < "$W/orig_key" | cut -d' ' -f1)"
+for f in report.txt admin_ed25519.pub known_hosts connect.cmd; do echo inhalt > "$SD/$f"; done
+cp "$W/orig_key" "$SD/admin_ed25519"
+verify_stick_files "$SD" "$SHA"
+check "alles vorhanden -> OK" 1 "$STICK_CHECK_OK"
+check "keine Fehlerliste" "" "$STICK_CHECK_FAILED"
+printf '%s' "$STICK_CHECK_LINES" > "$W/lines"
+has "Zeile Pruefsumme ok" "admin_ed25519      ok (SHA-256 stimmt mit Original ueberein)" "$W/lines"
+check "eine Zeile je Datei" 5 "$(grep -c . "$W/lines")"
+rm "$SD/known_hosts"; verify_stick_files "$SD" "$SHA"
+check "Datei fehlt -> Fehler" "0|known_hosts: FEHLT" "$STICK_CHECK_OK|$STICK_CHECK_FAILED"
+echo inhalt > "$SD/known_hosts"; : > "$SD/connect.cmd"; verify_stick_files "$SD" "$SHA"
+check "Datei leer -> Fehler" "0|connect.cmd: LEER" "$STICK_CHECK_OK|$STICK_CHECK_FAILED"
+echo inhalt > "$SD/connect.cmd"; printf 'X' >> "$SD/admin_ed25519"; verify_stick_files "$SD" "$SHA"
+check "Schluessel veraendert -> Pruefsumme falsch" "0|admin_ed25519: PRUEFSUMME FALSCH (Kopie beschaedigt)" "$STICK_CHECK_OK|$STICK_CHECK_FAILED"
+cp "$W/orig_key" "$SD/admin_ed25519"; verify_stick_files "$SD" ""
+check "ohne Original-Pruefsumme -> nicht ok" 0 "$STICK_CHECK_OK"
+rm "$SD/report.txt" "$SD/admin_ed25519"; verify_stick_files "$SD" "$SHA"
+check "mehrere Fehler gelistet" "report.txt: FEHLT, admin_ed25519: FEHLT" "$STICK_CHECK_FAILED"
+
+echo "--- die merkt den Grund fuer error.sh ---"
+( die "Testgrund XY" ) 2>/dev/null
+check "fail-reason geschrieben" "Testgrund XY" "$(cat "$TC_RUN/fail-reason")"
+rm -f "$TC_RUN/fail-reason"
 
 echo "--- error.sh nach erfolgreichem late.sh ---"
 touch "$TC_RUN/install-complete"

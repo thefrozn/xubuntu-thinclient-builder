@@ -1,8 +1,14 @@
 #!/bin/bash
 # Simulation von late.sh (ohne Root, ohne echtes Zielsystem; laeuft in Git Bash).
-# curtin, findmnt, umount, mountpoint sind Attrappen. Geprueft werden fuer beide Varianten
-# (mit/ohne Cisco) und die Fehlerfaelle: Cisco-Entscheidung, Zielkonfiguration, Dienste,
-# Report-Zeilen, Reihenfolge Report -> Aushaengen -> Anzeige -> Ausschalten.
+# curtin, findmnt, umount, mountpoint, sync sind Attrappen. Geprueft werden:
+#   - beide Varianten (mit/ohne Cisco) und Cisco-Fehlerfaelle
+#   - Benutzer: tcsetup sofort da / erst spaeter / fehlt (Fallback) / schon umbenannt,
+#     Endkontrolle (sudo, Passwort-Hash, tcsetup entfernt) -> sonst Abbruch
+#   - SSH: sshd -t schlaegt fehl, authorized_keys/.ssh falsche Rechte -> Abbruch (error.sh)
+#   - Stick: Datei fehlt / Schluessel beschaedigt -> status.txt + Warnung am Bildschirm
+#   - Aushaengen mit Wiederholungen, lazy unmount nur als Notloesung (mit Warnung)
+#   - Reihenfolge Report -> Pruefung -> Aushaengen -> Anzeige -> Ausschalten
+# Fehler-Simulation ueber SIM_*-Variablen (nur in diesem Test, die Attrappen lesen sie).
 # Aufruf: bash tests/test-late-sim.sh
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/src/payload"
@@ -16,15 +22,32 @@ hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1 (unerwartet: '$2')"
 exists()  { [ -e "$2" ] && ok "$1" || bad "$1 (fehlt: $2)"; }
 missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 
-# sim <name> <cisco true|false> <dateien: both|nopkg|none> <install-ok: 0|1>
+# sim <name> <cisco true|false> <dateien: both|none> <install-fail: 0|1> [SIM_x=y ...]
+#   SIM_TCSETUP   = now (Standard) | later (erscheint bei der 3. Pruefung) | never | renamed | both
+#   SIM_RENAME_BROKEN=1  usermod -l legt admin an, entfernt tcsetup aber nicht
+#   SIM_HASH_BROKEN=1    usermod -p setzt einen falschen Hash
+#   SIM_NOSUDO=1         admin landet nicht in sudo
+#   SIM_SSHD_FAIL=1      sshd -t meldet Fehler
+#   SIM_AK_STAT / SIM_SSHDIR_STAT   Ausgabe von "stat -c '%U %a'" (Standard: admin 600 / admin 700)
+#   SIM_LOSE=<datei>     sync "verliert" diese Datei im Report-Ordner
+#   SIM_CORRUPT=1        sync beschaedigt den privaten Schluessel auf dem Stick
+#   SIM_UMOUNT_FAIL=<n>|always   umount scheitert n-mal bzw. immer (lazy klappt)
+#   SIM_LEAK_KEY=1       ein Installer-Log enthaelt den Inhalt des neuen privaten Schluessels
 sim() {
-    local name="$1" cisco="$2" files="$3" instfail="$4"
+    local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
+    unset "${!SIM_@}"
+    local kv; for kv in "$@"; do export "${kv?}"; done
     W="$(mktemp -d)"; ALLW+=("$W"); ST="$W/state"; B="$W/bin"; T="$W/target"; D="$W/data"; R="$W/run"
     EV="$W/events"; CALLS="$W/calls"
+    # Installer-Logs (Attrappe) mit Geheimnissen -> muessen gefiltert auf dem Stick landen
+    IL="$W/var-log-installer"; mkdir -p "$IL/curtin-install"
     mkdir -p "$ST" "$B" "$T"/{etc/ssh,usr/sbin,usr/share/xsessions,etc/lightdm,etc/netplan,root,home} \
              "$D"/{autoinstall,payload/cisco,reports/tc-test} "$R/scripts"
     cp "$SRC"/scripts/*.sh "$R/scripts/"; cp -r "$SRC"/scripts "$SRC"/kiosk "$SRC"/xfconf "$D/payload/"
-    touch "$ST/tcsetup" "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin"
+    case "${SIM_TCSETUP:-now}" in
+        now) touch "$ST/tcsetup" ;; renamed) touch "$ST/admin" ;; both) touch "$ST/tcsetup" "$ST/admin" ;;
+    esac
+    touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin"
     printf '#!/bin/sh\n' > "$T/usr/sbin/sshd"; touch "$T/usr/bin/unattended-upgrade"
     chmod +x "$T/usr/sbin/sshd"
     echo 'PRETTY_NAME="Ubuntu 26.04.1 LTS"' > "$T/etc/os-release"
@@ -59,13 +82,37 @@ S
 shift 3   # in-target --target=/target --
 echo "\$*" >> "$CALLS"
 case "\$1 \${2:-}" in
-  "id tcsetup") [ -e "$ST/tcsetup" ]; exit ;;
+  "id tcsetup")
+      if [ "\${SIM_TCSETUP:-}" = later ] && [ ! -e "$ST/tc_appeared" ]; then
+          echo x >> "$ST/tc_checks"
+          [ "\$(wc -l < "$ST/tc_checks")" -ge 3 ] && touch "$ST/tcsetup" "$ST/tc_appeared"
+      fi
+      [ -e "$ST/tcsetup" ]; exit ;;
   "id admin")   [ -e "$ST/admin" ];   exit ;;
   "id user")    [ -e "$ST/user" ];    exit ;;
+  "id -nG")     [ -e "$ST/admin" ] || exit 1
+                if [ -n "\${SIM_NOSUDO:-}" ]; then echo "admin adm"; else echo "admin sudo adm"; fi ;;
   "getent group") [ "\$3" != admin ]; exit ;;
-  "usermod -l") rm -f "$ST/tcsetup"; touch "$ST/admin" ;;
+  "getent shadow") [ -e "$ST/admin" ] || exit 2; echo "admin:\$(cat "$ST/admin_hash" 2>/dev/null):20000:0:99999:7:::" ;;
+  "usermod -l") [ -n "\${SIM_RENAME_BROKEN:-}" ] || rm -f "$ST/tcsetup"; touch "$ST/admin" ;;
+  "usermod -p") if [ "\$4" = admin ]; then
+                    if [ -n "\${SIM_HASH_BROKEN:-}" ]; then echo 'falsch' > "$ST/admin_hash"; else printf '%s\n' "\$3" > "$ST/admin_hash"; fi
+                fi ;;
   "useradd -m") touch "$ST/\${@: -1}" ;;
-  "ssh-keygen -q") echo PRIV > "$T/root/tc_admin_ed25519"; echo "ssh-ed25519 AAAAPUB admin" > "$T/root/tc_admin_ed25519.pub" ;;
+  "stat -c")
+      case "\$4" in
+        */authorized_keys) [ -e "$T\$4" ] || exit 1; echo "\${SIM_AK_STAT:-admin 600}" ;;
+        */.ssh)            [ -d "$T\$4" ] || exit 1; echo "\${SIM_SSHDIR_STAT:-admin 700}" ;;
+      esac ;;
+  "/usr/sbin/sshd -t")
+      if [ -n "\${SIM_SSHD_FAIL:-}" ]; then
+          echo "/etc/ssh/sshd_config.d/00-thinclient.conf line 3: Bad configuration option: Foo" >&2; exit 255
+      fi ;;
+  "ssh-keygen -A") echo "ssh-keygen: generating new host keys: ED25519" ;;
+  "ssh-keygen -q")
+      printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\n%s\n-----END OPENSSH PRIVATE KEY-----\n' "$KEYBODY" > "$T/root/tc_admin_ed25519"
+      echo "ssh-ed25519 AAAAPUB admin" > "$T/root/tc_admin_ed25519.pub"
+      [ -n "\${SIM_LEAK_KEY:-}" ] && echo "debug: $KEYBODY" > "$IL/leck.log" ;;
   "ssh-keygen -lf") echo "256 SHA256:test (ED25519)" ;;
   "/usr/local/lib/thinclient/install-cisco.sh "*)
       [ "$instfail" = 1 ] && exit 1
@@ -80,24 +127,85 @@ case "\$*" in *SOURCE*) echo /dev/sdb2 ;; *) echo "$D" ;; esac
 X
     cat > "$B/umount" <<X
 #!/bin/bash
-echo "UMOUNT report=\$( [ -s "$D/reports/tc-test/report.txt" ] && echo ja ) key=\$( [ -s "$D/reports/tc-test/admin_ed25519" ] && echo ja ) connect=\$( [ -s "$D/reports/tc-test/connect.cmd" ] && echo ja )" >> "$EV"
+if [ "\$1" = -l ]; then echo "UMOUNT_LAZY" >> "$EV"; touch "$ST/unmounted"; exit 0; fi
+echo x >> "$ST/umount_calls"
+n=\$(wc -l < "$ST/umount_calls")
+case "\${SIM_UMOUNT_FAIL:-0}" in
+  always) echo "UMOUNT_FAIL" >> "$EV"; exit 32 ;;
+  *) if [ "\$n" -le "\${SIM_UMOUNT_FAIL:-0}" ]; then echo "UMOUNT_FAIL" >> "$EV"; exit 32; fi ;;
+esac
+echo "UMOUNT report=\$( [ -s "$D/reports/tc-test/report.txt" ] && echo ja ) key=\$( [ -s "$D/reports/tc-test/admin_ed25519" ] && echo ja ) connect=\$( [ -s "$D/reports/tc-test/connect.cmd" ] && echo ja ) status=\$( [ -s "$D/reports/tc-test/status.txt" ] && echo ja )" >> "$EV"
 touch "$ST/unmounted"
+X
+    cat > "$B/sync" <<X
+#!/bin/bash
+RD="$D/reports/tc-test"
+[ -n "\${SIM_LOSE:-}" ] && rm -f "\$RD/\$SIM_LOSE"
+if [ -n "\${SIM_CORRUPT:-}" ] && [ -f "\$RD/admin_ed25519" ] && [ ! -e "$ST/corrupted" ]; then
+    printf 'X' >> "\$RD/admin_ed25519"; touch "$ST/corrupted"
+fi
+exit 0
 X
     printf '#!/bin/bash\nexit 0\n' > "$B/mountpoint"
     printf '#!/bin/bash\necho 4\n' > "$B/nproc"
     printf '#!/bin/bash\necho "2: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0"\n' > "$B/ip"
     chmod +x "$B"/*
     : > "$W/tty"
-    PATH="$B:$PATH" TC_RUN="$R" TC_DATA="$D" TC_TARGET="$T" TC_FINAL_SECONDS=2 \
-        TC_TTY="$W/tty" TC_TTY_IN=/dev/null TC_TEST_POWEROFF_FILE="$EV" \
-        bash "$R/scripts/late.sh" > "$W/out" 2>&1
+    printf 'identity:\n  password: "%s"\n' "$ADMIN_HASH_LIT" > "$IL/autoinstall-user-data"
+    echo "curtin laeuft" > "$IL/curtin-install.log"
+    SIMENV=(PATH="$B:$PATH" TC_RUN="$R" TC_DATA="$D" TC_TARGET="$T" TC_FINAL_SECONDS=2
+            TC_INSTALLER_LOGDIR="$IL" TC_VARLOG="$W/varlog"
+            TC_TTY="$W/tty" TC_TTY_IN=/dev/null TC_TEST_POWEROFF_FILE="$EV"
+            TC_USER_TRIES=4 TC_USER_STEP=0 TC_UMOUNT_TRIES=3)
+    env "${SIMENV[@]}" bash "$R/scripts/late.sh" > "$W/out" 2>&1
     RC=$?
-    REP="$D/reports/tc-test/report.txt"
+    LOGS="$D/reports/tc-test/logs"
+    REP="$D/reports/tc-test/report.txt"; STATUS="$D/reports/tc-test/status.txt"; LOG="$D/reports/tc-test/install.log"
     echo "--- $name (rc=$RC) ---"
+}
+sim_ok() {
     [ "$RC" = 0 ] && ok "late.sh endet ohne Fehler" || { bad "late.sh rc=$RC"; tail -5 "$W/out"; }
 }
-order_ok() {   # Report/Schluessel vor dem Aushaengen, Ausschalten danach
-    has "Report, Schluessel, connect.cmd vor dem Aushaengen geschrieben" "UMOUNT report=ja key=ja connect=ja" "$EV"
+# Erwarteter Abbruch: late.sh rc=1, danach error.sh wie im Installer (error-commands)
+sim_abort() {   # sim_abort <grund-teiltext>
+    [ "$RC" = 1 ] && ok "late.sh bricht ab (rc=1)" || bad "late.sh rc=$RC, Abbruch erwartet"
+    missing "kein Merker install-complete" "$R/install-complete"
+    hasnt "nicht ausgeschaltet"   "POWEROFF" "$EV"
+    env "${SIMENV[@]}" bash "$R/scripts/error.sh" > "$W/err-out" 2>&1
+    has "status.txt: FEHLGESCHLAGEN"   "FEHLGESCHLAGEN" "$STATUS"
+    has "status.txt: Grund"            "$1" "$STATUS"
+    has "report.txt: Grund"            "$1" "$REP"
+    has "Bildschirm: Grund"            "$1" "$W/tty"
+    has "Bildschirm: rote Kopfzeile"   "INSTALLATION FEHLGESCHLAGEN" "$W/tty"
+    has "Log: FEHLER mit Grund"        "FEHLER: $1" "$LOG"
+    has "logs/FEHLER.txt: Grund"       "Grund         : $1" "$LOGS/FEHLER.txt"
+    has "logs/FEHLER.txt: Schritt"     "Schritt       : late.sh: " "$LOGS/FEHLER.txt"
+    has "logs/FEHLER.txt: late.log"    "=== Letzte 200 Zeilen aus late.log ===" "$LOGS/FEHLER.txt"
+    has "Bildschirm: Log-Ordner"       "reports/tc-test/logs/" "$W/tty"
+    no_secrets
+}
+no_secrets() {
+    local hits
+    hits="$(grep -rlE -e '\$(1|2a|2b|2y|5|6|7|y|gy)\$[./A-Za-z0-9]' -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' -e "$KEYBODY" "$LOGS" 2>/dev/null)"
+    [ -z "$hits" ] && ok "logs/: keine Hashes/Schluessel (grep)" || bad "Geheimnisse in logs/: $hits"
+}
+logs_ok() {   # Diagnose-Logs nach erfolgreicher Installation
+    [ ! -e "$LOGS/FEHLER.txt" ] && ok "Erfolg: keine FEHLER.txt" || bad "FEHLER.txt bei Erfolg"
+    has "logs/skripte/late.log: Schritt-Start"  "SCHRITT START: Benutzer" "$LOGS/skripte/late.log"
+    has "logs/skripte/late.log: Schritt-Ende"   "SCHRITT ENDE : SSH (Exit 0" "$LOGS/skripte/late.log"
+    has "logs/skripte/late.log: Befehl mit Exit" "ENDE (Exit 0" "$LOGS/skripte/late.log"
+    has "logs/skripte/late.log: Befehlsausgabe"  "    | ssh-keygen: generating new host keys: ED25519" "$LOGS/skripte/late.log"
+    [ -s "$LOGS/skripte/late.trace.log" ] && ok "logs/skripte/late.trace.log" || bad "Trace fehlt"
+    has "Installer-Logs kopiert"        "curtin laeuft" "$LOGS/installer/curtin-install.log"
+    has "Installer-Log gefiltert"       "password: <ENTFERNT>" "$LOGS/installer/autoinstall-user-data"
+    [ -f "$LOGS/system/journal.log" ] && ok "system/journal.log" || bad "journal.log fehlt"
+    has "Geheimnis-Pruefung OK"         "OK - keine" "$LOGS/PRUEFUNG-GEHEIMNISSE.txt"
+    has "report.txt: logs/ loeschbar"   "Installation kann logs/ geloescht werden." "$REP"
+    no_secrets
+}
+order_ok() {   # Report/Schluessel/status vor dem Aushaengen, Ausschalten danach
+    has "Report, Schluessel, connect.cmd, status.txt vor dem Aushaengen geschrieben" \
+        "UMOUNT report=ja key=ja connect=ja status=ja" "$EV"
     [ "$(tail -n1 "$EV")" = POWEROFF ] && ok "Ausschalten als letzter Schritt" || bad "Reihenfolge: $(tr '\n' ' ' < "$EV")"
     has "Anzeige mit Countdown"     "Ausschalten in" "$W/tty"
     has "Anzeige: Hinweis"          "Stick abziehen, dann einschalten." "$W/tty"
@@ -106,8 +214,25 @@ order_ok() {   # Report/Schluessel vor dem Aushaengen, Ausschalten danach
     exists "Merker fuer error.sh"   "$R/install-complete"
     hasnt "keine Neustart-Reste"    "reboot" "$W/out"
 }
+stick_ok() {
+    has "status.txt: Stick-Pruefung OK"     "Stick-Pruefung: OK" "$STATUS"
+    has "status.txt: Pruefsumme Schluessel" "SHA-256 stimmt mit Original ueberein" "$STATUS"
+    has "Log: Stick-Pruefung"               "known_hosts        ok" "$LOG"
+    hasnt "keine ACHTUNG-Warnung"           "ACHTUNG" "$W/tty"
+}
+users_ok() {
+    exists  "admin existiert"         "$ST/admin"
+    missing "tcsetup existiert nicht" "$ST/tcsetup"
+    has "admin-Hash gesetzt"          '$6$x$z' "$ST/admin_hash"
+    has "Log: Endkontrolle ok"        "Endkontrolle Benutzer ok" "$LOG"
+    hasnt "Hash nicht im Log"         '$6$x$z' "$LOG"
+}
 
+KEYBODY='b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW'
+ADMIN_HASH_LIT='$6$x$z'
+# ============================ Varianten / Cisco ==============================
 sim "OHNE Cisco" false none 0
+sim_ok
 has   "Report: Cisco nicht gewaehlt"     "Cisco VPN         : nicht gewählt" "$REP"
 has   "Report: VPN nicht installiert"    "VPN-Adresse       : nicht installiert" "$REP"
 has   "Report: Version nicht installiert" "Cisco-Version     : nicht installiert" "$REP"
@@ -119,32 +244,129 @@ missing "kein Cisco-Ordner im Ziel"      "$T/var/lib/thinclient/cisco"
 hasnt "kein Cisco-Aufruf"                "install-cisco" "$CALLS"
 exists "Kiosk-Autostart vorhanden"       "$T/etc/xdg/autostart/thinclient-kiosk.desktop"
 exists "Firmen-PC-Verknuepfung im Ziel"  "$T/usr/local/lib/thinclient/Firmen-PC.desktop"
-has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$D/reports/tc-test/status.txt"
+has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$STATUS"
+has   "sshd -t aufgerufen"               "/usr/sbin/sshd -t" "$CALLS"
+has   "Log: SSH-Kontrolle ok"            "SSH-Kontrolle ok" "$LOG"
+has   "connect.cmd: eindeutiger Ordner"  'tc-ssh-%RANDOM%' "$D/reports/tc-test/connect.cmd"
+[ "$(tr -cd '\r' < "$D/reports/tc-test/connect.cmd" | wc -c)" -gt 10 ] && ok "connect.cmd: CRLF" || bad "connect.cmd ohne CRLF"
+users_ok
+stick_ok
+logs_ok
 order_ok
 
 sim "MIT Cisco, installiert" true both 0
+sim_ok
 has   "Report: installiert"              "Cisco VPN         : installiert" "$REP"
 has   "Report: VPN-Adresse"              "VPN-Adresse       : vpn.firma.de" "$REP"
 has   "Report: Version"                  "Cisco-Version     : 5.1.8.105" "$REP"
 has   "Ziel-Konfig: Cisco an"            "TC_CISCO_ENABLED=true" "$T/etc/thinclient/thinclient.conf"
+has   "install-cisco-Log in logs/"      "ENDE (Exit 0" "$LOGS/skripte/late.log"
+[ -f "$LOGS/skripte/install-cisco.log" ] && ok "logs/skripte/install-cisco.log" || bad "install-cisco.log fehlt"
 has   "install-cisco.sh aufgerufen"      "/usr/local/lib/thinclient/install-cisco.sh /var/lib/thinclient/cisco/csc.tar.gz /var/lib/thinclient/cisco/vpn.xml" "$CALLS"
 missing "kein Wiederholungsdienst noetig" "$T/etc/systemd/system/thinclient-cisco-retry.service"
 order_ok
 
 sim "MIT Cisco, Installation scheitert" true both 1
+sim_ok
 has   "Report: Fehler mit Grund"         "Cisco VPN         : Fehler (Installation fehlgeschlagen" "$REP"
 has   "Report: VPN nicht installiert"    "VPN-Adresse       : nicht installiert" "$REP"
 exists "Wiederholungsdienst angelegt"    "$T/etc/systemd/system/thinclient-cisco-retry.service"
-has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$D/reports/tc-test/status.txt"
+has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
 order_ok
 
 sim "MIT Cisco, Paket/Profil fehlen auf dem Stick" true none 0
+sim_ok
 has   "Report: Fehler, Dateien fehlen"   "Cisco VPN         : Fehler (Paket csc.tar.gz und Profil vpn.xml fehlt auf dem Stick)" "$REP"
 has   "Report-Warnung deutlich"          "CISCO GEWAEHLT, ABER NICHT INSTALLIERT" "$REP"
-has   "Log: deutlich"                    "CISCO GEWAEHLT, ABER NICHT INSTALLIERT" "$D/reports/tc-test/install.log"
+has   "Log: deutlich"                    "CISCO GEWAEHLT, ABER NICHT INSTALLIERT" "$LOG"
 missing "kein Wiederholungsdienst (nichts zu installieren)" "$T/etc/systemd/system/thinclient-cisco-retry.service"
-has   "Installation trotzdem fertig"     "ERFOLGREICH MIT WARNUNGEN" "$D/reports/tc-test/status.txt"
+has   "Installation trotzdem fertig"     "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
 order_ok
+
+# ============================ Benutzer / tcsetup =============================
+sim "tcsetup erscheint erst bei der 3. Pruefung" false none 0 SIM_TCSETUP=later
+sim_ok
+has   "Log: gewartet"                    "warte 0 s (Versuch 2/4)" "$LOG"
+has   "umbenannt statt Fallback"         "usermod -l admin -d /home/admin -m tcsetup" "$CALLS"
+hasnt "kein Fallback-useradd admin"      "useradd -m -s /bin/bash -c Administrator admin" "$CALLS"
+users_ok
+
+sim "tcsetup fehlt ganz -> Fallback admin" false none 0 SIM_TCSETUP=never
+sim_ok
+has   "Log: alle Versuche"               "Versuch 3/4" "$LOG"
+has   "Fallback: admin direkt angelegt"  "useradd -m -s /bin/bash -c Administrator admin" "$CALLS"
+has   "Fallback als Warnung im Report"   "tcsetup fehlte im Zielsystem" "$REP"
+users_ok
+order_ok
+
+sim "tcsetup schon umbenannt" false none 0 SIM_TCSETUP=renamed
+sim_ok
+has   "Log: bereits umbenannt"           "bereits in admin umbenannt" "$LOG"
+hasnt "kein usermod -l"                  "usermod -l" "$CALLS"
+users_ok
+
+sim "tcsetup UND admin vorhanden" false none 0 SIM_TCSETUP=both
+sim_abort "Benutzer tcsetup UND admin existieren"
+
+sim "Umbenennen laesst tcsetup uebrig" false none 0 SIM_RENAME_BROKEN=1
+sim_abort "Endkontrolle: Benutzer tcsetup existiert noch"
+
+sim "admin-Hash falsch" false none 0 SIM_HASH_BROKEN=1
+sim_abort "Endkontrolle: Passwort-Hash von admin stimmt nicht"
+
+sim "admin ohne sudo" false none 0 SIM_NOSUDO=1
+sim_abort "Endkontrolle: admin ist nicht in der Gruppe sudo"
+
+# ================================== SSH ======================================
+sim "sshd -t schlaegt fehl" false none 0 SIM_SSHD_FAIL=1
+sim_abort "SSH-Konfiguration fehlerhaft (sshd -t, Code 255): /etc/ssh/sshd_config.d/00-thinclient.conf line 3: Bad configuration option: Foo"
+has   "sshd-Ausgabe im Log"              "Bad configuration option" "$LOG"
+missing "kein Schluessel erzeugt"        "$D/reports/tc-test/admin_ed25519"
+
+sim "authorized_keys falsche Rechte" false none 0 "SIM_AK_STAT=admin 644"
+sim_abort "SSH: /home/admin/.ssh/authorized_keys hat falschen Besitzer/Rechte ('admin 644', erwartet 'admin 600')"
+
+sim "authorized_keys falscher Besitzer" false none 0 "SIM_AK_STAT=root 600"
+sim_abort "SSH: /home/admin/.ssh/authorized_keys hat falschen Besitzer/Rechte ('root 600', erwartet 'admin 600')"
+
+sim ".ssh falsche Rechte" false none 0 "SIM_SSHDIR_STAT=admin 755"
+sim_abort "SSH: /home/admin/.ssh hat falschen Besitzer/Rechte ('admin 755', erwartet 'admin 700')"
+
+# ================================ Stick ======================================
+sim "known_hosts fehlt auf dem Stick" false none 0 SIM_LOSE=known_hosts
+sim_ok
+has   "status.txt: unvollstaendig"       "INSTALLIERT, ABER DATEIEN AUF DEM STICK UNVOLLSTAENDIG" "$STATUS"
+has   "status.txt: welche Datei"         "Stick-Pruefung: FEHLER - known_hosts: FEHLT" "$STATUS"
+has   "Log: Fehler Stick-Pruefung"       "FEHLER: Stick-Pruefung fehlgeschlagen: known_hosts: FEHLT" "$LOG"
+has   "Bildschirm: Warnung"              "Report evtl. unvollständig, Stick prüfen" "$W/tty"
+has   "Bildschirm: welche Datei"         "known_hosts: FEHLT" "$W/tty"
+[ "$(tail -n1 "$EV")" = POWEROFF ] && ok "trotzdem ausgeschaltet" || bad "nicht ausgeschaltet"
+
+sim "Schluessel auf dem Stick beschaedigt" false none 0 SIM_CORRUPT=1
+sim_ok
+has   "status.txt: Pruefsumme falsch"    "admin_ed25519: PRUEFSUMME FALSCH" "$STATUS"
+has   "Bildschirm: Warnung"              "Report evtl. unvollständig, Stick prüfen" "$W/tty"
+
+sim "Aushaengen klappt erst beim 3. Versuch" false none 0 SIM_UMOUNT_FAIL=2
+sim_ok
+has   "Log: Wiederholung"                "Aushaengen fehlgeschlagen (Versuch 2/3)" "$R/install-final.log"
+hasnt "kein lazy unmount"                "UMOUNT_LAZY" "$EV"
+order_ok
+hasnt "keine Warnung"                    "ACHTUNG" "$W/tty"
+
+sim "Aushaengen scheitert immer -> lazy" false none 0 SIM_UMOUNT_FAIL=always
+sim_ok
+has   "lazy unmount als Notloesung"      "UMOUNT_LAZY" "$EV"
+[ "$(grep -c UMOUNT_FAIL "$EV")" = 3 ] && ok "vorher 3 normale Versuche" || bad "Versuche: $(grep -c UMOUNT_FAIL "$EV")"
+has   "Bildschirm: Warnung lazy"         "Stick nur notfalls ausgehaengt (lazy). Report evtl. unvollständig, Stick prüfen!" "$W/tty"
+has   "Anzeige: nicht sauber"            "Stick NICHT sauber ausgehaengt" "$W/tty"
+[ "$(tail -n1 "$EV")" = POWEROFF ] && ok "trotzdem ausgeschaltet" || bad "nicht ausgeschaltet"
+
+sim "Schluessel-Inhalt in einem Installer-Log" false none 0 SIM_LEAK_KEY=1
+sim_ok
+[ ! -e "$LOGS/installer/leck.log" ] && ok "Datei mit Schluessel-Inhalt entfernt" || bad "leck.log auf dem Stick"
+has   "Pruefung nennt die Datei"         "installer/leck.log" "$LOGS/PRUEFUNG-GEHEIMNISSE.txt"
+no_secrets
 
 echo
 [ "$FAIL" = 0 ] && echo "Alle Tests bestanden" || echo "TESTS FEHLGESCHLAGEN"

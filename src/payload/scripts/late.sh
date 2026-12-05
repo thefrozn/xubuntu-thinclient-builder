@@ -3,13 +3,15 @@
 #  late.sh - laeuft als Subiquity "late-command" im Live-System (root).
 #  Das installierte System ist unter /target eingehaengt; Befehle darin per in_target.
 #
-#  Aufgaben: Benutzer, SSH, Cisco Secure Client (optional), Kiosk, Xfce/Energie, Netzwerk,
-#            Report + connect.cmd auf den Stick, Stick aushaengen, Report 10 min anzeigen,
+#  Aufgaben: Benutzer (mit Endkontrolle), SSH (mit Kontrolle), Cisco Secure Client (optional),
+#            Kiosk, Xfce/Energie, Netzwerk, Report + connect.cmd auf den Stick, Stick pruefen
+#            und aushaengen, Report 10 min anzeigen,
 #            AUSSCHALTEN (poweroff, nicht Neustart).
 #  Kritische Schritte brechen mit Fehler ab (-> error.sh). Optionale Schritte nur Warnung.
 # =============================================================================
 set -uo pipefail
 . "$(dirname "$0")/common.sh"
+tc_script_init
 state_load
 conf_load
 require_data_partition
@@ -37,10 +39,28 @@ write_file() {
 # =============================================================================
 # 1. Benutzer
 # =============================================================================
-log "--- Benutzer ---"
+step "Benutzer"
 # 1a. tcsetup -> admin (admin ist in Subiquity reserviert, siehe docs/RECHERCHE.md)
-if in_target id tcsetup >/dev/null 2>&1; then
-    in_target id admin >/dev/null 2>&1 && die "Benutzer admin existiert bereits im Zielsystem."
+# Zeitpunkt absichern: tcsetup kann beim Start der late-commands noch fehlen (Benutzer wird
+# gerade angelegt) oder schon umbenannt sein (late.sh lief bereits). Daher mehrmals pruefen.
+USER_TRIES="${TC_USER_TRIES:-10}"; USER_STEP="${TC_USER_STEP:-3}"   # 10 x 3 s = 30 s
+user_state() {   # tcsetup | renamed | conflict | none
+    local t=0 a=0
+    in_target id tcsetup >/dev/null 2>&1 && t=1
+    in_target id admin   >/dev/null 2>&1 && a=1
+    case "$t$a" in 10) echo tcsetup ;; 01) echo renamed ;; 11) echo conflict ;; *) echo none ;; esac
+}
+USTATE="$(user_state)"; i=1
+while [ "$USTATE" = none ] && [ "$i" -lt "$USER_TRIES" ]; do
+    log "Weder tcsetup noch admin im Zielsystem - warte ${USER_STEP} s (Versuch $i/$USER_TRIES)"
+    sleep "$USER_STEP"; i=$((i + 1)); USTATE="$(user_state)"
+done
+log "Benutzerzustand: $USTATE"
+case "$USTATE" in
+conflict)
+    die "Benutzer tcsetup UND admin existieren im Zielsystem - unklarer Zustand, Abbruch."
+    ;;
+tcsetup)
     run in_target usermod -l admin -d /home/admin -m tcsetup
     if in_target getent group admin >/dev/null 2>&1; then
         warn "Gruppe admin existiert bereits; Primaergruppe bleibt tcsetup"
@@ -53,18 +73,31 @@ if in_target id tcsetup >/dev/null 2>&1; then
     if [ -f "$T/var/lib/AccountsService/users/tcsetup" ]; then
         mv "$T/var/lib/AccountsService/users/tcsetup" "$T/var/lib/AccountsService/users/admin"
     fi
-fi
-# Absicherung: Aeltere Subiquity-Versionen legten den identity-Benutzer erst beim ersten Start per
-# cloud-init an. Fehlt er hier, wird admin direkt angelegt (Hash aus thinclient.conf).
-if ! in_target id admin >/dev/null 2>&1; then
+    ;;
+renamed)
+    log "tcsetup ist bereits in admin umbenannt"
+    ;;
+none)
+    # Absicherung: Aeltere Subiquity-Versionen legten den identity-Benutzer erst beim ersten
+    # Start per cloud-init an. Fehlt er auch nach dem Warten, wird admin direkt angelegt.
     warn "identity-Benutzer tcsetup fehlte im Zielsystem - admin wird direkt angelegt"
     run in_target useradd -m -s /bin/bash -c "Administrator" admin
-    log "+ usermod -p <hash> admin"
-    in_target usermod -p "$TC_ADMIN_HASH" admin >> "$TC_LOG" 2>&1 || die "Passwort fuer admin konnte nicht gesetzt werden."
-fi
+    ;;
+esac
+# Passwort-Hash immer (erneut) setzen: so stimmt er in jedem der Faelle oben. Hash nicht loggen.
+log "+ usermod -p <hash> admin"
+in_target usermod -p "$TC_ADMIN_HASH" admin >> "$TC_LOG" 2>&1 || die "Passwort fuer admin konnte nicht gesetzt werden."
 in_target id admin >/dev/null 2>&1 || die "Benutzer admin fehlt."
 run in_target usermod -aG sudo admin
 for g in adm lpadmin; do in_target getent group "$g" >/dev/null 2>&1 && in_target usermod -aG "$g" admin; done
+# Endkontrolle: admin existiert, hat sudo, richtiger Hash; tcsetup gibt es nicht mehr.
+in_target id admin >/dev/null 2>&1           || die "Endkontrolle: Benutzer admin fehlt."
+in_target id -nG admin 2>/dev/null | tr ' ' '\n' | grep -qx sudo \
+                                             || die "Endkontrolle: admin ist nicht in der Gruppe sudo."
+[ "$(in_target getent shadow admin 2>/dev/null | cut -d: -f2)" = "$TC_ADMIN_HASH" ] \
+                                             || die "Endkontrolle: Passwort-Hash von admin stimmt nicht."
+in_target id tcsetup >/dev/null 2>&1         && die "Endkontrolle: Benutzer tcsetup existiert noch."
+log "Endkontrolle Benutzer ok: admin vorhanden, sudo, Passwort-Hash stimmt, tcsetup entfernt"
 # cloud-init wird nicht gebraucht (alles ist eingerichtet). Abschalten verhindert, dass ein im
 # Seed noch genannter Benutzer "tcsetup" beim ersten Start erneut angelegt wird und Host-Keys
 # neu erzeugt werden.
@@ -93,7 +126,7 @@ log "user: $(in_target id user 2>&1)"
 # =============================================================================
 # 2. SSH (nur Schluessel, kein root)
 # =============================================================================
-log "--- SSH ---"
+step "SSH"
 if [ ! -x "$T/usr/sbin/sshd" ]; then
     warn "openssh-server fehlte - wird nachinstalliert"
     run in_target env DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server
@@ -118,18 +151,34 @@ EOF
 fi
 run in_target ssh-keygen -A
 install -d -m 0755 "$T/run/sshd"           # sshd -t braucht das Privilege-Separation-Verzeichnis
-try in_target /usr/sbin/sshd -t || warn "sshd -t meldet einen Konfigurationsfehler (siehe install.log)"
+# Fehlerhafte SSH-Konfiguration = Geraet ist nicht wartbar -> Installation ABBRECHEN (error.sh).
+log "+ sshd -t"
+SSHD_OUT="$(in_target /usr/sbin/sshd -t 2>&1)"; SSHD_RC=$?
+[ -n "$SSHD_OUT" ] && printf '%s\n' "$SSHD_OUT" >> "$TC_LOG"
+[ "$SSHD_RC" -eq 0 ] || die "SSH-Konfiguration fehlerhaft (sshd -t, Code $SSHD_RC): $(printf '%s' "$SSHD_OUT" | head -n1)"
 
 # Pro Geraet neues ed25519-Schluesselpaar fuer admin. Privater Schluessel -> Stick.
 rm -f "$T/root/tc_admin_ed25519" "$T/root/tc_admin_ed25519.pub"
 run in_target ssh-keygen -q -t ed25519 -N "" -C "admin@$TC_HOSTNAME" -f /root/tc_admin_ed25519
 ADMIN_KEY_FP="$(in_target ssh-keygen -lf /root/tc_admin_ed25519.pub 2>/dev/null)"
+# Pruefsumme des Originals merken: am Ende wird die Kopie auf dem Stick damit verglichen
+ADMIN_KEY_SHA="$(sha256sum < "$T/root/tc_admin_ed25519" | cut -d' ' -f1)"
 cp "$T/root/tc_admin_ed25519"     "$TC_REPORT_DIR/admin_ed25519"     || die "Privater Schluessel konnte nicht auf den Stick kopiert werden."
 cp "$T/root/tc_admin_ed25519.pub" "$TC_REPORT_DIR/admin_ed25519.pub" || die "Oeffentlicher Schluessel konnte nicht kopiert werden."
 install -d -m 0700 "$T/home/admin/.ssh"
 cat "$T/root/tc_admin_ed25519.pub" > "$T/home/admin/.ssh/authorized_keys"
 chmod 0600 "$T/home/admin/.ssh/authorized_keys"
 run in_target chown -R admin:admin /home/admin/.ssh
+# Kontrolle (im Zielsystem, damit der Name "admin" aus dessen passwd aufgeloest wird):
+# authorized_keys existiert, enthaelt den Schluessel, gehoert admin, Rechte 600; .ssh 700.
+AK=/home/admin/.ssh/authorized_keys
+[ -s "$T$AK" ] || die "SSH: $AK fehlt oder ist leer."
+grep -qF "$(awk '{print $2}' "$T/root/tc_admin_ed25519.pub")" "$T$AK" || die "SSH: $AK enthaelt den neuen Schluessel nicht."
+AK_STAT="$(in_target stat -c '%U %a' "$AK" 2>/dev/null)"
+[ "$AK_STAT" = "admin 600" ] || die "SSH: $AK hat falschen Besitzer/Rechte ('${AK_STAT:-?}', erwartet 'admin 600')."
+SSHDIR_STAT="$(in_target stat -c '%U %a' /home/admin/.ssh 2>/dev/null)"
+[ "$SSHDIR_STAT" = "admin 700" ] || die "SSH: /home/admin/.ssh hat falschen Besitzer/Rechte ('${SSHDIR_STAT:-?}', erwartet 'admin 700')."
+log "SSH-Kontrolle ok: sshd -t, authorized_keys (admin 600), .ssh (admin 700)"
 shred -u "$T/root/tc_admin_ed25519" 2>/dev/null || rm -f "$T/root/tc_admin_ed25519"
 rm -f "$T/root/tc_admin_ed25519.pub"
 sync
@@ -138,7 +187,7 @@ log "Admin-Schluessel: $ADMIN_KEY_FP"
 # =============================================================================
 # 3. Automatische Sicherheitsupdates
 # =============================================================================
-log "--- unattended-upgrades ---"
+step "unattended-upgrades"
 [ -e "$T/usr/bin/unattended-upgrade" ] || warn "unattended-upgrades ist nicht installiert"
 write_file /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
@@ -148,7 +197,7 @@ EOF
 # =============================================================================
 # 4. Kiosk-Dateien, Konfiguration, Autostart
 # =============================================================================
-log "--- Kiosk ---"
+step "Kiosk"
 install -d -m 0755 "$T/usr/local/lib/thinclient" "$T/etc/thinclient" "$T/var/lib/thinclient"
 for f in "$KIOSK_SRC"/*; do
     install -m 0755 "$f" "$T/usr/local/lib/thinclient/$(basename "$f")"
@@ -187,7 +236,7 @@ EOF
 # =============================================================================
 # 5. LightDM-Autologin fuer "user"
 # =============================================================================
-log "--- LightDM ---"
+step "LightDM"
 SESSION=""
 for s in xubuntu xfce; do
     [ -f "$T/usr/share/xsessions/$s.desktop" ] && { SESSION="$s"; break; }
@@ -207,7 +256,7 @@ EOF
 # =============================================================================
 # 6. Bildschirmschoner, Sperre, Energiesparen AUS
 # =============================================================================
-log "--- Energie/Sperre ---"
+step "Energie/Sperre"
 XFCONF_SRC="$TC_DATA/payload/xfconf"
 AUTOSTART_HIDE="light-locker.desktop xfce4-screensaver.desktop xscreensaver.desktop"
 for home in /etc/skel /home/user /home/admin; do
@@ -234,7 +283,7 @@ EOF
 # =============================================================================
 # 7. Netzwerk: DHCP ueber LAN mit NetworkManager (Desktop-Standard)
 # =============================================================================
-log "--- Netzwerk ---"
+step "Netzwerk"
 install -d "$T/var/lib/thinclient/netplan-backup"
 for f in "$T"/etc/netplan/*.yaml; do
     [ -e "$f" ] || continue
@@ -252,8 +301,18 @@ EOF
 # =============================================================================
 # 8. Cisco Secure Client (optional)
 # =============================================================================
-log "--- Cisco Secure Client ---"
+step "Cisco Secure Client"
 CISCO_STATUS=skip; CISCO_ERR=""; CISCO_VERSION=""
+# install-cisco.sh im Zielsystem; eigenes Log (logs/skripte/install-cisco.log) + Kopie in install.log
+run_install_cisco() {
+    local t0=$SECONDS rc=0 clog="$TC_LOGS_RAM/install-cisco.log"
+    log "+ install-cisco.sh $TC_CISCO_FILE $TC_CISCO_PROFILE (Log: logs/skripte/install-cisco.log)"
+    in_target /usr/local/lib/thinclient/install-cisco.sh "$CISCO_DIR/$TC_CISCO_FILE" "$CISCO_DIR/$TC_CISCO_PROFILE" \
+        > "$clog" 2>&1 || rc=$?
+    cat "$clog" >> "$TC_LOG" 2>/dev/null
+    vlog "  ENDE (Exit $rc, $((SECONDS - t0)) s): install-cisco.sh"
+    return "$rc"
+}
 case "$CISCO_ACTION" in
 skip)
     log "Cisco nicht gewaehlt - keine Installation, kein Dienst, keine Cisco-Einstellungen"
@@ -270,12 +329,12 @@ install)
     if ! cp "$TC_DATA/payload/cisco/$TC_CISCO_FILE" "$TC_DATA/payload/cisco/$TC_CISCO_PROFILE" "$T$CISCO_DIR/"; then
         CISCO_STATUS=error; CISCO_ERR="Paket/Profil konnten nicht vom Stick kopiert werden"
         warn "Cisco: $CISCO_ERR"
-    elif in_target /usr/local/lib/thinclient/install-cisco.sh "$CISCO_DIR/$TC_CISCO_FILE" "$CISCO_DIR/$TC_CISCO_PROFILE" >> "$TC_LOG" 2>&1; then
+    elif run_install_cisco; then
         CISCO_STATUS=installed
         CISCO_VERSION="$(cat "$T/var/lib/thinclient/cisco-version" 2>/dev/null || echo unbekannt)"
         log "Cisco Secure Client installiert: $CISCO_VERSION"
     else
-        CISCO_STATUS=error; CISCO_ERR="Installation fehlgeschlagen - wird beim ersten Start wiederholt, siehe install.log"
+        CISCO_STATUS=error; CISCO_ERR="Installation fehlgeschlagen - wird beim ersten Start wiederholt, siehe logs/skripte/install-cisco.log"
         warn "Cisco: $CISCO_ERR"
     fi
     if [ "$CISCO_STATUS" != "installed" ] && [ -f "$T$CISCO_DIR/$TC_CISCO_FILE" ]; then
@@ -309,7 +368,7 @@ printf 'hostname=%s\ninstalled=%s\nbuild=%s\n' "$TC_HOSTNAME" "$(date -Iseconds)
 # =============================================================================
 # 10. Report, known_hosts, connect.cmd
 # =============================================================================
-log "--- Report ---"
+step "Report"
 dmi() { cat "/sys/class/dmi/id/$1" 2>/dev/null | trim || true; }
 IP="$(ip -4 -o addr show dev "${TC_NIC:-none}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
 [ -n "$IP" ] || IP="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
@@ -352,6 +411,8 @@ if [ "${#WARNINGS[@]}" -gt 0 ]; then
 fi
 echo "======================================================================="
 echo "SSH: connect.cmd im selben Ordner per Doppelklick (Windows)."
+echo "Diagnose-Logs: Ordner logs/ - nur fuer die Fehlersuche. Nach erfolgreicher"
+echo "Installation kann logs/ geloescht werden."
 } > "$REPORT"
 sed -i 's/$/\r/' "$REPORT"      # CRLF, damit Windows-Editor es sauber anzeigt
 
@@ -366,56 +427,48 @@ for k in ed25519 ecdsa rsa; do
     echo "$TC_HOSTNAME $keydata" >> "$KH"
 done
 
-# connect.cmd: Schluessel nach %TEMP% kopieren, Rechte per icacls auf aktuellen Benutzer
-# beschraenken (Windows-OpenSSH lehnt sonst ab), verbinden, Kopie wieder loeschen.
-CMD="$TC_REPORT_DIR/connect.cmd"
-cat > "$CMD" <<EOF
-@echo off
-setlocal
-rem ==== xubuntu-thinclient-builder: SSH-Verbindung zu $TC_HOSTNAME als admin ====
-rem Laeuft per Doppelklick direkt vom Stick. Benoetigt Windows-OpenSSH (Bordmittel).
-set "TC_IP=$IP"
-set "TC_HOST=$TC_HOSTNAME"
-set "SRC=%~dp0"
-set "KEY=%TEMP%\\tc_%TC_HOST%_ed25519"
-set "KH=%TEMP%\\tc_%TC_HOST%_known_hosts"
-where ssh >nul 2>&1 || (echo FEHLER: OpenSSH-Client fehlt. Windows-Einstellungen ^> Optionale Features ^> OpenSSH-Client. & pause & exit /b 1)
-rem Reste eines frueheren Laufs entfernen (schreibgeschuetzte Kopie)
-if exist "%KEY%" (icacls "%KEY%" /grant:r "%USERNAME%:F" >nul 2>&1 & del /f /q "%KEY%" >nul 2>&1)
-copy /y "%SRC%admin_ed25519" "%KEY%" >nul || (echo FEHLER: Schluessel nicht gefunden: "%SRC%admin_ed25519" & pause & exit /b 1)
-copy /y "%SRC%known_hosts" "%KH%" >nul 2>&1
-icacls "%KEY%" /inheritance:r >nul
-icacls "%KEY%" /grant:r "%USERDOMAIN%\\%USERNAME%:R" >nul || icacls "%KEY%" /grant:r "%USERNAME%:R" >nul
-if "%TC_IP%"=="unbekannt" set "TC_IP=%TC_HOST%"
-echo Verbinde mit admin@%TC_IP% ...
-ssh -i "%KEY%" -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=\\"%KH%\\"" -o IdentitiesOnly=yes admin@%TC_IP%
-set "RC=%ERRORLEVEL%"
-del /f /q "%KEY%" >nul 2>&1
-if not "%RC%"=="0" (echo. & echo SSH beendet mit Code %RC%. IP geaendert? Dann TC_IP oben in dieser Datei anpassen. & pause)
-endlocal
-EOF
-sed -i 's/$/\r/' "$CMD"
+# connect.cmd: Schluessel in eindeutigen Ordner unter %TEMP% kopieren, Rechte per icacls nur fuer
+# den aktuellen Benutzer, verbinden, Ordner immer loeschen (siehe write_connect_cmd in common.sh).
+write_connect_cmd "$TC_REPORT_DIR/connect.cmd" "$IP" "$TC_HOSTNAME"
 
-# Installer-Logs (ohne Geheimnisse) zur Diagnose sichern
-install -d "$TC_REPORT_DIR/installer-logs"
-for f in /var/log/installer/curtin-install.log /var/log/installer/subiquity-server-info.log; do
-    [ -f "$f" ] && cp "$f" "$TC_REPORT_DIR/installer-logs/" 2>/dev/null
-done
-
-if [ "${#WARNINGS[@]}" -gt 0 ]; then
-    echo "ERFOLGREICH MIT WARNUNGEN ($(date '+%Y-%m-%d %H:%M:%S')) - siehe report.txt" > "$TC_REPORT_DIR/status.txt"
-else
-    echo "ERFOLGREICH ($(date '+%Y-%m-%d %H:%M:%S'))" > "$TC_REPORT_DIR/status.txt"
-fi
-sync
 log "Report geschrieben: $REPORT"
 
 # =============================================================================
-# 11. Stick aushaengen, Report 10 Minuten anzeigen, AUSSCHALTEN
-#     Reihenfolge: Report/Schluessel sind geschrieben -> sync -> aushaengen -> Anzeige -> poweroff.
+# 11. Stick pruefen, aushaengen, Report 10 Minuten anzeigen, AUSSCHALTEN
+#     Reihenfolge: sync -> Dateien auf dem Stick pruefen (Pruefsumme Schluessel) -> status.txt ->
+#     sync -> aushaengen (mit Wiederholungen) -> Anzeige -> poweroff.
 #     Ausgeschaltet wird HIER (nicht vom Installer), damit die Anzeige nicht durch den
 #     Installer beendet wird. autoinstall.yaml setzt zusaetzlich "shutdown: poweroff".
 # =============================================================================
+step "Diagnose-Logs"
+collect_diag_logs "$TC_REPORT_DIR/logs" ok
+step "Stick pruefen"
+sync
+# Seiten-Cache verwerfen, damit die Pruefung wirklich vom Stick liest (nicht aus dem RAM)
+{ echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null || true
+verify_stick_files "$TC_REPORT_DIR" "$ADMIN_KEY_SHA"
+log "Stick-Pruefung:"$'\n'"${STICK_CHECK_LINES%$'\n'}"
+FINAL_WARNING=""
+if [ "$STICK_CHECK_OK" = 1 ]; then
+    if [ "${#WARNINGS[@]}" -gt 0 ]; then
+        STATUS="ERFOLGREICH MIT WARNUNGEN ($(date '+%Y-%m-%d %H:%M:%S')) - siehe report.txt"
+    else
+        STATUS="ERFOLGREICH ($(date '+%Y-%m-%d %H:%M:%S'))"
+    fi
+    STICK_RESULT="Stick-Pruefung: OK"
+else
+    log "FEHLER: Stick-Pruefung fehlgeschlagen: $STICK_CHECK_FAILED"
+    STATUS="INSTALLIERT, ABER DATEIEN AUF DEM STICK UNVOLLSTAENDIG ($(date '+%Y-%m-%d %H:%M:%S'))"
+    STICK_RESULT="Stick-Pruefung: FEHLER - $STICK_CHECK_FAILED"
+    FINAL_WARNING="Stick-Pruefung fehlgeschlagen ($STICK_CHECK_FAILED). Report evtl. unvollständig, Stick prüfen!"
+fi
+{
+    echo "$STATUS"
+    echo "$STICK_RESULT"
+    printf '%s' "$STICK_CHECK_LINES"
+} | sed 's/$/\r/' > "$TC_REPORT_DIR/status.txt" || log "FEHLER: status.txt konnte nicht geschrieben werden"
+sync
+
 cp "$REPORT" "$TC_RUN/report-final.txt"          # Kopie im RAM fuer die Anzeige
 # Merker fuer error.sh: Wird dieser Prozess beim Ausschalten beendet, darf das NICHT als
 # Installationsfehler gelten (sonst wuerde error.sh den Stick erneut einhaengen).
@@ -432,14 +485,25 @@ umount_data() {
     ! findmnt -rno TARGET -S "$DATA_DEV" >/dev/null 2>&1
 }
 TC_LOG="$TC_RUN/install-final.log"                 # ab hier nicht mehr auf den Stick schreiben
-if umount_data || { sleep 2; sync; umount_data; }; then
+UMOUNT_TRIES="${TC_UMOUNT_TRIES:-5}"; UMOUNT_OK=0
+for i in $(seq 1 "$UMOUNT_TRIES"); do
+    if umount_data; then UMOUNT_OK=1; break; fi
+    log "Aushaengen fehlgeschlagen (Versuch $i/$UMOUNT_TRIES) - warte 2 s"
+    sleep 2; sync
+done
+if [ "$UMOUNT_OK" = 1 ]; then
     UMOUNT_MSG="Stick sauber ausgehaengt."
 else
+    # Letzte Notloesung: lazy unmount. Ob alle Daten geschrieben sind, ist dann nicht sicher.
     umount -l "$TC_DATA" 2>/dev/null || true
-    UMOUNT_MSG="Stick nicht vollstaendig ausgehaengt (Daten sind geschrieben)."
+    UMOUNT_MSG="Stick NICHT sauber ausgehaengt (nur lazy unmount nach $UMOUNT_TRIES Versuchen)."
+    FINAL_WARNING="${FINAL_WARNING:+$FINAL_WARNING }Stick nur notfalls ausgehaengt (lazy). Report evtl. unvollständig, Stick prüfen!"
 fi
 log "$UMOUNT_MSG"
 sync
-printf '\n%s\n' "$UMOUNT_MSG" >> "$TC_RUN/report-final.txt"
-final_screen_and_poweroff "$TC_RUN/report-final.txt" "$FINAL_SECONDS"
+{
+    printf '\n%s\n%s\n' "$STICK_RESULT" "$UMOUNT_MSG"
+    [ "$STICK_CHECK_OK" = 1 ] || printf '%s' "$STICK_CHECK_LINES"
+} >> "$TC_RUN/report-final.txt"
+final_screen_and_poweroff "$TC_RUN/report-final.txt" "$FINAL_SECONDS" "$FINAL_WARNING"
 exit 0

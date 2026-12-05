@@ -122,3 +122,16 @@ Quelle: https://packages.ubuntu.com/resolute/
 12. Zeigt das Xubuntu-Live-System die VT-Ausgabe (`chvt 8`) über der grafischen Oberfläche an?
 13. Ohne Cisco: Ist der RDP-Server im Firmen-LAN direkt erreichbar? Das hängt vom Netz des
     Auftraggebers ab. Der Kiosk wartet und meldet sich, wenn nicht.
+14. Existiert `tcsetup` beim Start der late-commands schon (und ist der Hash gesetzt)? `late.sh`
+    wartet bis 30 s und legt sonst `admin` direkt an (Warnung im Report). Im VM-Test im
+    `install.log` nachsehen, welcher Fall eintrat („Benutzerzustand: …“).
+15. Liefert `stat -c '%U %a'` per `curtin in-target` für `/home/admin/.ssh` die erwarteten Werte
+    (`admin 700` / `admin 600`)? Logisch ja (chmod/chown in late.sh), im echten Zielsystem aber
+    ungetestet. Schlägt es fehl, bricht die Installation mit klarer Meldung ab.
+16. Wirkt `echo 3 > /proc/sys/vm/drop_caches` vor der Stick-Prüfung auf vfat wie erwartet (Lesen
+    vom Gerät)? Falls nicht, wird nur der Cache geprüft; fehlende oder leere Dateien werden
+    trotzdem erkannt.
+17. Diagnose-Logs im echten Live-System: Wie groß werden `logs/installer` und `journal.log`
+    (Platz auf TCDATA)? Gibt es in `/var/log/installer` Dateien mit Geheimnissen, die der Filter
+    nicht kennt (z. B. andere Feldnamen)? Die grep-Nachprüfung löscht solche Dateien; dann fehlen
+    sie zur Diagnose. Nach dem ersten VM-Test `logs/PRUEFUNG-GEHEIMNISSE.txt` ansehen.

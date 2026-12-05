@@ -152,3 +152,121 @@ Kiosk-Skripte, Report, README) und ändere nur, was für die folgenden Punkte n�
    - Sag mir, was du getestet hast und was ich selbst in der VM testen sollte.
    - Am Ende: kurze Liste der geänderten Dateien und was sich jeweils geändert hat.
 ```
+
+## Nachtrag 2026-12-05 (2): SSH-Kontrolle, Stick-Prüfung, connect.cmd, tcsetup-Timing (wörtlich)
+
+```
+Nachkorrektur am Repo xubuntu-thinclient-builder. Lies zuerst den betroffenen Code
+und ändere nur, was für diese Punkte nötig ist.
+
+1. SSH-Konfiguration muss stimmen (late.sh)
+   - Schlägt "sshd -t" fehl, die Installation mit klarer Fehlermeldung ABBRECHEN
+     (error.sh-Pfad, Fehler im Report und auf dem Bildschirm), statt nur zu warnen.
+   - Zusätzlich prüfen: authorized_keys für admin existiert, gehört admin, Rechte 600,
+     .ssh hat Rechte 700. Wenn nicht: ebenfalls abbrechen.
+
+2. Report und Schlüssel vollständig auf dem Stick (late.sh)
+   - Vor dem Aushängen: sync, danach prüfen, dass report.txt, der private und der
+     öffentliche Schlüssel, known_hosts und connect.cmd auf dem Stick existieren und
+     nicht leer sind. Den privaten Schlüssel per Prüfsumme mit dem Original vergleichen.
+   - Unmount mit Wiederholungen. Lazy-Unmount nur als letzte Notlösung und danach
+     deutlich auf dem Bildschirm warnen: "Report evtl. unvollständig, Stick prüfen".
+   - Die Prüfergebnisse in status.txt und ins Log schreiben.
+
+3. connect.cmd räumt den Schlüssel immer auf
+   - Den Schlüssel in einen eindeutigen Unterordner von %TEMP% kopieren (z. B. mit Zufallsnamen).
+   - Beim Start alte Reste aus früheren Läufen löschen (Ordner mit festem Präfix).
+   - Nach dem SSH-Aufruf immer löschen, auch wenn ssh mit Fehler endet.
+   - Rechte weiterhin per icacls nur für den aktuellen Benutzer.
+
+4. tcsetup-Timing absichern (late.sh)
+   - Robust behandeln, dass tcsetup beim Lauf der late-commands noch fehlt oder schon
+     umbenannt ist: kurz warten bzw. mehrmals prüfen, danach den bestehenden Fallback
+     (admin direkt anlegen) nutzen. Am Ende muss gelten: admin existiert, hat sudo und
+     das richtige Passwort-Hash, tcsetup existiert nicht mehr. Sonst abbrechen.
+
+5. Tests und Abschluss
+   - Tests in tests/ für diese Fälle ergänzen (u. a. sshd -t schlägt fehl, Datei auf dem
+     Stick fehlt, ssh endet mit Fehler, tcsetup fehlt).
+   - docs/STATUS.md aktualisieren, Widerspruch zu "committed/pushed" bereinigen.
+   - Am Ende: Liste der geänderten Dateien und was ich in der VM gezielt testen soll.
+```
+
+## Nachtrag 2026-12-05 (3): Diagnose-Logs und README-Neufassung (wörtlich)
+
+```
+Zusatz zur laufenden Korrektur. Die Punkte 1–5 bleiben unverändert, setze sie wie geplant um.
+Ergänze zusätzlich Folgendes:
+
+6. Vollständige Diagnose-Logs auf dem Stick, IMMER (Erfolg und Fehler)
+   - Ordner /reports/<hostname>/logs/ auf dem Stick. Falls der Hostname noch nicht feststeht
+     (Fehler sehr früh), /reports/_unbekannt-<Datum-Uhrzeit>/logs/ verwenden.
+   - Inhalt:
+     - eigene Skript-Logs (early, late, error, install-cisco) im Verbose-Modus mit
+       Zeitstempel, jeder Schritt mit Start, Ende und Exit-Code
+     - Installer-Logs: /var/log/installer/ komplett (Subiquity, curtin, cloud-init),
+       dazu journalctl -b und dmesg
+     - Systeminfo: lsblk, blkid, ip a, lspci, lsusb, /proc/cpuinfo, free
+     - Bei Fehler zusätzlich: der fehlgeschlagene Schritt und die letzten 200 Logzeilen
+       als FEHLER.txt ganz oben im Ordner
+   - error.sh muss die Logs genauso sichern wie late.sh, auch wenn die Installation
+     abbricht, bevor late.sh läuft. Den Stick dafür wenn nötig neu einhängen.
+   - Geheimnisse entfernen und das prüfen: keine Passwort-Hashes, keine privaten Schlüssel
+     und keine Zugangsdaten in den Logs (vor dem Kopieren filtern, danach per grep prüfen).
+   - Erfolgreiche Installation: Hinweis in README und report.txt, dass logs/ gelöscht
+     werden kann.
+   - Fehlerfall: Auf dem Bildschirm anzeigen, in welchem Ordner auf dem Stick die Logs liegen.
+
+   Ergänze dafür einen Test und nimm die Änderungen in die abschließende Dateiliste auf.
+Erst ausführen, wenn die laufenden Korrekturen (SSH-Prüfung, Stick-Prüfung, connect.cmd,
+tcsetup, Diagnose-Logs) fertig sind. Daran nichts ändern. Die README danach auf dem neuen
+Stand schreiben, inklusive dieser Änderungen.
+
+Schreib die README.md komplett neu. Inhaltlich nichts erfinden, nur was das Projekt wirklich kann.
+Ziel: In 30 Sekunden klar, was es tut, danach eine lückenlose Anleitung, bei der niemand googeln muss.
+
+AUFBAU (genau diese Reihenfolge):
+
+1. Hero (ganz oben, max. 6 Zeilen)
+   - Projektname
+   - Ein Satz: was es ist (z. B. "Ein USB-Stick, der Thin Clients vollautomatisch zu RDP-Arbeitsplätzen macht.")
+   - 3–4 Bullet Points: Stick unter Windows per Klick bauen · einstecken, einschalten, fertig ·
+     startet direkt in die RDP-Anmeldung auf zwei Monitoren · optional mit Cisco VPN
+   - Ablauf als eine Zeile: Stick bauen → Thin Client booten → ausschalten lassen → einschalten → RDP
+
+2. "Was du brauchst" (kurze Liste)
+   Windows-10/11-PC mit Adminrechten und Internet · USB-Stick (Mindestgröße angeben, wird
+   GELÖSCHT) · Thin Client mit UEFI und LAN-Kabel · RDP-Server-Adresse und Domäne ·
+   optional: Cisco-Linux-Paket und VPN-Profil von der IT
+
+3. "Schritt für Schritt" (nummeriert, jeder Schritt eine Handlung, exakte Klicks und Texte)
+   A) Download: genau beschreiben (Seite öffnen → grüner Button "Code" → "Download ZIP" →
+      im Download-Ordner Rechtsklick → "Alle extrahieren"). Alternativ git clone in einer Zeile.
+   B) Stick bauen: Ordner öffnen → genau beschreiben, wie man das Skript startet (inkl. was
+      bei der Windows-Sicherheitsabfrage und der UAC-Abfrage zu klicken ist) → jedes GUI-Feld
+      mit einem halben Satz erklären → wie man den richtigen Stick erkennt → wie lange es dauert
+      → Stick sicher entfernen.
+   C) Thin Client installieren: LAN-Kabel und Stick rein → Boot-Menü-Taste als kleine Tabelle
+      pro Hersteller (Dell, HP, Lenovo, Fujitsu, IGEL) → was man auf dem Bildschirm sieht
+      (15-s-Warnung, Dauer, Report 10 min, Gerät schaltet aus) → Stick abziehen → einschalten.
+   D) Fertig: was nach dem Einschalten passiert. Wo Report, Logs und connect.cmd liegen,
+      und wie man per Doppelklick auf connect.cmd verbindet (Voraussetzung OpenSSH nennen,
+      ab Windows 10 1809 vorhanden, sonst wie man es aktiviert).
+
+4. "Wichtig" (max. 5 Bullets): Stick löscht jeden Rechner, von dem er bootet · privater
+   Schlüssel liegt auf dem Stick, Stick sicher aufbewahren · logs/-Ordner nach Erfolg löschbar
+
+5. "Wenn etwas nicht klappt": nur die 5 häufigsten Probleme, je eine Zeile Problem → Lösung,
+   inklusive "Logs liegen auf dem Stick unter /reports/<hostname>/logs/".
+   Alles Weitere nach docs/FEHLERBEHEBUNG.md.
+
+6. Ganz unten kurze Links: VM-Test (nach docs/VM-TEST.md auslagern, Hinweis: Hyper-V
+   braucht Windows Pro/Enterprise), Projektstruktur, Lizenz.
+
+REGELN:
+- Deutsch, Du-Form, kurze Sätze, keine Fachwörter ohne halben Satz Erklärung.
+- Jeder Schritt: eine Handlung, das erwartete Ergebnis, nichts voraussetzen.
+- Befehle immer als kopierbarer Codeblock.
+- Lieber auslagern als die README aufblähen; Ziel: Schritte 1–3 passen auf zwei Bildschirmseiten.
+- Am Ende: Liste der geänderten und neuen Dateien.
+```

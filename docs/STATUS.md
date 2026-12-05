@@ -32,18 +32,71 @@ Letzte Aktualisierung: 2026-12-05
 - [x] GitHub-Repo https://github.com/thefrozn/xubuntu-thinclient-builder (öffentlich) angelegt und gepusht
 - [x] **Nachkorrektur 2026-12-05** (Auftrag wörtlich in ANFORDERUNGEN.md, Nachtrag):
       Cisco optional (Checkbox, Standard aus) und Ausschalten statt Neustart (Report 10 min,
-      Taste = sofort aus). Getestet: siehe Abschnitt „Nachkorrektur“ unten. Committet und gepusht (2026-12-05).
+      Taste = sofort aus). Getestet: siehe Abschnitt „Nachkorrektur“ unten. Committet und gepusht
+      als `c8243f2`.
+- [x] **Nachkorrektur 2 (2026-12-05)** (wörtlich in ANFORDERUNGEN.md, Nachtrag 2): SSH-Kontrolle
+      mit Abbruch, Stick-Prüfung vor dem Aushängen, `connect.cmd` mit eigenem Temp-Ordner,
+      tcsetup-Timing. Siehe Abschnitt „Nachkorrektur 2“.
+- [x] **Nachkorrektur 3 (2026-12-05)** (wörtlich in ANFORDERUNGEN.md, Nachtrag 3): Diagnose-Logs
+      immer auf dem Stick (`logs/`), README komplett neu, Auslagerung nach
+      `docs/FEHLERBEHEBUNG.md`, `docs/VM-TEST.md`, `docs/SICHERHEIT.md`. Siehe Abschnitt
+      „Nachkorrektur 3“.
+- [x] Nachkorrekturen 2 und 3 committet und gepusht (2026-12-05).
 - [ ] **Echter Stick-Build** (braucht Admin und einen USB-Stick). Ungetestet sind: Partitionierung,
       robocopy, ESP-Markierung per diskpart.
-- [ ] **VM-Test** (Hyper-V Gen2, Secure Boot „Microsoft UEFI CA“) → Anleitung in README Abschnitt 5
+- [ ] **VM-Test** (Hyper-V Gen2, Secure Boot „Microsoft UEFI CA“) → Anleitung in docs/VM-TEST.md
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
 - [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
 
 ## Nächster Schritt
-1. Nachkorrektur committen und pushen (sobald der Auftraggeber es freigibt).
-2. Der Auftraggeber braucht Hyper-V (Admin + Neustart), dann folgt der VM-Test nach README
-   Abschnitt 5, am besten zuerst **ohne Cisco**. Beim Test besonders auf die offenen Punkte in
-   RECHERCHE.md achten (neu: 3a–3d, 10-Minuten-Anzeige, Tastendruck, poweroff).
+1. Nachkorrekturen 1–3 sind gepusht.
+2. Der Auftraggeber braucht Hyper-V (Admin + Neustart), dann folgt der VM-Test nach
+   docs/VM-TEST.md, am besten zuerst **ohne Cisco**. Beim Test besonders auf die offenen Punkte in
+   RECHERCHE.md achten (3a–3d: 10-Minuten-Anzeige, Tastendruck, poweroff; 14–16: tcsetup-Zeitpunkt,
+   `stat` im Zielsystem, Stick-Prüfung; 17: Diagnose-Logs).
+
+## Nachkorrektur 3 (2026-12-05): Diagnose-Logs, README neu
+- `common.sh`: `tc_script_init` (Verbose-Log je Skript in `/run/tc/logs`, Bash-Trace mit
+  `EPOCHREALTIME`, EXIT-Trap mit Exit-Code), `step`/`step_end` (Start/Ende/Exit/Dauer),
+  `run`/`try` loggen Ausgabe und Exit-Code, `die` merkt zusätzlich `fail-step`. Neu: `sanitize_log`,
+  `diag_cmd`, `write_fehler_txt`, `check_secrets`, `collect_diag_logs`. Countdown nutzt `$SECONDS`
+  (vorher zwei `date`-Aufrufe: unter Last zeigte er 9:59 statt 10:00).
+- `early.sh`/`late.sh`: `tc_script_init` + `step` statt `log "--- … ---"`. `late.sh` sammelt `logs/`
+  nach dem Report; `install-cisco.sh` schreibt nach `logs/skripte/install-cisco.log`. Report-Zeile:
+  `logs/` kann nach Erfolg gelöscht werden. Der alte Ordner `installer-logs/` entfällt.
+- `error.sh`: neu strukturiert. Stick bei Bedarf neu einhängen, `_unbekannt-<Datum-Uhrzeit>`,
+  `collect_diag_logs … fehler`, Bildschirm nennt `reports/<…>/logs/` und „Zuerst FEHLER.txt“.
+- `install-cisco.sh`: Zeitstempel, Trace, START/ENDE mit Exit-Code.
+- Neue Test-Hooks: `TC_INSTALLER_LOGDIR`, `TC_VARLOG`.
+- Tests: neu `tests/test-diag-logs.sh` (72 Prüfungen: Filter, Sammeln, grep-Nachprüfung, Abbruch in
+  early.sh mit Neu-Einhängen); `test-late-sim.sh` prüft `logs/` in allen 20 Szenarien.
+- README komplett neu (Hero, Was du brauchst, Schritte A–D, Wichtig, 5 Probleme, Links).
+  Boot-Menü-Tasten per Websuche geprüft (IGEL-KB: F12 allgemein, F10 Intel, F9 HP; UD3: Entf →
+  UEFI → USB Boot). Ausgelagert: `docs/FEHLERBEHEBUNG.md`, `docs/VM-TEST.md`, `docs/SICHERHEIT.md`;
+  Projektstruktur nach `docs/ARCHITEKTUR.md`.
+
+## Nachkorrektur 2 (2026-12-05): SSH-Kontrolle, Stick-Prüfung, connect.cmd, tcsetup
+- `common.sh`: `die` schreibt den Grund nach `/run/tc/fail-reason`. Neu: `verify_stick_files`
+  (Dateien vorhanden/nicht leer, SHA-256 des privaten Schlüssels), `write_connect_cmd`
+  (vorher Heredoc in late.sh), `final_screen_and_poweroff` mit optionaler roter ACHTUNG-Zeile.
+- `late.sh`:
+  - Benutzer: bis 10 × 3 s auf tcsetup/admin prüfen → umbenennen / schon umbenannt / Konflikt
+    (Abbruch) / Fallback `useradd`. Hash immer setzen, dann Endkontrolle (admin, sudo, Hash,
+    kein tcsetup) → sonst Abbruch.
+  - SSH: `sshd -t` fehlgeschlagen → Abbruch mit erster Fehlerzeile. `authorized_keys` (nicht
+    leer, enthält den Schlüssel, `admin 600`) und `.ssh` (`admin 700`) per `stat` im
+    Zielsystem → sonst Abbruch.
+  - Ende: `sync` → `drop_caches` → `verify_stick_files` → `status.txt` (Ergebnis + je Datei)
+    → `sync` → bis 5 Aushänge-Versuche → `umount -l` nur als Notlösung mit ACHTUNG-Zeile.
+- `error.sh`: Grund in `status.txt`, Kurz-`report.txt` und am Bildschirm (rot).
+- `connect.cmd`: `%TEMP%\tc-ssh-<Zufall>`, alte `tc-ssh-*` beim Start löschen, Ordner nach
+  ssh immer löschen, Exit-Code von ssh wird weitergegeben, icacls nur aktueller Benutzer (Lesen).
+- Neue Test-Hooks (nur Umgebungsvariable): `TC_USER_TRIES`, `TC_USER_STEP`, `TC_UMOUNT_TRIES`.
+- Tests (alle grün): `test-late-sim.sh` (19 Szenarien, u. a. sshd -t, Rechte, tcsetup
+  später/fehlt/umbenannt/Konflikt, Hash/sudo falsch, Datei fehlt, Schlüssel beschädigt,
+  Aushängen mit Wiederholung und lazy), `test-install-end.sh` (verify_stick_files, Warnzeile,
+  fail-reason), **neu** `Test-ConnectCmd.ps1` (echtes cmd.exe mit ssh-Attrappe: Fehlercode,
+  Aufräumen, alte Reste, ACL, fehlender Schlüssel; braucht Windows PowerShell 5.1).
 
 ## Nachkorrektur 2026-12-05: Cisco optional + Ausschalten
 - GUI: Checkbox „Cisco Secure Client VPN installieren“ (Standard aus). VPN-Adresse, Paket und
