@@ -67,7 +67,7 @@ Letzte Aktualisierung: 2026-12-05
 - Testumgebung: eine geplante Aufgabe baut den Test-Stick ohne UAC
   (lokaler Testordner). Nach Projektende löschen: die geplante Aufgabe entfernen.
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
-- [ ] Optional: LICENSE (Auftraggeber fragen, z. B. MIT)
+- [x] LICENSE: Elastic License 2.0 (Wunsch des Auftraggebers, 2026-12-06). v0.1.0 und v0.1.1 enthalten noch keine Lizenzdatei.
 
 ## Nächster Schritt
 1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).

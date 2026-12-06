@@ -165,4 +165,15 @@ Alles Weitere: [docs/FEHLERBEHEBUNG.md](docs/FEHLERBEHEBUNG.md)
 
 - **VM-Test** ohne echten Thin Client (Hyper-V, braucht Windows Pro oder Enterprise): [docs/VM-TEST.md](docs/VM-TEST.md)
 - **Projektstruktur und Technik:** [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)
-- **Lizenz:** noch nicht festgelegt
+
+## Lizenz
+
+Copyright (c) 2026 thefrozn. Lizenziert unter der [Elastic License 2.0](LICENSE) (ELv2).
+
+- **Erlaubt:** kostenlos nutzen (auch in Firmen), kopieren, ändern und weitergeben. Der Lizenztext muss
+  dabei bleiben, Änderungen müssen gekennzeichnet sein.
+- **Nicht erlaubt:** die Software Dritten als gehosteten oder verwalteten Dienst (z. B. Online-Dienst)
+  anbieten.
+
+Verbindlich ist nur der englische Text in [LICENSE](LICENSE). Xubuntu, FreeRDP, Remmina und Cisco Secure
+Client gehören nicht zu diesem Projekt und haben eigene Lizenzen.
