@@ -43,6 +43,9 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 | `connect.cmd`: „OpenSSH-Client fehlt“ | PowerShell als Administrator: `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0` |
 | `connect.cmd`: „Temporaerer Schluessel konnte nicht geloescht werden“ | Den genannten Ordner `%TEMP%\tc-ssh-…` von Hand löschen. Der nächste Start von `connect.cmd` versucht es ebenfalls. |
 | Log des Kiosks | Auf dem Thin Client: `/home/user/.cache/thinclient-kiosk.log` |
+| Strg+Alt+T meldet „Fehler beim Starten“ | Die Terminal-Sperre ist an (gewollt). Als `admin` freigeben: `sudo thinclient-terminal unlock`. |
+| Änderungen sind nach dem Neustart weg | Der Nur-Lesen-Modus ist an. `thinclient-readonly status` zeigt es. Für Änderungen: `sudo thinclient-readonly off`, neu starten. |
+| Report: „NUR-LESEN-MODUS NICHT EINGESCHALTET“ | Das Gerät läuft normal beschreibbar. Grund in `logs\skripte\late.log`. Nach der Korrektur auf dem Gerät `sudo thinclient-readonly on` ausführen. |
 
 ## Betrieb im Detail
 

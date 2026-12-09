@@ -72,6 +72,16 @@ foreach ($v in @(@('true', $true), @('false', $false), @('1', $true), @($null, $
     $o = $noCisco.PSObject.Copy(); $o.CiscoEnabled = $v[0]
     Check "CiscoEnabled='$($v[0])' -> $($v[1])" ((Test-TcCiscoEnabled $o) -eq $v[1])
 }
+# Nur-Lesen-Modus: Standard aus, nur ausdruecklich ein
+foreach ($v in @(@($true, 'true'), @('true', 'true'), @($false, 'false'), @($null, 'false'))) {
+    $o = $noCisco.PSObject.Copy(); $o | Add-Member -NotePropertyName ReadOnlyMode -NotePropertyValue $v[0] -Force
+    Check "ReadOnlyMode='$($v[0])' -> TC_READONLY=$($v[1])" ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_READONLY='$($v[1])'`$")
+}
+foreach ($v in @(@($true, 'true'), @($false, 'false'))) {
+    $o = $noCisco.PSObject.Copy(); $o | Add-Member -NotePropertyName LockTerminal -NotePropertyValue $v[0] -Force
+    Check "LockTerminal='$($v[0])' -> TC_LOCK_TERMINAL=$($v[1])" ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_LOCK_TERMINAL='$($v[1])'`$")
+}
+Check 'ReadOnlyMode fehlt -> aus' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_READONLY='false'`$")
 # Ende-zu-Ende: GUI-Werte -> thinclient.conf (PowerShell) -> Bash -> cisco_plan (wie late.sh)
 if (Test-Path $bash) {
     $tmpd = Join-Path $env:TEMP ('tc-conf-' + [guid]::NewGuid().ToString('N').Substring(0, 6))

@@ -18,7 +18,7 @@
 .PARAMETER ConfigFile
     JSON mit DiskNumber, RdpServer, RdpDomain, RdpClient (freerdp|remmina),
     AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, ProtectInstalled (true/false),
-    CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
+    LockTerminal (true/false, Standard true), ReadOnlyMode (true/false, Standard false), CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
     VpnAddress, CiscoPackage, CiscoProfile.
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
@@ -415,7 +415,9 @@ function New-TcConfText {
         "TC_ADMIN_HASH=$(& $q $AdminHash)",
         "TC_CISCO_FILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }))",
         "TC_CISCO_PROFILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }))",
-        "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))"
+        "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))",
+        "TC_LOCK_TERMINAL=$(& $q $(if (Test-TcFlag $Cfg 'LockTerminal') { 'true' } else { 'false' }))",
+        "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))"
     ) -join "`n"
 }
 
@@ -670,6 +672,8 @@ RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomai
 Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS
 Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)
 Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })
+Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })
+Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })
 Build-ID:      $buildId
 
 ACHTUNG:
@@ -689,10 +693,12 @@ ACHTUNG:
 # =============================================================================
 #  Eingabepruefung (gemeinsam fuer GUI und -NoGui)
 # =============================================================================
-function Test-TcCiscoEnabled {
-    <# $true nur, wenn CiscoEnabled ausdruecklich gesetzt ist (Standard: aus). #>
-    param($Cfg)
-    $prop = $Cfg.PSObject.Properties['CiscoEnabled']
+function Test-TcCiscoEnabled { param($Cfg) Test-TcFlag $Cfg 'CiscoEnabled' }
+
+function Test-TcFlag {
+    <# $true nur, wenn der Schalter $Name ausdruecklich gesetzt ist (Standard: aus). #>
+    param($Cfg, [string]$Name)
+    $prop = $Cfg.PSObject.Properties[$Name]
     if (-not $prop -or $null -eq $prop.Value) { return $false }
     if ($prop.Value -is [string]) { return $prop.Value -match '^(true|1|ja|yes)$' }
     return [bool]$prop.Value
@@ -785,7 +791,13 @@ function Show-TcGui {
     $btnProf = New-Object Windows.Forms.Button; $btnProf.Text = 'Auswählen ...'; $btnProf.Location = New-Object Drawing.Point(680, ($y - 1)); $btnProf.Size = New-Object Drawing.Size(105, 26); $form.Controls.Add($btnProf); $y += 34
     $chkProtect = New-Object Windows.Forms.CheckBox; $chkProtect.Checked = $true
     $chkProtect.Text = 'Schutz: bereits installierte Thin Clients nicht automatisch erneut installieren (empfohlen)'
-    $chkProtect.Location = New-Object Drawing.Point(20, $y); $chkProtect.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkProtect); $y += 32
+    $chkProtect.Location = New-Object Drawing.Point(20, $y); $chkProtect.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkProtect); $y += 24
+    $chkTerm = New-Object Windows.Forms.CheckBox; $chkTerm.Checked = $true
+    $chkTerm.Text = 'Terminal für den Kiosk-Benutzer "user" sperren, auch Strg+Alt+T (empfohlen)'
+    $chkTerm.Location = New-Object Drawing.Point(20, $y); $chkTerm.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkTerm); $y += 24
+    $chkReadOnly = New-Object Windows.Forms.CheckBox; $chkReadOnly.Checked = $false
+    $chkReadOnly.Text = 'Nur-Lesen-Modus: Änderungen am Thin Client sind nach jedem Neustart weg (keine automatischen Updates!)'
+    $chkReadOnly.Location = New-Object Drawing.Point(20, $y); $chkReadOnly.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkReadOnly); $y += 32
 
     # --- Fortschritt + Log ---
     $btnBuild = New-Object Windows.Forms.Button; $btnBuild.Text = 'Stick erstellen'; $btnBuild.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
@@ -837,6 +849,7 @@ function Show-TcGui {
             AdminPassword = $tbA1.Text; UserPassword = $tbU1.Text
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
+            ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked
         }
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }
         if ($errs.Count) { [void][Windows.Forms.MessageBox]::Show(($errs -join "`n"), 'Bitte prüfen', 'OK', 'Warning'); return }
@@ -928,11 +941,12 @@ if ($VhdxPath) { $VhdxPath = [IO.Path]::GetFullPath($VhdxPath); if ($VhdxPath -n
 if ($NoGui) {
     if (-not $ConfigFile) { throw '-NoGui benoetigt -ConfigFile <json>.' }
     $cfg = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
-    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled',
+    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled', 'LockTerminal',
                    'VpnAddress', 'RdpServer', 'RdpClient', 'CiscoPackage', 'CiscoProfile', 'CiscoEnabled') {
         if (-not $cfg.PSObject.Properties[$p]) { $cfg | Add-Member -NotePropertyName $p -NotePropertyValue $null }
     }
     if ($null -eq $cfg.ProtectInstalled) { $cfg.ProtectInstalled = $true }
+    if ($null -eq $cfg.LockTerminal) { $cfg.LockTerminal = $true }
     if ($null -eq $cfg.CiscoEnabled) {
         $cfg.CiscoEnabled = $false
         if ($cfg.CiscoPackage -or $cfg.CiscoProfile) { Write-TcLog 'CiscoEnabled fehlt in der Konfiguration -> Cisco wird NICHT installiert (Standard). Fuer Cisco "CiscoEnabled": true setzen.' 'WARN' }

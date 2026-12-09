@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-05
+Letzte Aktualisierung: 2026-12-09
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -68,6 +68,18 @@ Letzte Aktualisierung: 2026-12-05
   (lokaler Testordner). Nach Projektende löschen: die geplante Aufgabe entfernen.
 - [ ] Offene Punkte aus RECHERCHE.md im VM-Test abhaken
 - [x] LICENSE: Elastic License 2.0 (Wunsch des Auftraggebers, 2026-12-06). v0.1.0 und v0.1.1 enthalten noch keine Lizenzdatei.
+- [x] **Terminal-Sperre** (2026-12-09, wählbar, Standard an): `thinclient-terminal lock|unlock|status`. VM-Test (frische Installation mit Sperre + Nur-Lesen-Modus):
+      Report „gesperrt“ und „EIN“; gesperrt wurden xfce4-terminal(.wrapper), xterm, uxterm, lxterm,
+      koi8rxterm (`0750 root:sudo`). `admin` startet xterm, `user` bekommt „Keine Berechtigung“.
+      Strg+Alt+T öffnet nur noch die Xfce-Auswahl „Bevorzugtes Terminal“, ohne Terminal in der Liste.
+      Kein fehlgeschlagener Dienst, `is-system-running` = running (bestätigt die GRUB-Korrektur).
+      Nicht geprüft: das Ausblenden im Anwendungsmenü (Menü ließ sich per Fernsteuerung nicht öffnen).
+- [x] **Nur-Lesen-Modus** (2026-12-09, wählbar, Standard aus): Checkbox / `ReadOnlyMode`,
+      `thinclient-readonly on|off|status` auf dem Gerät (→ ARCHITEKTUR.md). VM-Test ok: Installation mit
+      Haken, Kiosk startet, Platte `ro`, Testdatei nach Neustart weg, off/on mit Neustart, im
+      Wartungsmodus alles normal. RAM: ca. 2,9 von 3,8 GB verfügbar, Systemstart laut `systemd-analyze` 5,8 s.
+      Die zwei GRUB-Dienste in `SKIP_UNITS` kamen nach der Testinstallation dazu; ihre Wirkung wurde in
+      der VM mit von Hand kopierten Drop-ins geprüft. Offen: Test mit Cisco und echtem RDP-Server.
 
 ## Nächster Schritt
 1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).

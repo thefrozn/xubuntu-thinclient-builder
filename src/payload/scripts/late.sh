@@ -380,6 +380,41 @@ printf 'hostname=%s\ninstalled=%s\nbuild=%s\n' "$TC_HOSTNAME" "$(date -Iseconds)
     | write_file /etc/thinclient-builder.installed 0644
 
 # =============================================================================
+# 9b. Terminal-Sperre (Standard an) und Nur-Lesen-Modus (optional). Das Umschalt-Skript liegt auf jedem Geraet; ohne Aufruf von
+#     "on" aendert es nichts am System. Klappt das Einschalten nicht, bleibt das Geraet normal
+#     beschreibbar (Warnung im Report).
+# =============================================================================
+step "Terminal-Sperre"
+TERM_CMD=/usr/local/sbin/thinclient-terminal
+install -D -m 0755 "$SCRIPTS/thinclient-terminal.sh" "$T$TERM_CMD" || warn "thinclient-terminal konnte nicht installiert werden"
+TERM_TEXT="frei - user kann ein Terminal oeffnen (sperren: sudo thinclient-terminal lock)"
+if [ "${TC_LOCK_TERMINAL:-true}" = true ]; then
+    if try in_target "$TERM_CMD" lock; then
+        TERM_TEXT="fuer user gesperrt (freigeben: sudo thinclient-terminal unlock)"
+    else
+        TERM_TEXT="NICHT gesperrt - Sperren fehlgeschlagen"
+        warn "TERMINAL NICHT GESPERRT: Fehler siehe logs/skripte/late.log"
+    fi
+fi
+
+step "Nur-Lesen-Modus"
+RO_CMD=/usr/local/sbin/thinclient-readonly
+install -D -m 0755 "$SCRIPTS/thinclient-readonly.sh" "$T$RO_CMD" || warn "thinclient-readonly konnte nicht installiert werden"
+RO_TEXT="aus (einschalten: sudo thinclient-readonly on)"
+if [ "${TC_READONLY:-false}" = true ]; then
+    if [ "$CISCO_STATUS" = error ]; then
+        # Das Nachinstallieren von Cisco braucht ein beschreibbares System
+        RO_TEXT="AUS - wegen Cisco-Fehler nicht eingeschaltet"
+        warn "NUR-LESEN-MODUS NICHT EINGESCHALTET: erst Cisco in Ordnung bringen, dann: sudo thinclient-readonly on"
+    elif try in_target "$RO_CMD" on; then
+        RO_TEXT="EIN (Wartung/Updates: sudo thinclient-readonly off, neu starten)"
+    else
+        RO_TEXT="AUS - Einschalten fehlgeschlagen"
+        warn "NUR-LESEN-MODUS NICHT EINGESCHALTET: Fehler siehe logs/skripte/late.log"
+    fi
+fi
+
+# =============================================================================
 # 10. Report, known_hosts, connect.cmd
 # =============================================================================
 step "Report"
@@ -418,6 +453,8 @@ for fp in "${HOSTKEY_FPS[@]:1}"; do echo "                    $fp"; done
 echo "Admin-Schluessel  : $ADMIN_KEY_FP"
 cisco_report_lines "$CISCO_STATUS" "$CISCO_ERR" "$CISCO_VERSION"
 echo "RDP-Server        : $TC_RDP_SERVER (Domaene: ${TC_RDP_DOMAIN:-keine}, Client: $TC_RDP_CLIENT)"
+echo "Terminal (user)   : $TERM_TEXT"
+echo "Nur-Lesen-Modus   : $RO_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?}"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
     echo "WARNUNGEN         :"

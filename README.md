@@ -67,6 +67,8 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist. Ohne Haken bleiben die drei Felder darunter grau. |
    | VPN-Adresse / Linux-Paket / VPN-Profil | nur mit Haken: Adresse eintippen, Paket und Profil per „Auswählen …“ wählen |
    | **Schutz: bereits installierte … nicht erneut installieren** | angehakt lassen. Dann startet ein schon installierter Thin Client die Installation nicht noch einmal. |
+   | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen, auch nicht mit Strg+Alt+T. `admin` darf es weiterhin. |
+   | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Thin Client in den Ausgangszustand zurücksetzen soll. **Dann gibt es keine automatischen Updates.** Siehe [Nur-Lesen-Modus](#nur-lesen-modus-optional). |
 
 7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu herunter (ca. 5 GB) und
    prüft die Datei. Danach wird der Stick beschrieben. Der Balken zeigt den Fortschritt.
@@ -136,6 +138,36 @@ PowerShell (Administrator)“) und führe aus:
 ```powershell
 Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0
 ```
+
+### Terminal-Sperre
+
+Standardmäßig darf nur `admin` Terminal-Programme starten. Umschalten geht als `admin` jederzeit:
+`sudo thinclient-terminal unlock` (freigeben), `sudo thinclient-terminal lock` (sperren),
+`thinclient-terminal status`. Ist der Nur-Lesen-Modus an, vorher ausschalten und neu starten, sonst
+ist die Änderung nach dem Neustart weg.
+
+### Nur-Lesen-Modus (optional)
+
+Die Platte des Thin Clients wird nur gelesen. Alle Änderungen landen im RAM und sind nach einem
+Neustart weg. Das Gerät verträgt so auch hartes Ausschalten besser. Empfohlen sind mindestens 4 GB RAM.
+
+Umschalten geht jederzeit als `admin` (per `connect.cmd`), auch wenn der Haken beim Stick-Bau fehlte.
+Es wirkt ab dem nächsten Start:
+
+| Befehl | Wirkung |
+|---|---|
+| `thinclient-readonly status` | zeigt den Modus jetzt und beim nächsten Start |
+| `sudo thinclient-readonly on` | Nur-Lesen-Modus einschalten |
+| `sudo thinclient-readonly off` | ausschalten, z. B. für Wartung |
+
+**Updates einspielen (am besten jeden Monat):**
+
+1. `sudo thinclient-readonly off`, dann `sudo reboot`
+2. `sudo apt update && sudo apt full-upgrade`
+3. `sudo thinclient-readonly on`, dann `sudo reboot`
+
+Auch weg nach jedem Neustart: WLAN-Zugänge, Monitor-Einstellungen und das gemerkte Zertifikat des
+RDP-Servers. Firefox und andere Snap-Programme stehen in diesem Modus nicht zur Verfügung.
 
 ## Wichtig
 

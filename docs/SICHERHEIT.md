@@ -9,6 +9,8 @@
 | `connect.cmd` | Kopiert den Schlüssel in einen Ordner `%TEMP%\tc-ssh-<Zufallszahl>`, nur für dich lesbar, und löscht ihn nach dem Ende von SSH immer, auch bei Fehlern. Wird das Fenster hart geschlossen, räumt der nächste Start die Reste weg. | — |
 | Endlos-Neuinstallation | Bleibt der Stick nach der Installation stecken und steht USB in der Bootreihenfolge vorn, würde er wieder installieren. | Ist in der GUI standardmäßig abgesichert: Ein bereits installierter Thin Client startet von der internen Platte. Eine Neuinstallation muss man im Menü ausdrücklich wählen. |
 | RDP-Zertifikat | FreeRDP nutzt `/cert:tofu`: Das erste Server-Zertifikat wird gemerkt, Änderungen werden abgelehnt. | Bei einem neuen Server-Zertifikat `~/.config/freerdp/server/*` des Benutzers `user` löschen. |
+| Terminal-Sperre (Standard an) | Sperrt die Terminal-Programme für `user` (Strg+Alt+T, Menü, „Im Terminal ausführen“). Das ist eine Hürde, kein vollständiger Kiosk-Käfig: Andere Programme der Xfce-Oberfläche bleiben nutzbar. An der Text-Konsole (Strg+Alt+F3) kann sich nur anmelden, wer ein Passwort kennt. | Passwort von `user` nicht weitergeben. |
+| Nur-Lesen-Modus (optional) | **Keine automatischen Sicherheitsupdates.** Außerdem vergisst das Gerät bei jedem Neustart das RDP-Zertifikat: Die erste Verbindung danach akzeptiert jedes Zertifikat. Der Modus schützt vor dauerhaften Änderungen im Alltag, nicht vor einem Angreifer mit Adminrechten (der kann ihn abschalten). | Monatlich Updates einspielen (siehe README). Nur in vertrauenswürdigen Netzen oder mit VPN nutzen. |
 
 Weitere Sicherheitsentscheidungen (SSH nur mit Schlüssel, kein Root-Login, automatische
 Sicherheitsupdates, Prüfungen mit Abbruch): [ARCHITEKTUR.md](ARCHITEKTUR.md).

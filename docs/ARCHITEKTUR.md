@@ -160,6 +160,34 @@ siehe STATUS.md.
   (bei deutscher Sprache „Schreibtisch“) und per `gio`-Checksumme als vertrauenswürdig markiert.
   Das ist nur innerhalb der Sitzung möglich.
 
+## Terminal-Sperre (Standard an)
+- `src/payload/scripts/thinclient-terminal.sh` → `/usr/local/sbin/thinclient-terminal`, aufgerufen von
+  `late.sh` bei `TC_LOCK_TERMINAL=true` (fehlt der Wert: an).
+- Gesperrt werden die Programmdateien selbst (`dpkg-statoverride`, `0750 root:sudo`): bekannte
+  Terminals unter `/usr/bin` und das Ziel der Alternative `x-terminal-emulator`. Das wirkt für jeden Weg
+  (Strg+Alt+T, Menü, Thunar, Whisker „!“) und bleibt bei Paket-Updates erhalten. Ein Abfangen nur des
+  Tastenkürzels würde die anderen Wege offen lassen.
+- Menüeinträge dieser Programme werden für `user` per `Hidden=true` in
+  `~/.local/share/applications` ausgeblendet.
+- Kontrolle: `runuser -u user -- test -x <programm>` muss scheitern, sonst Warnung im Report.
+## Nur-Lesen-Modus (optional, Standard aus)
+- `src/payload/scripts/thinclient-readonly.sh` liegt auf jedem Gerät als
+  `/usr/local/sbin/thinclient-readonly`. Erst `on` ändert etwas am System; `late.sh` ruft es nur bei
+  `TC_READONLY=true` auf. Scheitert es oder gab es einen Cisco-Fehler (Nachinstallation braucht ein
+  beschreibbares System), bleibt das Gerät beschreibbar, mit Warnung im Report.
+- Technik: dracut-Modul `overlayfs` (in `dracut-core`, kein Zusatzpaket), Kernel-Parameter
+  `rd.overlay=tmpfs:size=50%`. Das Paket `overlayroot` ist unter dracut nur noch ein Alias dafür und
+  wertet `/etc/overlayroot.conf` nicht aus.
+- Schalter: `tc_readonly` in `/boot/grub/grubenv`. `/etc/grub.d/06_thinclient_readonly` setzt daraus
+  `$tc_overlay`, das in `GRUB_CMDLINE_LINUX_DEFAULT` steht. Umschalten braucht kein `update-grub`, und
+  der Wiederherstellungs-Eintrag startet immer beschreibbar.
+- `have_grubenv` wird im Nur-Lesen-Modus geleert. Sonst speichert GRUB bei jedem Start `recordfail`,
+  das System kann es nicht löschen, und das Menü käme jedes Mal für 30 s.
+- Im Nur-Lesen-Modus übersprungen (`ConditionKernelCommandLine=!rd.overlay`): apt-/fwupd-Timer, snapd
+  (würden den RAM füllen), Swap-Datei (geht nicht auf overlayfs), `/boot/efi` (läge nicht unter der
+  Schreibschicht).
+- Die Maschinen-ID wird vorab fest erzeugt, sonst wäre jeder Start ein „erster Start“.
+
 ## Sicherheitsentscheidungen
 - `known_hosts` mit dem echten Host-Key wird in den Report-Ordner geschrieben. `connect.cmd` nutzt
   ihn, dadurch ist der erste Verbindungsaufbau bereits verifiziert. Trotzdem steht wie verlangt

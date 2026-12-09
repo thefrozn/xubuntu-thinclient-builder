@@ -32,6 +32,8 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_LOSE=<datei>     sync "verliert" diese Datei im Report-Ordner
 #   SIM_CORRUPT=1        sync beschaedigt den privaten Schluessel auf dem Stick
 #   SIM_UMOUNT_FAIL=<n>|always   umount scheitert n-mal bzw. immer (lazy klappt)
+#   SIM_TERM=false       Terminal-Sperre abgewaehlt; SIM_TERM_FAIL=1 Sperren scheitert
+#   SIM_RO=true          Nur-Lesen-Modus gewaehlt; SIM_RO_FAIL=1 Einschalten scheitert
 #   SIM_LEAK_KEY=1       ein Installer-Log enthaelt den Inhalt des neuen privaten Schluessels
 sim() {
     local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
@@ -62,6 +64,8 @@ TC_VPN_ADDRESS='$([ "$cisco" = true ] && echo vpn.firma.de)'
 TC_RDP_SERVER='rds01.firma.local'
 TC_RDP_DOMAIN='FIRMA'
 TC_RDP_CLIENT='freerdp'
+TC_READONLY='${SIM_RO:-false}'
+TC_LOCK_TERMINAL='${SIM_TERM:-true}'
 TC_USER_HASH='\$6\$x\$y'
 TC_ADMIN_HASH='\$6\$x\$z'
 TC_CISCO_FILE='$([ "$cisco" = true ] && echo csc.tar.gz)'
@@ -116,6 +120,8 @@ case "\$1 \${2:-}" in
       printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\n%s\n-----END OPENSSH PRIVATE KEY-----\n' "$KEYBODY" > "$T/root/tc_admin_ed25519"
       echo "ssh-ed25519 AAAAPUB admin" > "$T/root/tc_admin_ed25519.pub"
       [ -n "\${SIM_LEAK_KEY:-}" ] && echo "debug: $KEYBODY" > "$IL/leck.log" ;;
+  "/usr/local/sbin/thinclient-terminal lock") [ -z "\${SIM_TERM_FAIL:-}" ]; exit ;;
+  "/usr/local/sbin/thinclient-readonly on") [ -z "\${SIM_RO_FAIL:-}" ]; exit ;;
   "ssh-keygen -lf") echo "256 SHA256:test (ED25519)" ;;
   "/usr/local/lib/thinclient/install-cisco.sh "*)
       [ "$instfail" = 1 ] && exit 1
@@ -289,6 +295,50 @@ has   "Log: deutlich"                    "CISCO GEWAEHLT, ABER NICHT INSTALLIERT
 missing "kein Wiederholungsdienst (nichts zu installieren)" "$T/etc/systemd/system/thinclient-cisco-retry.service"
 has   "Installation trotzdem fertig"     "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
 order_ok
+
+# ============================ Terminal-Sperre ================================
+sim "Terminal-Sperre (Standard an)" false none 0
+sim_ok
+exists "Sperr-Skript liegt im Ziel"      "$T/usr/local/sbin/thinclient-terminal"
+has   "gesperrt"                         "/usr/local/sbin/thinclient-terminal lock" "$CALLS"
+has   "Report: gesperrt"                 "Terminal (user)   : fuer user gesperrt" "$REP"
+has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$STATUS"
+
+sim "Terminal-Sperre abgewaehlt" false none 0 SIM_TERM=false
+sim_ok
+hasnt "nicht gesperrt"                   "thinclient-terminal lock" "$CALLS"
+has   "Report: frei"                     "Terminal (user)   : frei" "$REP"
+
+sim "Terminal-Sperre scheitert" false none 0 SIM_TERM_FAIL=1
+sim_ok
+has   "Report: nicht gesperrt"           "Terminal (user)   : NICHT gesperrt - Sperren fehlgeschlagen" "$REP"
+has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
+order_ok
+
+# ============================ Nur-Lesen-Modus ================================
+sim "Nur-Lesen-Modus aus (Standard)" false none 0
+sim_ok
+exists "Umschalt-Skript liegt im Ziel"   "$T/usr/local/sbin/thinclient-readonly"
+hasnt "nicht eingeschaltet"              "thinclient-readonly on" "$CALLS"
+has   "Report: aus"                      "Nur-Lesen-Modus   : aus" "$REP"
+
+sim "Nur-Lesen-Modus ein" false none 0 SIM_RO=true
+sim_ok
+has   "eingeschaltet"                    "/usr/local/sbin/thinclient-readonly on" "$CALLS"
+has   "Report: EIN"                      "Nur-Lesen-Modus   : EIN" "$REP"
+has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$STATUS"
+order_ok
+
+sim "Nur-Lesen-Modus scheitert" false none 0 SIM_RO=true SIM_RO_FAIL=1
+sim_ok
+has   "Report: AUS mit Grund"            "Nur-Lesen-Modus   : AUS - Einschalten fehlgeschlagen" "$REP"
+has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
+order_ok
+
+sim "Nur-Lesen-Modus, aber Cisco-Fehler" true both 1 SIM_RO=true
+sim_ok
+hasnt "nicht eingeschaltet"              "thinclient-readonly on" "$CALLS"
+has   "Report: AUS wegen Cisco"          "Nur-Lesen-Modus   : AUS - wegen Cisco-Fehler" "$REP"
 
 # ============================ Benutzer / tcsetup =============================
 sim "tcsetup erscheint erst bei der 3. Pruefung" false none 0 SIM_TCSETUP=later
