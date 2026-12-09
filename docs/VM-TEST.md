@@ -60,6 +60,27 @@ Das legt eine VM der Generation 2 an (UEFI, Secure Boot mit „Microsoft UEFI CA
    `TCDATA` → `reports\<gerätename>\`. `status.txt` muss „ERFOLGREICH“ und „Stick-Pruefung: OK“
    enthalten, `logs\` die Ordner `skripte`, `installer`, `system`.
 
+## 5. Legacy-BIOS testen (Hyper-V Generation 1)
+
+Eine VM der Generation 1 startet mit klassischem BIOS. Dieselbe Stick-VHDX hängt dort als erste
+IDE-Platte (von ihr startet das BIOS), die Zielplatte als zweite:
+
+```powershell
+New-VM -Name TC-Test-BIOS -Generation 1 -MemoryStartupBytes 4GB -SwitchName 'Default Switch'
+Set-VMMemory   TC-Test-BIOS -DynamicMemoryEnabled $false
+Set-VMProcessor TC-Test-BIOS -Count 2
+Add-VMHardDiskDrive TC-Test-BIOS -ControllerType IDE -ControllerNumber 0 -ControllerLocation 0 -Path C:\HyperV\tc-stick.vhdx
+New-VHD C:\HyperV\tc-disk-bios.vhdx -SizeBytes 64GB -Dynamic | Out-Null
+Add-VMHardDiskDrive TC-Test-BIOS -ControllerType IDE -ControllerNumber 0 -ControllerLocation 1 -Path C:\HyperV\tc-disk-bios.vhdx
+Set-VMBios TC-Test-BIOS -StartupOrder @('IDE', 'CD', 'LegacyNetworkAdapter', 'Floppy')
+Start-VM TC-Test-BIOS; vmconnect.exe localhost TC-Test-BIOS
+```
+
+Erwartet wird dasselbe wie oben, mit zwei Unterschieden: Der Report zeigt „Bootmodus : Legacy-BIOS“,
+und beim zweiten Start kommt das Menü „bereits installiert“ aus dem BIOS-GRUB (Textmodus); nach 10 s
+startet die zweite Platte. Nicht beide VMs gleichzeitig mit derselben Stick-VHDX starten.
+(Diese Anleitung ist noch nicht in Hyper-V ausprobiert. Stand des BIOS-Tests: siehe STATUS.md.)
+
 Ohne echtes Cisco-Paket teste am einfachsten die Variante **ohne Cisco**. Wer die Cisco-Logik
 trotzdem prüfen will, kann eine beliebige Datei mit passender Endung angeben. Der Report meldet dann
 „Cisco VPN: Fehler (Installation fehlgeschlagen …)“, alles andere lässt sich trotzdem prüfen.

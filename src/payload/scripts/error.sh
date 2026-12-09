@@ -59,6 +59,7 @@ if [ ! -s "$DIR/report.txt" ]; then
         echo "=============== THIN-CLIENT-INSTALLATION FEHLGESCHLAGEN ==============="
         echo "Datum             : $(date '+%Y-%m-%d %H:%M:%S %Z')"
         echo "Hostname          : ${TC_HOSTNAME:-unbekannt}"
+        echo "Bootmodus         : ${TC_BOOTMODE:-$(boot_mode)}"
         echo "Grund             : $REASON"
         echo "Logs              : logs/ (zuerst logs/FEHLER.txt lesen)"
         echo "Hinweis           : Rechner ist NICHT einsatzbereit. Fehler beheben, Stick erneut booten."

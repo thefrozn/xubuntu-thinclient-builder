@@ -170,13 +170,31 @@ prepare_connection() {
 # ---------------------------------------------------------------------------
 rdp_freerdp() {
     local creds u p rc start
-    creds="$(zenity --forms --title="Firmen-PC" --width=420 \
-        --text="Anmeldung an ${TC_RDP_SERVER}${TC_RDP_DOMAIN:+ (Domäne ${TC_RDP_DOMAIN})}" \
-        --add-entry="Benutzername" --add-password="Passwort" \
-        --separator=$'\x1f' --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null)" \
+    # zenity --password --username statt --forms: Nur hier schickt Enter im Passwortfeld den Dialog
+    # ab (zenity 4.2.1: gtk_entry_set_activates_default, password.c; --forms kennt das nicht).
+    # Ausgabe "benutzer|passwort" -> am ERSTEN "|" trennen (Windows-Benutzernamen enthalten kein "|",
+    # das Passwort darf es enthalten). Text im Dialog ist fest; der Server steht im Titel.
+    creds="$(zenity --password --username --title="Firmen-PC: $(rdp_host)" \
+        --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null)" \
         || { log "Anmeldung abgebrochen"; return 2; }
-    u="${creds%%$'\x1f'*}"; p="${creds#*$'\x1f'}"
+    u="${creds%%|*}"; p="${creds#*|}"
     [ -n "$u" ] || return 2
+    # Server kurz vor dem Start noch einmal pruefen. Ohne das haengt xfreerdp3 bei einem
+    # ausgefallenen Server bis zu ~1 min ohne jede Rueckmeldung (Test 2026-12-09).
+    if ! rdp_reachable; then
+        unset p creds
+        log "RDP-Server $(rdp_host):$(rdp_port) beim Verbinden nicht erreichbar"
+        # Ohne Cisco zeigt die Schleife (--loop) gleich "Warte auf Firmen-PC". Mit Cisco oder beim
+        # Desktop-Symbol (--once) kaeme sonst keine Rueckmeldung -> hier erklaeren.
+        if cisco_enabled || [ "$MODE" != "--loop" ]; then
+            local hint="Bitte Netzwerkkabel prüfen." again="Bitte später erneut versuchen."
+            cisco_enabled && hint="Bitte VPN-Verbindung prüfen."
+            [ "$MODE" = "--loop" ] && again="Es wird automatisch erneut versucht."
+            zenity --error --width=420 --timeout=10 --title="Firmen-PC" \
+                --text="Der Firmen-PC ($(rdp_host)) ist nicht erreichbar.\n\n${hint}\n${again}" 2>/dev/null
+        fi
+        return 1
+    fi
 
     local args=("/v:${TC_RDP_SERVER}" "/u:${u}" "/p:${p}" "/f" "/multimon" "/cert:tofu" "+clipboard" "/sound")
     # Domaene nur setzen, wenn der Benutzer sie nicht selbst angegeben hat (DOM\user oder user@dom)

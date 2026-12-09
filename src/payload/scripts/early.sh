@@ -20,6 +20,10 @@ log "===== early.sh gestartet ====="
 step "Stick pruefen"
 require_data_partition
 conf_load
+# Bootmodus: Subiquity installiert im selben Modus (UEFI -> GPT + ESP, BIOS -> grub-pc)
+TC_BOOTMODE="$(boot_mode)"
+state_set TC_BOOTMODE "$TC_BOOTMODE"
+log "Bootmodus: $TC_BOOTMODE (/sys/firmware/efi $([ -d "${TC_SYSFS_EFI:-/sys/firmware/efi}" ] && echo vorhanden || echo fehlt))"
 
 # --- 1. Boot-Medium und Daten-Partition muessen auf demselben Stick liegen -------------------
 DATA_DEV="$(findmnt -no SOURCE "$TC_DATA")"

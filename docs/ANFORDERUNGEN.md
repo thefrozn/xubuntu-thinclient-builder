@@ -270,3 +270,67 @@ REGELN:
 - Lieber auslagern als die README aufblähen; Ziel: Schritte 1–3 passen auf zwei Bildschirmseiten.
 - Am Ende: Liste der geänderten und neuen Dateien.
 ```
+
+## Nachtrag 2026-12-09 (4): Legacy-BIOS zusätzlich zu UEFI (wörtlich)
+
+```
+Neue Funktion: Der Stick soll zusätzlich auf Rechnern mit Legacy-BIOS (MBR-Boot) booten
+und installieren. UEFI mit Secure Boot muss genauso funktionieren wie bisher.
+Lies zuerst den aktuellen Stand (Build-Skript, grub.cfg, early.sh, late.sh,
+thinclient-readonly.sh, Doku) und ändere nur, was dafür nötig ist.
+
+ZIEL
+- EIN Stick bootet beides: UEFI (mit und ohne Secure Boot) UND Legacy-BIOS. Keine Auswahl
+  in der GUI. Eine Auswahl nur dann einbauen, wenn sich im Test zeigt, dass beides
+  gleichzeitig nicht zuverlässig geht. Dann mir das begründen.
+- Der Thin Client wird automatisch in dem Modus installiert, in dem er gebootet wurde
+  (UEFI → GPT mit ESP, BIOS → passendes Layout mit bios_grub bzw. MBR, so wie Subiquity/curtin
+  es vorsieht).
+
+1. Stick-Aufbau (Build-Skript)
+   - Partitionstabelle MBR statt GPT, erste Partition FAT32 und aktiv (bootfähig),
+     Datenpartition wie bisher. Labels, Prüfsummen und Schreibbarkeit bleiben unverändert.
+   - UEFI: EFI/BOOT mit signiertem shim + GRUB wie bisher (Secure Boot muss weiter gehen).
+   - BIOS: einen Legacy-Bootloader einrichten, der denselben Autoinstall mit denselben
+     Kernel-Parametern startet wie der UEFI-Weg. Windows kann das nicht mit Bordmitteln.
+     Wähle die schlankste zuverlässige Lösung, die unter Windows läuft (z. B. syslinux für
+     Windows oder fertige GRUB-i386-pc-Images). Bedingungen: kein Linux und kein WSL auf dem
+     Bau-PC nötig, das Tool lädt das Skript selbst von einer offiziellen Quelle mit fest
+     hinterlegter Prüfsumme, und die Lizenz des Tools ist mit unserer Lizenz (Elastic License
+     2.0) und dem Mitliefern vereinbar. Begründe die Wahl in docs/ARCHITEKTUR.md.
+   - Beide Bootwege nutzen eine gemeinsame Quelle für die Kernel-Parameter, damit sie nie
+     auseinanderlaufen.
+
+2. Schutz vor Endlos-Neuinstallation
+   - Der bestehende Schutz (Marker /etc/thinclient-builder.installed) muss auch im BIOS-Weg
+     greifen. Wenn das im Legacy-Bootloader nicht gleich lösbar ist, eine gleichwertige
+     Lösung finden und dokumentieren.
+
+3. Installationsskripte prüfen
+   - early.sh, late.sh, error.sh, thinclient-readonly.sh und alles andere auf UEFI-
+     Annahmen durchsuchen (efibootmgr, /boot/efi, EFI-Mount, grubenv, Secure-Boot-Abfragen,
+     Bootreihenfolge) und für BIOS korrekt machen.
+   - Nur-Lesen-Modus und Terminal-Sperre müssen in beiden Modi funktionieren.
+   - Den Bootmodus erkennen (/sys/firmware/efi vorhanden oder nicht) und ins Log schreiben.
+
+4. Report
+   - Neue Zeile "Bootmodus: UEFI (Secure Boot an/aus) / Legacy-BIOS".
+
+5. Test (Proxmox)
+   - Beide Modi testen: TEST-VM mit OVMF (Secure Boot an) und mit SeaBIOS.
+   - Das bisherige Steuerskript kann den BIOS-Typ der TEST-VM vermutlich nicht
+     umschalten. Falls nicht: NICHT selbst umgehen, sondern mir am Ende einen fertigen,
+     kompletten Prompt für meine Proxmox-Verwaltungsinstanz geben. Er soll das Steuerskript um
+     einen Befehl erweitern, der nur bei der TEST-VM zwischen OVMF und SeaBIOS umschaltet
+     (bzw. eine zweite Test-VM mit SeaBIOS anlegt, falls das sauberer ist), inklusive
+     Rechte-Prüfung, Tests und Ergänzung der Home-Assistant-Doku.
+   - Bis dahin alles testen, was ohne BIOS-VM geht, vor allem dass UEFI mit Secure Boot
+     unverändert funktioniert (kein Rückschritt).
+
+6. Doku und Abschluss
+   - README (Voraussetzungen: "UEFI oder Legacy-BIOS"), ARCHITEKTUR.md, FEHLERBEHEBUNG.md
+     (z. B. "Stick wird im BIOS nicht angezeigt") und STATUS.md aktualisieren.
+   - Tests in tests/ ergänzen.
+   - Version auf v0.2.0 erhöhen.
+   - Am Ende: Liste der geänderten Dateien, was getestet ist und was noch im BIOS-Test fehlt.
+```

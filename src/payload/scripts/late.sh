@@ -415,6 +415,22 @@ if [ "${TC_READONLY:-false}" = true ]; then
 fi
 
 # =============================================================================
+# 9c. Bootloader passend zum Bootmodus? (Subiquity/curtin waehlen ihn selbst: UEFI -> GRUB/shim
+#     signiert auf der ESP, Legacy-BIOS -> grub-pc im MBR/bios_grub.) Nur Kontrolle, kein Eingriff.
+# =============================================================================
+step "Bootloader"
+BOOTMODE="${TC_BOOTMODE:-$(boot_mode)}"
+pkg_installed() { in_target dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
+case "$BOOTMODE" in
+    Legacy-BIOS)
+        if pkg_installed grub-pc; then log "Bootloader: grub-pc (Legacy-BIOS) ist installiert"
+        else warn "BOOTLOADER: grub-pc fehlt im Zielsystem, obwohl im Legacy-BIOS-Modus installiert wurde - Start pruefen"; fi ;;
+    UEFI*)
+        if pkg_installed grub-efi-amd64-signed || pkg_installed grub-efi-amd64; then log "Bootloader: GRUB fuer UEFI ist installiert"
+        else warn "BOOTLOADER: GRUB fuer UEFI fehlt im Zielsystem - Start pruefen"; fi ;;
+esac
+
+# =============================================================================
 # 10. Report, known_hosts, connect.cmd
 # =============================================================================
 step "Report"
@@ -447,6 +463,7 @@ echo "CPU               : $CPU"
 echo "RAM               : $(( RAM_KB / 1024 )) MiB"
 echo "Platte            : $TC_DISK ${TC_DISK_MODEL} ($(( TC_DISK_SIZE / 1000000000 )) GB)"
 echo "Betriebssystem    : $OS (Kernel ${KERNEL:-?})"
+echo "Bootmodus         : $BOOTMODE"
 echo "Benutzer          : admin (sudo, SSH nur mit Schluessel), user (Autologin, ohne Adminrechte)"
 echo "SSH-Host-Key      : ${HOSTKEY_FPS[0]}"
 for fp in "${HOSTKEY_FPS[@]:1}"; do echo "                    $fp"; done
@@ -455,7 +472,7 @@ cisco_report_lines "$CISCO_STATUS" "$CISCO_ERR" "$CISCO_VERSION"
 echo "RDP-Server        : $TC_RDP_SERVER (Domaene: ${TC_RDP_DOMAIN:-keine}, Client: $TC_RDP_CLIENT)"
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
-echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?}"
+echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
     echo "WARNUNGEN         :"
     for w in "${WARNINGS[@]}"; do echo "  - $w"; done

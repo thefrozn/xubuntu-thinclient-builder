@@ -111,6 +111,26 @@ in_target() {
     curtin in-target --target=/target -- "$@"
 }
 
+# Bootmodus des laufenden Systems: "UEFI (Secure Boot an|aus|unbekannt)" oder "Legacy-BIOS".
+# Der Installer richtet das Zielsystem im selben Modus ein (UEFI: GPT + ESP, BIOS: grub-pc).
+# SecureBoot-Variable: 4 Byte Attribute, dann 1 Byte Wert (1 = an).
+boot_mode() {
+    local efi="${TC_SYSFS_EFI:-/sys/firmware/efi}" sb=""
+    if [ ! -d "$efi" ]; then echo "Legacy-BIOS"; return 0; fi
+    sb="$(od -An -tu1 -j4 -N1 "$efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' \n')"
+    if [ -z "$sb" ] && command -v mokutil >/dev/null 2>&1; then
+        case "$(mokutil --sb-state 2>/dev/null)" in
+            *enabled*)  sb=1 ;;
+            *disabled*) sb=0 ;;
+        esac
+    fi
+    case "$sb" in
+        1) echo "UEFI (Secure Boot an)" ;;
+        0) echo "UEFI (Secure Boot aus)" ;;
+        *) echo "UEFI (Secure Boot unbekannt)" ;;
+    esac
+}
+
 # Zustand speichern/laden (einfaches KEY='VALUE'-Format, sicher gequotet).
 state_set() {
     local key="$1" val="$2"
@@ -536,6 +556,8 @@ collect_diag_logs() {
     diag_cmd "$dest/system/lsusb.txt"    lsusb
     diag_cmd "$dest/system/cpuinfo.txt"  cat /proc/cpuinfo
     diag_cmd "$dest/system/free.txt"     free -h
+    { echo "Bootmodus: $(boot_mode)"; } > "$dest/system/bootmodus.txt" 2>/dev/null
+    [ -d "${TC_SYSFS_EFI:-/sys/firmware/efi}" ] && diag_cmd "$dest/system/efibootmgr.txt" efibootmgr -v
     # 4. Fehlerfall: FEHLER.txt ganz oben im Ordner
     [ "$mode" = "fehler" ] && write_fehler_txt "$dest/FEHLER.txt"
     # 5. Nachpruefen

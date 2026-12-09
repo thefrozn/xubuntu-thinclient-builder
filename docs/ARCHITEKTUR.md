@@ -5,7 +5,10 @@
 ```
 Build-ThinClientStick.ps1        Stick-Erstellung (GUI, Download, Partitionierung, Hashes)
 src/autoinstall/autoinstall.yaml Autoinstall-Vorlage (Subiquity)
-src/grub/grub.cfg                GRUB-Vorlage (Timeout 0, Schutz vor Neuinstallation)
+src/grub/grub.cfg                GRUB-Vorlage für UEFI UND Legacy-BIOS (Timeout 0, Kernel-Parameter,
+                                 Schutz vor Neuinstallation)
+src/grub/grub-bios.cfg           BIOS-GRUB → lädt per configfile die gemeinsame grub.cfg
+src/grub/grub-bios-early.cfg     in core.img eingebettet: findet diesen Stick, setzt $prefix
 src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh (Einrichtung, Report),
                                  error.sh (Fehlerfall), install-cisco.sh, common.sh (gemeinsame
                                  Funktionen: Logging, Diagnose-Logs, Stick-Prüfung, connect.cmd)
@@ -18,12 +21,22 @@ docs/                            Anforderungen, Recherche (geprüfte Fakten), Ar
                                  Fehlerbehebung, Sicherheit, VM-Test
 ```
 
-## Stick-Layout (GPT)
+## Stick-Layout (MBR, seit v0.2.0; vorher GPT)
 
-| Partition | Typ | Dateisystem | Label | Inhalt |
+| Bereich | Typ | Dateisystem | Label | Inhalt |
 |---|---|---|---|---|
-| 1 | EFI System Partition | FAT32 | `TCBOOT` | Vollständiger ISO-Inhalt, eigene `boot/grub/grub.cfg`, `/autoinstall.yaml` (vom Mechanismus vorgegeben) |
-| 2 | Basic Data | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Skripte; Cisco-Paket und Profil nur mit Cisco), `/reports` |
+| Sektor 0 (MBR) | – | – | – | GRUB-Startcode `boot.img` (Legacy-BIOS), Partitionstabelle, Datenträger-ID |
+| Sektor 1 bis 1 MiB | – | – | – | GRUB `core.img` (ca. 33 KB, Legacy-BIOS) |
+| Partition 1 (ab 1 MiB, **aktiv**) | `0xEF` (EFI System) | FAT32 | `TCBOOT` | Vollständiger ISO-Inhalt, eigene `boot/grub/grub.cfg`, `/autoinstall.yaml` (vom Mechanismus vorgegeben), `/tcbios` (GRUB-Module für BIOS, Lizenz) |
+| Partition 2 | `0x0C` (FAT32 LBA) | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Skripte; Cisco-Paket und Profil nur mit Cisco), `/reports` |
+
+**Warum MBR?** Ein Legacy-BIOS startet nur den Code im MBR; GPT-Datenträger kann es nicht starten.
+UEFI-Firmware liest FAT32 auf MBR genauso wie auf GPT (Wechselmedien: `\EFI\BOOT\BOOTX64.EFI`).
+Ein Stick für beide Modi ist deshalb MBR. Partition 1 hat den MBR-Typ `0xEF` (EFI-Systempartition,
+wie vorher der GPT-Typ) und das Boot-Flag „aktiv“ – manche BIOS starten nur Datenträger mit aktiver
+Partition. Windows blendet `0xEF` aus, sichtbar bleibt nur `TCDATA`.
+`diskpart active` lehnt Wechselmedien ab; das Skript nimmt `Set-Partition -IsActive` und setzt das
+Flag notfalls selbst im MBR (Byte `0x1BE`). Ergebnis im Test (virtueller USB-Stick): `Set-Partition` reicht.
 
 **Warum zwei Partitionen?**
 - Casper hängt das Boot-Medium unter `/cdrom` nur lesend ein, weil die Squashfs-Dateien darauf in
@@ -42,7 +55,73 @@ docs/                            Anforderungen, Recherche (geprüfte Fakten), Ar
 `grubx64.efi` (signiert von Canonical) und `mmx64.efi` unverändert. Das ist dieselbe Methode wie
 der „ISO-Modus“ von Rufus. Das signierte GRUB findet seine Partition über `/.disk/info` und lädt
 dann `/boot/grub/grub.cfg`. Diese Datei ist **nicht** signiert und darf geändert werden.
-Es wird kein Fremdtool gebraucht.
+Für UEFI wird kein Fremdtool gebraucht. Am UEFI-Weg ändert der BIOS-Start nichts außer der
+Partitionstabelle (im Test mit Secure Boot bestätigt, siehe STATUS.md).
+
+## Legacy-BIOS-Start (seit v0.2.0)
+
+**Ablauf:** BIOS → MBR (`boot.img`) → `core.img` (Sektor 1 ff.) → eingebettete Konfiguration sucht
+`/.disk/tcboot-<Build-ID>` (genau dieser Stick, unabhängig von der BIOS-Laufwerksnummer) und setzt
+`prefix=($root)/tcbios/grub` → `normal` → `/tcbios/grub/grub.cfg` → `configfile /boot/grub/grub.cfg`.
+Ab hier ist alles wie bei UEFI: **dieselbe Datei**, dieselben Kernel-Parameter, derselbe Schutz.
+Unterschiede innerhalb der gemeinsamen `grub.cfg` nur über `$grub_platform`:
+- `pc`: `insmod part_gpt part_msdos ext2` (für die Marker-Suche; im signierten UEFI-GRUB fest
+  eingebaut), kein `loadfont` (Textmodus).
+- „Vom internen Datenträger starten“: UEFI `exit 1` (zurück zur Firmware, wie bisher), BIOS
+  `set root=hdN` + `chainloader +1` auf die Platte, auf der der Marker gefunden wurde (`regexp` holt
+  `hdN` aus z. B. `hd1,gpt2`). Startet den Bootloader des installierten Systems (grub-pc).
+  `root` muss vorher auf die Platte zeigen: `chainloader` übergibt in DL die BIOS-Laufwerksnummer von
+  `$root`, nicht die des Datei-Arguments (GRUB 2.12, `grub-core/loader/i386/pc/chainloader.c`:
+  `drive = grub_get_root_biosnumber ()`). Mit `chainloader (hdN)+1` und `root` auf dem Stick las der
+  Startcode der Platte vom Stick und blieb stehen (Proxmox-Test 2026-12-09).
+
+**Gewählt: GNU GRUB 2.12 aus dem offiziellen Windows-Paket** (`grub-2.12-for-windows.zip`,
+ftp.gnu.org). Das Build-Skript lädt es selbst, prüft eine fest hinterlegte SHA256-Prüfsumme
+(`e98bf808…fdea9bd`; die GPG-Signatur des GRUB-Maintainers wurde bei der Festlegung geprüft) und
+cacht es wie das ISO. Daraus: `grub-mkimage.exe` baut `core.img` (Module `biosdisk part_msdos fat
+search` + eingebettete Konfiguration), `grub-bios-setup.exe` schreibt `boot.img` in den MBR (die
+Partitionstabelle bleibt) und `core.img` in die Lücke vor Partition 1. Danach liest das Skript die
+Sektoren zurück und prüft sie (`Test-TcBiosBootSectors`: Startcode, Zeiger auf Sektor 1, Blockliste,
+core.img Byte für Byte, Partitionstabelle unverändert), nach dem Setzen des Typs `0xEF` noch einmal.
+Kein Linux, kein WSL; Rohzugriff auf den Datenträger per `CreateFile` (nur der ausgewählte Stick).
+
+Warum nicht …
+- **syslinux (für Windows):** wäre ebenfalls schlank, kann aber keine Dateien auf ext4-Platten
+  suchen. Der Schutz vor Endlos-Neuinstallation (Marker auf der internen Platte) wäre im BIOS-Weg
+  nicht möglich gewesen, und die Kernel-Parameter hätten in einer zweiten Datei (`syslinux.cfg`)
+  gestanden. Mit GRUB gibt es genau eine Konfiguration.
+- **GRUB 2.14** (gleiche Version wie Ubuntu 26.04): Im offiziellen `grub-2.14-for-windows.zip`
+  lehnt `grub-mkimage` das `i386-pc/kernel.img` ab („miscompiled: its start address is 0x0 instead
+  of 0x9000“, am 2026-12-09 geprüft). 2.12 funktioniert. Die Version spielt keine Rolle: Der BIOS-GRUB
+  bringt seine eigenen Module mit (`/tcbios/grub/i386-pc`) und startet nur den Installer-Kernel.
+- **GRUB-Dateien aus dem ISO:** Das ISO enthält Module (`boot/grub/i386-pc`), aber weder
+  `kernel.img`/`boot.img` noch ein Windows-Programm, das daraus `core.img` bauen könnte. Das Paket
+  `grub-pc-bin` im ISO-Pool ist zstd-komprimiert, und `grub-mkimage` gibt es nur als Linux-Programm.
+- **`grub-install.exe`:** erledigt dasselbe, leitet aber Gerät und Präfix selbst aus dem
+  Windows-Laufwerk ab. Die Einzelschritte sind besser kontrollierbar und prüfbar.
+
+**Lizenz:** GRUB ist GPL-3.0-or-later. Es liegt **nicht** im Repository (keine Vermischung mit dem
+ELv2-Code); das Build-Skript lädt es zur Laufzeit. Auf den Stick kommen die unveränderten Module,
+das daraus gebaute `core.img`, der GPL-Text (`tcbios/COPYING-GRUB.txt`, ebenfalls mit fester
+Prüfsumme von gnu.org) und ein Hinweis auf Herkunft und Quellcode (`tcbios/LIESMICH-GRUB.txt`,
+`grub-2.12.tar.xz` auf ftp.gnu.org). GRUB ist ein eigenständiges Programm neben unserem Code
+(„aggregate“ im Sinne der GPL), das ist mit der Weitergabe unter ELv2 vereinbar.
+Eine juristische Prüfung ist das nicht.
+
+**Zielsystem:** Subiquity/curtin erkennt den Modus selbst und richtet das Zielsystem passend ein:
+UEFI → GPT mit ESP und signiertem GRUB/shim (im Test gesehen), Legacy-BIOS → laut Subiquity GPT mit
+1-MiB-`bios_grub`-Partition und `grub-pc` (im BIOS-Test noch zu bestätigen; `grub-pc` liegt im
+ISO-Pool). Wir geben das Layout nicht vor (`layout: direct`).
+`early.sh` schreibt den Modus ins Log (`/sys/firmware/efi` vorhanden? SecureBoot-Variable),
+`late.sh` prüft, dass das passende Bootloader-Paket installiert ist (sonst Warnung), und schreibt
+die Report-Zeile „Bootmodus“.
+
+**Grenzen:** 512-Byte-Sektoren nötig (sonst bricht der Bau vor dem Löschen ab). Im BIOS-Modus
+sieht GRUB nur Platten, die das BIOS anbietet (alte BIOS ohne NVMe-Unterstützung: Schutz greift
+nicht, solche Geräte per UEFI installieren). Ein per UEFI installierter Thin Client, der den Stick
+im BIOS-Modus startet, findet zwar den Marker, hat aber keinen BIOS-Startcode (Schutz-MBR mit
+Signatur, ohne Code): Der Menüpunkt „vom internen Datenträger starten“ bleibt dann mit schwarzem
+Bildschirm hängen. Es wird nichts gelöscht; ausschalten, Stick ziehen, im UEFI-Modus starten.
 
 **FAT32-Grenze (4 GB pro Datei):** Das 26.04-ISO verwendet mehrschichtige Squashfs-Dateien.
 Das Build-Skript prüft **vor** dem Löschen des Sticks die Größe jeder Datei im eingebundenen ISO.
@@ -52,6 +131,7 @@ siehe STATUS.md.
 
 ## Boot-Ablauf
 1. UEFI → shim → GRUB → unser `grub.cfg` (`timeout=0`, `timeout_style=hidden`).
+   Legacy-BIOS → GRUB aus `/tcbios` → dieselbe `grub.cfg` (siehe „Legacy-BIOS-Start“).
    Kernel-Parameter: `autoinstall noprompt` (vor `---`).
    - `autoinstall` unterdrückt die Bestätigungsabfrage (siehe RECHERCHE.md).
    - `noprompt` unterdrückt die Casper-Abfrage „Medium entfernen und Enter drücken“ beim Neustart.
@@ -60,8 +140,9 @@ siehe STATUS.md.
    - Nach der Installation startet der Rechner neu. Ist USB in der Bootreihenfolge vorn und der
      Stick steckt noch, würde er sich erneut löschen.
    - Deshalb sucht `grub.cfg` auf allen Platten nach `/etc/thinclient-builder.installed`.
-   - Gefunden: Menü mit 10 s Timeout, Standard ist „Vom internen Datenträger starten“ (`exit`,
-     zurück zur Firmware). „NEU INSTALLIEREN“ muss man ausdrücklich wählen.
+   - Gefunden: Menü mit 10 s Timeout, Standard ist „Vom internen Datenträger starten“ (UEFI: `exit`,
+     zurück zur Firmware; BIOS: `chainloader` auf die Platte mit dem Marker). „NEU INSTALLIEREN“
+     muss man ausdrücklich wählen. Gilt in beiden Modi, weil beide dieselbe `grub.cfg` lesen.
    - Nicht gefunden: kein Menü, sofort Autoinstall, wie gefordert.
 3. Subiquity liest `/autoinstall.yaml` von der Wurzel des Mediums.
 4. **early-commands** hängen TCDATA unter `/run/tcdata` ein und rufen `payload/scripts/early.sh` auf:
@@ -153,8 +234,14 @@ siehe STATUS.md.
   `TC_CISCO_ENABLED=true` **und** wenn Paket und Profil auf dem Stick liegen. Fehlen sie, gibt es
   eine deutliche Warnung in Log und Report, die Installation läuft weiter. Ohne Cisco werden weder
   `install-cisco.sh` noch der Wiederholungsdienst noch Cisco-Benutzereinstellungen angelegt.
-- FreeRDP: Zugangsdaten per `zenity --forms`. Die Argumente gehen per `/args-from:stdin` an
-  `xfreerdp3`, damit das Passwort nicht in der Prozessliste steht. Optionen `/multimon /f`.
+- FreeRDP: Zugangsdaten per `zenity --password --username` (Server im Fenstertitel). Nicht
+  `--forms`: Dort schickt Enter den Dialog nicht ab (zenity 4.2.1, im Test bestätigt); im
+  Passwortfeld von `--password` schon. Die Ausgabe `benutzer|passwort` wird am ersten `|` getrennt.
+  Direkt vor dem Start wird der Server noch einmal per TCP geprüft. Ist er weg, startet `xfreerdp3`
+  gar nicht erst (sonst bis zu ~1 min ohne Rückmeldung): In der Schleife kommt sofort wieder
+  „Warte auf Firmen-PC“, mit Cisco oder über das Desktop-Symbol eine Meldung. Die Argumente gehen
+  per `/args-from:stdin` an `xfreerdp3`, damit das Passwort nicht in der Prozessliste steht.
+  Optionen `/multimon /f /cert:tofu`.
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
 - Desktop-Verknüpfung „Firmen-PC“: wird beim Login in `$(xdg-user-dir DESKTOP)` angelegt
   (bei deutscher Sprache „Schreibtisch“) und per `gio`-Checksumme als vertrauenswürdig markiert.
@@ -186,6 +273,9 @@ siehe STATUS.md.
 - Im Nur-Lesen-Modus übersprungen (`ConditionKernelCommandLine=!rd.overlay`): apt-/fwupd-Timer, snapd
   (würden den RAM füllen), Swap-Datei (geht nicht auf overlayfs), `/boot/efi` (läge nicht unter der
   Schreibschicht).
+- Legacy-BIOS: gleiche Technik ohne Änderung. `grub-pc` liest `/boot/grub/grubenv` und
+  `/etc/grub.d` genauso wie GRUB unter UEFI; `boot-efi.mount` gibt es dort nicht, der Drop-in dafür
+  wird von systemd ignoriert. Die Terminal-Sperre hängt nicht vom Bootmodus ab.
 - Die Maschinen-ID wird vorab fest erzeugt, sonst wäre jeder Start ein „erster Start“.
 
 ## Sicherheitsentscheidungen

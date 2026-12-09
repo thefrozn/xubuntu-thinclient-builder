@@ -15,8 +15,9 @@ Ein USB-Stick, der Thin Clients vollautomatisch zu RDP-Arbeitsplätzen macht.
 
 - Windows-10/11-PC mit Adminrechten und Internet
 - USB-Stick mit mindestens **8 GB**. **Alles darauf wird gelöscht.**
-- Thin Client mit UEFI (moderne Firmware statt altem BIOS) und LAN-Kabel. Installiert wird auf die
-  größte interne Platte (mindestens 16 GB).
+- Thin Client mit **UEFI oder Legacy-BIOS** (moderne oder alte Firmware; Secure Boot darf an sein)
+  und LAN-Kabel. Installiert wird auf die größte interne Platte (mindestens 16 GB), im selben Modus,
+  in dem der Thin Client vom Stick gestartet ist.
 - Adresse deines RDP-Servers (z. B. `rds01.firma.local`) und den Namen der Windows-Domäne
   (z. B. `FIRMA`)
 - Nur mit VPN: das Cisco-Secure-Client-Paket für Linux (`.tar.gz` oder `.deb`), das VPN-Profil
@@ -70,8 +71,9 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen, auch nicht mit Strg+Alt+T. `admin` darf es weiterhin. |
    | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Thin Client in den Ausgangszustand zurücksetzen soll. **Dann gibt es keine automatischen Updates.** Siehe [Nur-Lesen-Modus](#nur-lesen-modus-optional). |
 
-7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu herunter (ca. 5 GB) und
-   prüft die Datei. Danach wird der Stick beschrieben. Der Balken zeigt den Fortschritt.
+7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und den
+   Bootloader GRUB für alte BIOS-Geräte (ca. 12 MB) herunter und prüft beide Dateien. Danach wird
+   der Stick beschrieben. Der Balken zeigt den Fortschritt.
    Am Ende erscheint das Fenster **„Zusammenfassung“**.
 8. Klicke **„OK“** und dann **„Schließen“**.
 9. Klicke unten rechts in der Taskleiste auf das USB-Symbol **„Hardware sicher entfernen und Medium
@@ -92,7 +94,8 @@ Beschrifte den Stick, z. B. mit **„LÖSCHT PC!“**.
    | Fujitsu | F12 |
    | IGEL | F12 (Intel-Geräte: F10). Klappt das nicht: Entf drücken und im UEFI „USB Boot“ einschalten. |
 
-3. Wähle im Boot-Menü den USB-Stick (meist mit „UEFI“ und dem Namen des Sticks).
+3. Wähle im Boot-Menü den USB-Stick. Steht er zweimal da (einmal mit „UEFI“), nimm den
+   UEFI-Eintrag. Alte Geräte ohne UEFI starten den Stick im Legacy-BIOS-Modus, auch das geht.
 4. Nach dem Start erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt den Namen
    des Geräts und die Platte, die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange
    drücken), löscht die Platte.** Wenn du nichts tust, läuft die Installation.
@@ -186,7 +189,7 @@ Mehr dazu: [docs/SICHERHEIT.md](docs/SICHERHEIT.md)
 | Problem | Lösung |
 |---|---|
 | Stick steht nicht in der Liste | „Aktualisieren“ klicken. Sonst „Auch externe USB-Festplatten anzeigen“ anhaken und genau prüfen. |
-| Thin Client startet nicht vom Stick | Im UEFI „USB Boot“ einschalten, „CSM“/„Legacy“ ausschalten. Bei Secure Boot die „Microsoft UEFI CA“ bzw. „3rd party UEFI CA“ erlauben. |
+| Thin Client startet nicht vom Stick | Im UEFI/BIOS „USB Boot“ einschalten. Bei Secure Boot die „Microsoft UEFI CA“ bzw. „3rd party UEFI CA“ erlauben. Details: [FEHLERBEHEBUNG.md](docs/FEHLERBEHEBUNG.md). |
 | Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Der Grund steht am Bildschirm. Die Logs liegen auf dem Stick unter `reports\<gerätename>\logs\`, zuerst `FEHLER.txt` lesen. Häufig fehlt das LAN-Kabel oder eine interne Platte ≥ 16 GB. |
 | „Der Firmen-PC (…) ist nicht erreichbar.“ | LAN-Kabel prüfen. Ist der RDP-Server nur per VPN erreichbar, baue den Stick mit Cisco neu. |
 | Menü „Thin Client ist bereits installiert …“ beim Booten vom Stick | Das ist der Schutz. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
@@ -208,4 +211,6 @@ Copyright (c) 2026 thefrozn. Lizenziert unter der [Elastic License 2.0](LICENSE)
   anbieten.
 
 Verbindlich ist nur der englische Text in [LICENSE](LICENSE). Xubuntu, FreeRDP, Remmina und Cisco Secure
-Client gehören nicht zu diesem Projekt und haben eigene Lizenzen.
+Client gehören nicht zu diesem Projekt und haben eigene Lizenzen. Für den Legacy-BIOS-Start lädt das
+Skript GNU GRUB 2.12 (GPL-3.0) von ftp.gnu.org und legt es mit Lizenztext und Quellcode-Hinweis auf
+den Stick (`tcbios\`, Module unverändert); im Repository ist GRUB nicht enthalten.

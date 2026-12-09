@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-09
+Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -81,7 +81,70 @@ Letzte Aktualisierung: 2026-12-09
       Die zwei GRUB-Dienste in `SKIP_UNITS` kamen nach der Testinstallation dazu; ihre Wirkung wurde in
       der VM mit von Hand kopierten Drop-ins geprüft. Offen: Test mit Cisco und echtem RDP-Server.
 
+- [ ] **v0.2.0: Legacy-BIOS zusätzlich zu UEFI** (2026-12-09, Auftrag wörtlich in ANFORDERUNGEN.md,
+      Nachtrag 4; Begründung der Technik in ARCHITEKTUR.md „Legacy-BIOS-Start“).
+      - Stick: MBR statt GPT, Partition 1 aktiv (Typ 0xEF) ab 1 MiB, Partition 2 0x0C. BIOS-Start mit
+        GNU GRUB 2.12 (offizielles Windows-Paket, SHA256 fest im Skript, Cache), `core.img` vor
+        Partition 1, Module in `TCBOOT\tcbios`. **Eine** `grub.cfg` für beide Wege (BIOS lädt sie per
+        `configfile`), Schutz vor Neuinstallation im BIOS per `chainloader`. GRUB 2.14-for-windows ist
+        unbrauchbar (`kernel.img` „miscompiled“).
+      - Skripte: `boot_mode` (common.sh) → Log (early.sh), Report-Zeile „Bootmodus“ (late.sh, error.sh),
+        `logs/system/bootmodus.txt` + `efibootmgr.txt`; late.sh prüft das passende Bootloader-Paket
+        (grub-pc bzw. grub-efi-amd64-signed) → sonst Warnung. thinclient-readonly/-terminal: keine
+        Änderung nötig (grubenv, /etc/grub.d gelten für grub-pc genauso).
+      - Version 0.2.0 (`Get-TcVersion`, GUI-Titel, Build-Log, Zusammenfassung, `TC_BUILDER_VERSION`, Report).
+      - Tests: test-late-sim.sh 374 OK (neu: UEFI an/aus, BIOS mit Nur-Lesen + Terminal-Sperre,
+        fehlender Bootloader), Test-BuildFunctions.ps1 62 OK in PS 5.1 und 7 (neu: MBR-Tabelle,
+        Sektorprüfung mit 7 Fehlerfällen, gemeinsame grub.cfg, echtes core.img mit -Online).
+      - Proxmox: Stick-Bau ok (96 s; Set-Partition setzt „aktiv“, grub-bios-setup ohne Warnung,
+        Sektoren zurückgelesen ok, MBR nach Typwechsel ok). **UEFI + Secure Boot ohne Rückschritt:**
+        komplette Installation vom MBR-Stick (ca. 15 min), Report „Bootmodus : UEFI (Secure Boot an)“,
+        Nur-Lesen EIN, Terminal gesperrt, keine Warnungen, Stick-Prüfung OK; Log „Bootloader: GRUB fuer
+        UEFI ist installiert“, `bootmodus.txt`/`efibootmgr.txt` vorhanden (Ubuntu-Eintrag shimx64.efi).
+        Zweiter Start mit Stick: Menü „bereits installiert“, nach Timeout startet die interne Platte
+        (Kiosk-Dialog „Firmen-PC“). Alle Testsuiten grün (PS 5.1 + 7, Bash).
+      - **RDP-Test gegen echtes Ziel** (2026-12-09, VM `rdp`: Debian 13, xrdp 0.10.1, TLS, kein NLA;
+        Stick neu gebaut mit RDP-Server 192.0.2.58, Domäne TEST, FreeRDP, Installation per UEFI+SB ok):
+        - ok: automatischer Aufruf nach dem Login (Server erkannt → Anmeldedialog), Anmeldung mit Domäne
+          TEST (xrdp ignoriert sie), Vollbild 1280×800, Zertifikat per `/cert:tofu` ohne Rückfrage,
+          deutsche Tastatur kommt an (0x407 → `layout: de`), Abmelden auf dem Server → Anmeldedialog
+          sofort wieder, Server aus → „Warte auf Firmen-PC“ → Server wieder an → Anmeldedialog von selbst
+          (ca. 50 s).
+        - **Befunde:** (1) Enter im Passwortfeld schickt den Dialog nicht ab, nur Klick auf „Verbinden“.
+          (2) Server weg beim Klick auf „Verbinden“: ca. 50 s leerer Desktop ohne Rückmeldung, keine
+          Fehlermeldung (Regel „nur wenn < 20 s“), dann erst „Warte auf Firmen-PC“. (3) Falsches Passwort
+          bei xrdp: xrdp zeigt eigene Fehlermeldung + eigenes Login, „Cancel“ → zurück zum Kiosk-Dialog
+          (bei Windows mit NLA anders, dort noch ungetestet). (4) Meldung „nicht erreichbar“ nach 180 s
+          nicht im Bild erwischt.
+        - Nicht getestet: Remmina-Variante, Windows-RDP-Server mit NLA, Cisco.
+      - **Korrektur Befunde 1+2** (kiosk.sh, Auftrag „ja leg los“): Anmeldedialog jetzt
+        `zenity --password --username` (Enter im Passwortfeld verbindet; laut zenity-4.2.1-Quelltext
+        kann `--forms` das nicht), Server im Titel, Trennung am ersten `|`. Vor `xfreerdp3` neue
+        TCP-Prüfung: Server weg → kein Start, Schleife zeigt sofort „Warte auf Firmen-PC“; mit Cisco
+        oder Desktop-Symbol Meldung „nicht erreichbar“. test-kiosk.sh: 4 neue Fälle, alle grün.
+        Echttest in der VM (neuer Stick, Installation UEFI+SB, 2026-12-09 19:30): Dialog mit Titel
+        „Firmen-PC: 192.0.2.58“ (Text auf Deutsch von zenity), **Enter verbindet** → xrdp-Sitzung;
+        Server aus bei offenem Dialog → nach Enter in ca. 10 s „Warte auf Firmen-PC“ (vorher ca. 55 s
+        nichts); Server wieder an → Dialog kommt von selbst. Domäne steht nicht mehr im Dialog
+        (geht weiter per `/d:` mit). Meldungen für Cisco/Desktop-Symbol nur simuliert.
+      - **BIOS-Test** (2026-12-09, Test-VM per Firmware-Umschaltung auf SeaBIOS, Stick
+        20261209-191039-14f095):
+        - ok: SeaBIOS startet vom MBR-Stick (GRUB 2.12 i386-pc → gemeinsame grub.cfg → Live-Kernel),
+          Autoinstall komplett (ca. 17 min, `cpu-limit fast`), Report „Bootmodus : Legacy-BIOS“, Nur-Lesen
+          EIN, Terminal gesperrt, keine Warnungen, Stick-Prüfung OK, Ausschalten nach dem Countdown.
+          Start ohne Stick: grub-pc von der Platte → Kiosk-Dialog → RDP-Sitzung (xrdp) ok.
+        - **Befund:** Start mit Stick: Menü „bereits installiert“ erscheint, nach 10 s hängt
+          „vom internen Datenträger starten“ (schwarzer Bildschirm, 0 % CPU). Ursache laut GRUB-2.12-
+          Quelltext: `chainloader` übergibt in DL die BIOS-Nummer von `$root` (= Stick), nicht die des
+          Arguments `(hdN)+1`. **Korrigiert:** `set root=${tc_disk}` + `chainloader +1` (grub.cfg,
+          Test-BuildFunctions.ps1 angepasst, PS 5.1 + 7 grün). **Nachtest mit neuem Stick steht aus.**
+        - Noch offen: Diagnose-Logs vom Stick lesen (`bootmodus.txt`, Log „Bootloader: grub-pc …“).
+
 ## Nächster Schritt
+0. **v0.2.0 committet ohne Release** (Auftraggeber 2026-12-09: „commite mal bitte … test ergebnisse
+   reichen wir nach“). Offen vor dem Release: Nachtest chainloader-Korrektur (Stick neu bauen,
+   Test-VM nicht zurücksetzen, `boot-from-stick test` → nach 10 s muss das installierte System
+   starten), Logs vom Stick prüfen. RDP: Remmina, Windows-Server mit NLA, Cisco ungetestet.
 1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).
 2. Funktionstest in der Proxmox-Testumgebung abschließen, dann Performancetest. Beim Test besonders auf die offenen Punkte in
    RECHERCHE.md achten (3a–3d: 10-Minuten-Anzeige, Tastendruck, poweroff; 14–16: tcsetup-Zeitpunkt,

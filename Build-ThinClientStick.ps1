@@ -6,10 +6,12 @@
 
 .DESCRIPTION
     - Ermittelt die neueste Xubuntu-LTS-Version, laedt das ISO, prueft es per SHA256SUMS (Cache).
-    - Richtet den Stick UEFI-/Secure-Boot-faehig ein (GPT, 2x FAT32: TCBOOT + TCDATA).
+    - Richtet den Stick fuer UEFI (mit/ohne Secure Boot) UND Legacy-BIOS ein (MBR, 2x FAT32:
+      TCBOOT aktiv + TCDATA). BIOS-Start: GNU GRUB 2.12 (offizielles Windows-Paket von ftp.gnu.org,
+      SHA256 fest hinterlegt) in MBR und Luecke vor Partition 1; beide Wege lesen dieselbe grub.cfg.
     - Legt Autoinstall-Konfiguration, Skripte, /reports und (nur wenn gewaehlt) Cisco-Paket/Profil an.
     - Passwoerter werden ausschliesslich als SHA-512-crypt-Hash abgelegt.
-    Nur Windows-Bordmittel (Storage-Cmdlets, Mount-DiskImage, robocopy, diskpart, WinForms).
+    Sonst nur Windows-Bordmittel (Storage-Cmdlets, Mount-DiskImage, robocopy, diskpart, WinForms).
 
     !!! Der fertige Stick LOESCHT JEDEN RECHNER, von dem er bootet, ohne Rueckfrage. !!!
 
@@ -51,6 +53,8 @@ $script:TcCacheDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\cac
 $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
+
+function Get-TcVersion { '0.2.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -394,6 +398,203 @@ function Get-TcIso {
     return [pscustomobject]@{ Path = $isoPath; Version = $rel.Version }
 }
 
+# =============================================================================
+#  Legacy-BIOS-Start: GNU GRUB (i386-pc) aus dem offiziellen Windows-Paket
+# =============================================================================
+function Get-TcGrubBios {
+    <# Laedt (oder nimmt aus dem Cache) das offizielle GRUB-Windows-Paket und den GPL-Text, prueft
+       beide gegen fest hinterlegte SHA256-Werte und entpackt das Paket in einen neuen Temp-Ordner.
+       Die Werte wurden am 2026-12-09 ermittelt; die GPG-Signatur des Pakets (GRUB-Maintainer
+       Daniel Kiper, Schluessel BE5C2320...988C2166 aus dem GNU-Keyring) war gueltig.
+       NICHT 2.14: In grub-2.14-for-windows.zip lehnt grub-mkimage das i386-pc-kernel.img als
+       "miscompiled" ab - damit ist kein BIOS-Start moeglich. #>
+    $files = @(
+        [pscustomobject]@{ Name = 'grub-2.12-for-windows.zip'; Url = 'https://ftp.gnu.org/gnu/grub/grub-2.12-for-windows.zip'
+                           Sha256 = 'E98BF808FCB6836A7E50D0F9483900116B28C46C0B9743CC956E314A7FDEA9BD' },
+        [pscustomobject]@{ Name = 'gpl-3.0.txt'; Url = 'https://www.gnu.org/licenses/gpl-3.0.txt'
+                           Sha256 = '3972DC9744F6499F0F9B2DBF76696F2AE7AD8AF9B23DDE66D6AF86C9DFB36986' })
+    New-Item -ItemType Directory -Path $script:TcCacheDir -Force | Out-Null
+    foreach ($f in $files) {
+        $p = Join-Path $script:TcCacheDir $f.Name
+        if ((Test-Path -LiteralPath $p) -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne $f.Sha256) {
+            Write-TcLog "$($f.Name) im Cache passt nicht zur hinterlegten Pruefsumme - lade neu." 'WARN'
+            Remove-Item -LiteralPath $p -Force
+        }
+        if (-not (Test-Path -LiteralPath $p)) {
+            Write-TcLog "Lade $($f.Url)"
+            $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+            try { Invoke-WebRequest -Uri $f.Url -OutFile "$p.part" -UseBasicParsing -TimeoutSec 300 }
+            catch { throw "Download von $($f.Url) fehlgeschlagen: $($_.Exception.Message). Ohne GRUB kein Legacy-BIOS-Start - Internet pruefen und erneut starten." }
+            finally { $ProgressPreference = $pp }
+            $h = (Get-FileHash -LiteralPath "$p.part" -Algorithm SHA256).Hash
+            if ($h -ne $f.Sha256) { Remove-Item -LiteralPath "$p.part" -Force; throw "SHA256 von $($f.Name) stimmt nicht (erwartet $($f.Sha256), erhalten $h). Datei geloescht." }
+            Move-Item -LiteralPath "$p.part" -Destination $p -Force
+        }
+    }
+    $tmp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName ('tc-grub-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    Expand-Archive -LiteralPath (Join-Path $script:TcCacheDir $files[0].Name) -DestinationPath $tmp
+    $root = Join-Path $tmp 'grub-2.12-for-windows'
+    foreach ($need in 'grub-mkimage.exe', 'grub-bios-setup.exe', 'i386-pc\boot.img', 'i386-pc\kernel.img', 'i386-pc\normal.mod', 'i386-pc\linux.mod') {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $need))) { throw "GRUB-Paket unvollstaendig: $need fehlt." }
+    }
+    Write-TcLog 'GRUB 2.12 fuer Legacy-BIOS: Paket und GPL-Text geprueft (SHA256), entpackt.' 'OK'
+    return [pscustomobject]@{ Version = '2.12'; Root = $root; TempDir = $tmp; Sha256 = $files[0].Sha256
+                              License = (Join-Path $script:TcCacheDir $files[1].Name) }
+}
+
+function New-TcRawDiskType {
+    <# Rohzugriff auf \\.\PhysicalDriveN (braucht Adminrechte). .NET Framework oeffnet Geraetepfade
+       nicht per Dateipfad, daher CreateFile per P/Invoke. Offset und Laenge: Vielfache von 512. #>
+    if ('TcRawDisk' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class TcRawDisk
+{
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disposition, uint flags, IntPtr template);
+
+    static FileStream Open(int disk, bool write)
+    {
+        // GENERIC_READ (|GENERIC_WRITE), FILE_SHARE_READ|FILE_SHARE_WRITE, OPEN_EXISTING
+        SafeFileHandle h = CreateFile(@"\\.\PhysicalDrive" + disk, write ? 0xC0000000u : 0x80000000u, 3u, IntPtr.Zero, 3u, 0u, IntPtr.Zero);
+        if (h.IsInvalid) throw new IOException("Datentraeger " + disk + " laesst sich nicht oeffnen (Win32-Fehler " + Marshal.GetLastWin32Error() + ")");
+        return new FileStream(h, write ? FileAccess.ReadWrite : FileAccess.Read, 1, false);
+    }
+
+    public static byte[] Read(int disk, long offset, int count)
+    {
+        using (FileStream fs = Open(disk, false))
+        {
+            fs.Seek(offset, SeekOrigin.Begin);
+            byte[] b = new byte[count];
+            int n = 0;
+            while (n < count) { int r = fs.Read(b, n, count - n); if (r <= 0) throw new IOException("Datentraeger " + disk + ": nur " + n + " von " + count + " Bytes gelesen"); n += r; }
+            return b;
+        }
+    }
+
+    public static void Write(int disk, long offset, byte[] data)
+    {
+        using (FileStream fs = Open(disk, true)) { fs.Seek(offset, SeekOrigin.Begin); fs.Write(data, 0, data.Length); fs.Flush(); }
+    }
+}
+'@
+}
+
+function Get-TcDiskBytes {
+    param([Parameter(Mandatory)][int]$DiskNumber, [long]$Offset = 0, [int]$Count = 512)
+    New-TcRawDiskType
+    return , [TcRawDisk]::Read($DiskNumber, $Offset, $Count)
+}
+
+function Set-TcDiskBytes {
+    param([Parameter(Mandatory)][int]$DiskNumber, [long]$Offset = 0, [Parameter(Mandatory)][byte[]]$Data)
+    New-TcRawDiskType
+    [TcRawDisk]::Write($DiskNumber, $Offset, $Data)
+}
+
+function Get-TcMbrPartitions {
+    <# Die 4 primaeren Eintraege der MBR-Partitionstabelle (Sektor 0 als Bytes). #>
+    param([Parameter(Mandatory)][byte[]]$Mbr)
+    for ($i = 0; $i -lt 4; $i++) {
+        $o = 0x1BE + 16 * $i
+        [pscustomobject]@{ Index = $i + 1; Boot = $Mbr[$o]; Type = $Mbr[$o + 4]
+                           Lba = [BitConverter]::ToUInt32($Mbr, $o + 8); Sectors = [BitConverter]::ToUInt32($Mbr, $o + 12) }
+    }
+}
+
+function Test-TcBiosBootSectors {
+    <# Prueft, was grub-bios-setup geschrieben hat. Rueckgabe: Liste der Fehler (leer = in Ordnung).
+       $Disk = Sektor 0 bis mindestens Ende von core.img (nach dem Schreiben gelesen),
+       $MbrBefore = Sektor 0 vor grub-bios-setup.
+       Offsets aus GRUB (include/grub/i386/pc/boot.h, grub-core/boot/i386/pc/diskboot.S,
+       util/setup.c): boot.img-Code ab 0x68, Startsektor von core.img (64 Bit) bei 0x5C,
+       Blockliste am Ende von Sektor 1 (Start 64 Bit bei 0x1F4, Laenge 16 Bit bei 0x1FC). #>
+    param([Parameter(Mandatory)][byte[]]$Disk, [Parameter(Mandatory)][byte[]]$MbrBefore,
+          [Parameter(Mandatory)][byte[]]$BootImg, [Parameter(Mandatory)][byte[]]$CoreImg)
+    $e = New-Object System.Collections.Generic.List[string]
+    # Erste abweichende Position oder -1
+    $diff = { param([byte[]]$a, [int]$ao, [byte[]]$b, [int]$bo, [int]$n)
+        for ($i = 0; $i -lt $n; $i++) { if ($a[$ao + $i] -ne $b[$bo + $i]) { return $ao + $i } }
+        return -1 }
+    if ($Disk.Length -lt 512 + $CoreImg.Length) { $e.Add("zu wenig gelesen ($($Disk.Length) Bytes)"); return , $e }
+    if ($Disk[510] -ne 0x55 -or $Disk[511] -ne 0xAA) { $e.Add('MBR-Signatur 55AA fehlt') }
+    if ((& $diff $Disk 0x1B8 $MbrBefore 0x1B8 (0x1FE - 0x1B8)) -ge 0) { $e.Add('Partitionstabelle oder Datentraeger-ID im MBR veraendert') }
+    if ((& $diff $Disk 0x68 $BootImg 0x68 (0x1B8 - 0x68)) -ge 0) { $e.Add('GRUB-Startcode (boot.img) steht nicht im MBR') }
+    $ks = [BitConverter]::ToUInt64($Disk, 0x5C)
+    if ($ks -ne 1) { $e.Add("MBR zeigt auf Sektor $ks statt 1 fuer core.img") }
+    # Sektor 1 = diskboot.img (Blockliste am Ende setzt grub-bios-setup -> nicht vergleichen)
+    $p = & $diff $Disk 512 $CoreImg 0 0x1E8
+    if ($p -ge 0) { $e.Add("core.img Sektor 1 weicht ab (Byte $($p - 512))") }
+    $blStart = [BitConverter]::ToUInt64($Disk, 512 + 0x1F4); $blLen = [BitConverter]::ToUInt16($Disk, 512 + 0x1FC)
+    $need = [int][math]::Ceiling($CoreImg.Length / 512) - 1
+    if ($blStart -ne 2 -or $blLen -lt $need) { $e.Add("Blockliste in core.img falsch (Start $blStart, Laenge $blLen, noetig $need Sektoren ab 2)") }
+    # Ab Sektor 2: Kopf (Groessen-/Reed-Solomon-Felder, von grub-bios-setup gesetzt) auslassen
+    $n = $CoreImg.Length - 1024 - 0x20
+    if ($n -gt 0) {
+        $p = & $diff $Disk (1024 + 0x20) $CoreImg (512 + 0x20) $n
+        if ($p -ge 0) { $e.Add("core.img weicht ab (Byte $($p - 512))") }
+    }
+    return , $e
+}
+
+function Invoke-TcBiosSetup {
+    <# Legacy-BIOS-Start einrichten (Partition 1 muss noch einen Laufwerksbuchstaben haben):
+       GRUB-Module nach TCBOOT\tcbios\grub\i386-pc, core.img mit eingebetteter Suche nach DIESEM
+       Stick bauen (grub-mkimage), MBR-Startcode + core.img in die Luecke vor Partition 1 schreiben
+       (grub-bios-setup, Partitionstabelle bleibt) und das Ergebnis von der Platte zuruecklesen. #>
+    param([Parameter(Mandatory)]$Grub, [Parameter(Mandatory)][string]$BootRoot, [Parameter(Mandatory)][int]$DiskNumber,
+          [Parameter(Mandatory)][string]$BuildId, [Parameter(Mandatory)][string]$SrcDir)
+    $tcbios = Join-Path $BootRoot 'tcbios'
+    $dst = Join-Path $tcbios 'grub\i386-pc'
+    New-Item -ItemType Directory -Path $dst -Force | Out-Null
+    $mods = @(Get-ChildItem -LiteralPath (Join-Path $Grub.Root 'i386-pc') -File | Where-Object { $_.Extension -in '.mod', '.lst' -or $_.Name -eq 'boot.img' })
+    foreach ($m in $mods) { Copy-Item -LiteralPath $m.FullName -Destination $dst -Force }
+    Write-TcLfFile -Path (Join-Path $tcbios 'grub\grub.cfg') -Text ([IO.File]::ReadAllText((Join-Path $SrcDir 'grub\grub-bios.cfg')))
+    $early = Join-Path $Grub.TempDir 'early.cfg'
+    Write-TcLfFile -Path $early -Text ([IO.File]::ReadAllText((Join-Path $SrcDir 'grub\grub-bios-early.cfg')).Replace('@@BUILD_ID@@', $BuildId))
+
+    # GRUB-Programme schreiben Hinweise nach stderr; unter PS 5.1 wuerde das mit 'Stop' abbrechen
+    $runTool = {
+        param([string]$Exe, [string[]]$ToolArgs)
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $o = & (Join-Path $Grub.Root $Exe) @ToolArgs 2>&1 | ForEach-Object { "$_" }; $rc = $LASTEXITCODE }
+        finally { $ErrorActionPreference = $eap }
+        Write-TcLog ("{0}: Code {1} {2}" -f $Exe, $rc, (($o | Where-Object { $_ }) -join ' | '))
+        if ($rc -ne 0) { throw "$Exe fehlgeschlagen (Code $rc): $(($o | Where-Object { $_ }) -join ' | ')" }
+    }
+    $core = Join-Path $dst 'core.img'
+    & $runTool 'grub-mkimage.exe' @('-O', 'i386-pc', '-d', (Join-Path $Grub.Root 'i386-pc'), '-o', $core, '-c', $early,
+        '-p', '(hd0,msdos1)/tcbios/grub', 'biosdisk', 'part_msdos', 'fat', 'search')
+    $coreBytes = [IO.File]::ReadAllBytes($core)
+    $first = Get-Partition -DiskNumber $DiskNumber | Sort-Object Offset | Select-Object -First 1
+    if ($coreBytes.Length + 512 -gt $first.Offset) { throw "core.img ($($coreBytes.Length) Bytes) passt nicht vor Partition 1 (Start bei Byte $($first.Offset))." }
+
+    $before = Get-TcDiskBytes -DiskNumber $DiskNumber -Offset 0 -Count 512
+    & $runTool 'grub-bios-setup.exe' @('-d', $dst, "\\.\PhysicalDrive$DiskNumber")
+    $len = [int]([math]::Ceiling(($coreBytes.Length + 512) / 4096) * 4096)
+    $disk = Get-TcDiskBytes -DiskNumber $DiskNumber -Offset 0 -Count $len
+    $errs = Test-TcBiosBootSectors -Disk $disk -MbrBefore $before -BootImg ([IO.File]::ReadAllBytes((Join-Path $dst 'boot.img'))) -CoreImg $coreBytes
+    if ($errs.Count) { throw "Legacy-BIOS-Startsektoren fehlerhaft: $($errs -join '; ')" }
+    Write-TcLog ('Legacy-BIOS: MBR-Startcode und core.img ({0} Bytes, ab Sektor 1) geschrieben und von der Platte zurueckgelesen - ok.' -f $coreBytes.Length) 'OK'
+
+    Copy-Item -LiteralPath $Grub.License -Destination (Join-Path $tcbios 'COPYING-GRUB.txt') -Force
+    Write-TcLfFile -Path (Join-Path $tcbios 'LIESMICH-GRUB.txt') -Text (@(
+        "GNU GRUB $($Grub.Version) fuer den Legacy-BIOS-Start dieses Sticks (xubuntu-thinclient-builder).",
+        '',
+        "Herkunft:  grub-2.12-for-windows.zip von https://ftp.gnu.org/gnu/grub/ (SHA256 $($Grub.Sha256.ToLowerInvariant()))",
+        '           Module in grub\i386-pc unveraendert; core.img mit grub-mkimage daraus erzeugt,',
+        '           MBR-Startcode mit grub-bios-setup geschrieben.',
+        'Lizenz:    GNU General Public License, Version 3 oder spaeter (COPYING-GRUB.txt).',
+        'Quellcode: https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz',
+        '') -join "`n")
+    return [pscustomobject]@{ CoreBytes = $coreBytes.Length; Modules = $mods.Count; Mbr = [byte[]]$disk[0..511] }
+}
+
 function New-TcConfText {
     <# Inhalt von autoinstall\thinclient.conf (Bash-Syntax, sicher gequotet). Ohne Cisco bleiben
        VPN-Adresse, Paket und Profil leer. Passwoerter nur als Hash. #>
@@ -405,6 +606,7 @@ function New-TcConfText {
         '# Passwoerter liegen NUR als SHA-512-crypt-Hash vor.',
         "TC_BUILD_ID=$(& $q $BuildId)",
         "TC_BUILD_DATE=$(& $q (Get-Date -Format 'yyyy-MM-dd HH:mm'))",
+        "TC_BUILDER_VERSION=$(& $q (Get-TcVersion))",
         "TC_XUBUNTU_VERSION=$(& $q $XubuntuVersion)",
         "TC_CISCO_ENABLED=$(& $q $(if ($cisco) { 'true' } else { 'false' }))",
         "TC_VPN_ADDRESS=$(& $q $(if ($cisco) { $Cfg.VpnAddress } else { '' }))",
@@ -428,11 +630,11 @@ function Invoke-TcBuild {
     param([Parameter(Mandatory)]$Cfg)
 
     $src = Join-Path $script:TcRoot 'src'
-    foreach ($f in 'autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh') {
+    foreach ($f in 'autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh') {
         if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "Projektdatei fehlt: src\$f (Skript aus dem vollstaendigen Repository starten)" }
     }
     $buildId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6))
-    Write-TcLog "Build-ID $buildId"
+    Write-TcLog "xubuntu-thinclient-builder v$(Get-TcVersion), Build-ID $buildId"
 
     # --- Passwoerter hashen (Klartext wird danach verworfen) -----------------------------------
     Set-TcProgress 1 'Erzeuge Passwort-Hashes (SHA-512-crypt) ...'
@@ -449,8 +651,10 @@ function Invoke-TcBuild {
     foreach ($h in $adminHash, $userHash) { if ($h -notmatch '^\$6\$(rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Ungueltiger Passwort-Hash.' } }
     Write-TcLog 'Passwort-Hashes erzeugt (Selbsttest der Implementierung bestanden).' 'OK'
 
-    # --- ISO --------------------------------------------------------------------------------
+    # --- ISO und GRUB fuer Legacy-BIOS (beides VOR dem Loeschen des Sticks) --------------------
     $iso = Get-TcIso
+    Set-TcProgress 31 'Lade/pruefe GRUB fuer Legacy-BIOS ...'
+    $grubBios = Get-TcGrubBios
     Set-TcProgress 32 'Binde ISO ein ...'
     # Bereits eingebunden (z. B. vom Benutzer)? Dann mitbenutzen und am Ende NICHT aushaengen.
     $img = Get-DiskImage -ImagePath $iso.Path
@@ -504,6 +708,8 @@ function Invoke-TcBuild {
             if ($Cfg.DiskSizeBytes -and [int64]$disk.Size -ne [int64]$Cfg.DiskSizeBytes) { throw 'Der ausgewaehlte Stick hat sich geaendert (andere Groesse). Bitte neu auswaehlen.' }
         }
         $diskNo = [int]$disk.Number
+        # GRUB-Startcode im MBR (boot.img) arbeitet nur mit 512-Byte-Sektoren
+        if ([int]$disk.LogicalSectorSize -ne 512) { throw "Datentraeger $diskNo hat $($disk.LogicalSectorSize)-Byte-Sektoren. Fuer den Legacy-BIOS-Start sind 512 Byte noetig - anderen Stick verwenden." }
         $bootBytes = [int64]([math]::Ceiling(($isoBytes * 1.05 + 512MB) / 1MB)) * 1MB
         if ($disk.Size -lt ($bootBytes + 1GB)) { throw ('Stick zu klein: mindestens {0:N1} GB noetig.' -f (($bootBytes + 1GB) / 1GB)) }
 
@@ -511,12 +717,10 @@ function Invoke-TcBuild {
         Set-TcProgress 35 "Loesche und partitioniere Datentraeger $diskNo ..."
         Write-TcLog "LOESCHE Datentraeger $diskNo ($($disk.FriendlyName), $([math]::Round($disk.Size / 1GB, 1)) GB)" 'WARN'
         # Komplett per diskpart: Wechselmedien (die meisten USB-Sticks) meldet Windows nach
-        # Clear-Disk als MBR statt RAW, Initialize-Disk scheitert dort. "clean" + "convert gpt"
-        # funktioniert fuer Wechselmedien und feste Platten - aber nur in getrennten Laeufen:
-        # Direkt nach "clean" meldet diskpart bei einem Wechselmedium, das vorher GPT war,
-        # "Der angegebene Datentraeger ist MBR-formiert" (im Test auf tc-test beobachtet).
-        # Darum: leeren -> neu einlesen -> umwandeln (mit Wiederholung) -> partitionieren.
-        # Microsoft legt evtl. eine MSR-Partition an - die stoert nicht.
+        # Clear-Disk als MBR statt RAW, Initialize-Disk scheitert dort. Getrennte Laeufe:
+        # leeren -> neu einlesen -> ggf. "convert mbr" (mit Wiederholung) -> partitionieren.
+        # MBR statt GPT, weil Legacy-BIOS nur von MBR-Datentraegern startet; UEFI liest beides.
+        # Partition 1 beginnt bei 1 MiB (align): davor liegt der GRUB-core.img fuer den BIOS-Start.
         $runDiskpart = {
             param([string]$What, [string[]]$Lines)
             $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName "tc-part-$buildId.txt"
@@ -527,26 +731,43 @@ function Invoke-TcBuild {
         }
         $r = & $runDiskpart 'leeren' @("select disk $diskNo", 'clean')
         if ($r.Rc -ne 0) { throw "Leeren mit diskpart fehlgeschlagen (Code $($r.Rc)): $($r.Text)" }
+        $r = $null
         for ($try = 1; $try -le 4; $try++) {
             Start-Sleep -Seconds 3
             Update-HostStorageCache
-            if ((Get-Disk -Number $diskNo).PartitionStyle -eq 'GPT') { break }
-            $r = & $runDiskpart "convert gpt, Versuch $try" @('rescan', "select disk $diskNo", 'convert gpt')
+            if ((Get-Disk -Number $diskNo).PartitionStyle -eq 'MBR') { break }
+            $r = & $runDiskpart "convert mbr, Versuch $try" @('rescan', "select disk $diskNo", 'convert mbr')
         }
         Update-HostStorageCache
-        if ((Get-Disk -Number $diskNo).PartitionStyle -ne 'GPT') { throw "GPT-Initialisierung fehlgeschlagen (diskpart convert gpt): $($r.Text)" }
+        if ((Get-Disk -Number $diskNo).PartitionStyle -ne 'MBR') { throw "MBR-Initialisierung fehlgeschlagen (diskpart convert mbr): $(if ($r) { $r.Text })" }
         $bootMB = [int64]($bootBytes / 1MB)
         $dataMB = [math]::Min([int64]([math]::Floor($disk.Size / 1MB)) - $bootMB - 256, [int64]32000)
         $r = & $runDiskpart 'partitionieren' @("select disk $diskNo",
-            "create partition primary size=$bootMB", 'format fs=fat32 quick label=TCBOOT', 'assign',
-            "create partition primary size=$dataMB", 'format fs=fat32 quick label=TCDATA', 'assign')
+            "create partition primary size=$bootMB align=1024", 'format fs=fat32 quick label=TCBOOT', 'assign',
+            "create partition primary size=$dataMB align=1024", 'format fs=fat32 quick label=TCDATA', 'assign')
         if ($r.Rc -ne 0) { throw "Partitionieren mit diskpart fehlgeschlagen (Code $($r.Rc)): $($r.Text)" }
         Start-Sleep -Seconds 3
         Update-HostStorageCache
-        $basic = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
-        $parts = @(Get-Partition -DiskNumber $diskNo | Where-Object { $_.GptType -eq $basic } | Sort-Object Offset)
-        if ($parts.Count -ne 2) { throw "Nach dem Partitionieren $($parts.Count) statt 2 Datenpartitionen gefunden." }
+        $parts = @(Get-Partition -DiskNumber $diskNo | Sort-Object Offset)
+        if ($parts.Count -ne 2) { throw "Nach dem Partitionieren $($parts.Count) statt 2 Partitionen gefunden." }
         $p1 = $parts[0]; $p2 = $parts[1]
+        if ($p1.Offset -lt 1MB) { throw "Partition 1 beginnt bei Byte $($p1.Offset) statt bei 1 MiB - kein Platz fuer den BIOS-Start." }
+        # Partition 1 aktiv (bootfaehig) setzen: manche BIOS starten sonst nicht vom Stick.
+        # diskpart "active" lehnt Wechselmedien ab; Set-Partition kann das je nach Windows auch.
+        # Notfalls das Boot-Flag (0x80) direkt im MBR setzen - sonst nichts aendern.
+        try { Set-Partition -DiskNumber $diskNo -PartitionNumber $p1.PartitionNumber -IsActive $true -ErrorAction Stop; $how = 'Set-Partition' }
+        catch { Write-TcLog "Set-Partition -IsActive: $($_.Exception.Message)" 'WARN'; $how = $null }
+        $mbr = Get-TcDiskBytes -DiskNumber $diskNo -Offset 0 -Count 512
+        $e1 = Get-TcMbrPartitions $mbr | Where-Object { [int64]$_.Lba * 512 -eq $p1.Offset }
+        if (-not $e1) { throw 'Partition 1 nicht in der MBR-Partitionstabelle gefunden.' }
+        if ($e1.Boot -ne 0x80) {
+            foreach ($e in Get-TcMbrPartitions $mbr) { $mbr[0x1BE + 16 * ($e.Index - 1)] = $(if ($e.Index -eq $e1.Index) { 0x80 } else { 0 }) }
+            Set-TcDiskBytes -DiskNumber $diskNo -Offset 0 -Data $mbr
+            $how = 'Boot-Flag direkt im MBR'
+            if ((Get-TcMbrPartitions (Get-TcDiskBytes -DiskNumber $diskNo -Offset 0 -Count 512) | Where-Object Index -eq $e1.Index).Boot -ne 0x80) { throw 'Partition 1 liess sich nicht als aktiv markieren.' }
+            Update-HostStorageCache
+        }
+        Write-TcLog "Partition 1 aktiv (bootfaehig), per $how." 'OK'
         # DriveLetter ist [char]0, wenn kein Buchstabe vergeben wurde
         if (-not [char]::IsLetter([char]$p1.DriveLetter) -or -not [char]::IsLetter([char]$p2.DriveLetter)) {
             throw 'Partitionen haben keinen Laufwerksbuchstaben erhalten (alle Buchstaben belegt oder Automount deaktiviert?).'
@@ -604,6 +825,11 @@ function Invoke-TcBuild {
         Write-TcLfFile -Path (Join-Path $boot 'autoinstall.yaml') -Text $ai
         Write-TcLog 'Boot-Partition: grub.cfg (Timeout 0, autoinstall), autoinstall.yaml, md5sum.txt geschrieben.' 'OK'
 
+        # --- Legacy-BIOS-Start (MBR + core.img, gleiche grub.cfg) ---------------------------
+        Set-TcProgress 90 'Richte Legacy-BIOS-Start ein (GRUB) ...'
+        Write-VolumeCache -DriveLetter $p1.DriveLetter
+        $bios = Invoke-TcBiosSetup -Grub $grubBios -BootRoot $boot -DiskNumber $diskNo -BuildId $buildId -SrcDir $src
+
         # --- Daten-Partition: /autoinstall, /payload, /reports ---------------------------
         Set-TcProgress 92 'Schreibe Konfiguration, Payload und Skripte ...'
         $conf = New-TcConfText -Cfg $Cfg -BuildId $buildId -XubuntuVersion $iso.Version -UserHash $userHash -AdminHash $adminHash
@@ -649,15 +875,24 @@ SSH-Zugriff: reports\<hostname>\connect.cmd doppelklicken.
         Write-VolumeCache -DriveLetter $p1.DriveLetter
         Write-VolumeCache -DriveLetter $p2.DriveLetter
         if ($script:TcLogFile) { Copy-Item -LiteralPath $script:TcLogFile -Destination (Join-Path $data 'autoinstall\build.log') -Force -ErrorAction SilentlyContinue }
-        # Partition 1 als EFI-Systempartition kennzeichnen (maximale Firmware-Kompatibilitaet).
-        # Windows blendet sie danach aus; sichtbar bleibt nur TCDATA.
+        # Partition 1 als EFI-Systempartition kennzeichnen (MBR-Typ 0xEF, maximale Firmware-
+        # Kompatibilitaet). Windows blendet sie danach aus; sichtbar bleibt nur TCDATA.
         $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName "tc-esp-$buildId.txt"
         Set-Content -LiteralPath $dp -Encoding ASCII -Value @("select disk $diskNo", "select partition $($p1.PartitionNumber)",
-            "remove letter=$($p1.DriveLetter) noerr", 'set id=c12a7328-f81f-11d2-ba4b-00a0c93ec93b override noerr')
+            "remove letter=$($p1.DriveLetter) noerr", 'set id=ef override noerr')
         $out = & diskpart.exe /s $dp 2>&1; [IO.File]::Delete($dp)
         if ($LASTEXITCODE -ne 0) { Write-TcLog "Konnte Partition 1 nicht als ESP markieren (bootet meist trotzdem): $out" 'WARN' }
         else { Write-TcLog 'Partition 1 als EFI-Systempartition markiert.' 'OK' }
         Write-VolumeCache -DriveLetter $p2.DriveLetter -ErrorAction SilentlyContinue
+        # Nachpruefung: Windows schreibt beim Aendern des Typs die Partitionstabelle neu. GRUB-Startcode
+        # und Boot-Flag muessen das ueberstanden haben.
+        Start-Sleep -Seconds 2
+        $mbrEnd = Get-TcDiskBytes -DiskNumber $diskNo -Offset 0 -Count 512
+        $pt = @(Get-TcMbrPartitions $mbrEnd)
+        $codeOk = $true; for ($i = 0; $i -lt 0x1B8; $i++) { if ($mbrEnd[$i] -ne $bios.Mbr[$i]) { $codeOk = $false; break } }
+        if (-not $codeOk) { throw 'GRUB-Startcode im MBR wurde nach dem Setzen des Partitionstyps ueberschrieben - Legacy-BIOS-Start waere nicht moeglich.' }
+        if ($pt[0].Boot -ne 0x80) { throw 'Partition 1 ist nach dem Setzen des Partitionstyps nicht mehr aktiv.' }
+        Write-TcLog ('MBR geprueft: GRUB-Startcode vorhanden, Partition 1 aktiv (Typ 0x{0:X2}), Partition 2 Typ 0x{1:X2}.' -f $pt[0].Type, $pt[1].Type) 'OK'
 
         Set-TcProgress 100 'Fertig.'
         $summary = @"
@@ -665,7 +900,9 @@ Stick erfolgreich erstellt.
 
 Xubuntu:       $($iso.Version) (SHA256 geprueft, Source-ID $sourceId)
 Datentraeger:  $(if ($VhdxPath) { "VHDX $VhdxPath" } else { "$diskNo - $($disk.FriendlyName)" })
-Partitionen:   TCBOOT (FAT32, EFI, ISO-Inhalt) + TCDATA ($($p2.DriveLetter):, FAT32, beschreibbar)
+Builder:       v$(Get-TcVersion)
+Partitionen:   MBR: TCBOOT (FAT32, aktiv, ISO-Inhalt) + TCDATA ($($p2.DriveLetter):, FAT32, beschreibbar)
+Start:         UEFI (mit und ohne Secure Boot) und Legacy-BIOS (GRUB $($grubBios.Version), Startsektoren geprueft)
 Cisco VPN:     $(if ($cisco) { "ja - $ciscoFile / $ciscoProf" } else { 'nicht gewaehlt (Kiosk verbindet direkt per RDP)' })
 VPN-Adresse:   $(if ($cisco) { $vpnAddr } else { '-' })
 RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)
@@ -683,6 +920,7 @@ ACHTUNG:
         Write-TcLog 'Build abgeschlossen.' 'OK'
         return $summary
     } finally {
+        if ($grubBios) { try { [IO.Directory]::Delete($grubBios.TempDir, $true) } catch { } }
         if ($isoMountedByUs) { try { Dismount-DiskImage -ImagePath $iso.Path -ErrorAction SilentlyContinue | Out-Null } catch { } }
         if ($vhdAttached) {
             try { Dismount-DiskImage -ImagePath $VhdxPath -ErrorAction SilentlyContinue | Out-Null; Write-TcLog "VHDX abgehaengt: $VhdxPath" } catch { }
@@ -740,7 +978,7 @@ function Show-TcGui {
     [Windows.Forms.Application]::EnableVisualStyles()
 
     $form = New-Object Windows.Forms.Form
-    $form.Text = 'Xubuntu Thin-Client-Stick erstellen'
+    $form.Text = "Xubuntu Thin-Client-Stick erstellen (v$(Get-TcVersion))"
     $form.Size = New-Object Drawing.Size(820, 930)
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false

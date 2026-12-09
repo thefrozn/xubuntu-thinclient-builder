@@ -35,6 +35,8 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_TERM=false       Terminal-Sperre abgewaehlt; SIM_TERM_FAIL=1 Sperren scheitert
 #   SIM_RO=true          Nur-Lesen-Modus gewaehlt; SIM_RO_FAIL=1 Einschalten scheitert
 #   SIM_LEAK_KEY=1       ein Installer-Log enthaelt den Inhalt des neuen privaten Schluessels
+#   SIM_BOOT=uefi-sb (Standard) | uefi | bios   Bootmodus (Attrappe /sys/firmware/efi)
+#   SIM_BOOTLOADER=missing   Bootloader-Paket fehlt im Zielsystem
 sim() {
     local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
     unset "${!SIM_@}"
@@ -56,6 +58,10 @@ sim() {
     echo 'PRETTY_NAME="Ubuntu 26.04.1 LTS"' > "$T/etc/os-release"
     echo "ssh-ed25519 AAAAC3NzaHOSTKEY root@x" > "$T/etc/ssh/ssh_host_ed25519_key.pub"
     echo "network: {}" > "$T/etc/netplan/50-cloud-init.yaml"
+    case "${SIM_BOOT:-uefi-sb}" in
+        uefi-sb) mkdir -p "$W/efi/efivars"; printf "\006\000\000\000\001" > "$W/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" ;;
+        uefi)    mkdir -p "$W/efi/efivars"; printf "\006\000\000\000\000" > "$W/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" ;;
+    esac
     [ "$files" = both ]  && touch "$D/payload/cisco/csc.tar.gz" "$D/payload/cisco/vpn.xml"
     cat > "$D/autoinstall/thinclient.conf" <<C
 TC_BUILD_ID='b1'
@@ -123,6 +129,14 @@ case "\$1 \${2:-}" in
   "/usr/local/sbin/thinclient-terminal lock") [ -z "\${SIM_TERM_FAIL:-}" ]; exit ;;
   "/usr/local/sbin/thinclient-readonly on") [ -z "\${SIM_RO_FAIL:-}" ]; exit ;;
   "ssh-keygen -lf") echo "256 SHA256:test (ED25519)" ;;
+  "dpkg-query -W")
+      [ "\${SIM_BOOTLOADER:-}" = missing ] && exit 1
+      case "\$4" in
+        grub-pc)               [ "\${SIM_BOOT:-uefi-sb}" = bios ] || exit 1 ;;
+        grub-efi-amd64-signed) [ "\${SIM_BOOT:-uefi-sb}" != bios ] || exit 1 ;;
+        *) exit 1 ;;
+      esac
+      printf 'install ok installed' ;;
   "/usr/local/lib/thinclient/install-cisco.sh "*)
       [ "$instfail" = 1 ] && exit 1
       mkdir -p "$T/var/lib/thinclient"; echo 5.1.8.105 > "$T/var/lib/thinclient/cisco-version" ;;
@@ -163,7 +177,7 @@ X
     printf 'identity:\n  password: "%s"\n' "$ADMIN_HASH_LIT" > "$IL/autoinstall-user-data"
     echo "curtin laeuft" > "$IL/curtin-install.log"
     SIMENV=(PATH="$B:$PATH" TC_RUN="$R" TC_DATA="$D" TC_TARGET="$T" TC_FINAL_SECONDS=2
-            TC_INSTALLER_LOGDIR="$IL" TC_VARLOG="$W/varlog"
+            TC_INSTALLER_LOGDIR="$IL" TC_VARLOG="$W/varlog" TC_SYSFS_EFI="$W/efi"
             TC_TTY="$W/tty" TC_TTY_IN=/dev/null TC_TEST_POWEROFF_FILE="$EV"
             TC_USER_TRIES=4 TC_USER_STEP=0 TC_UMOUNT_TRIES=3)
     env "${SIMENV[@]}" bash "$R/scripts/late.sh" > "$W/out" 2>&1
@@ -184,6 +198,7 @@ sim_abort() {   # sim_abort <grund-teiltext>
     has "status.txt: FEHLGESCHLAGEN"   "FEHLGESCHLAGEN" "$STATUS"
     has "status.txt: Grund"            "$1" "$STATUS"
     has "report.txt: Grund"            "$1" "$REP"
+    has "report.txt: Bootmodus"        "Bootmodus         : UEFI (Secure Boot an)" "$REP"
     has "Bildschirm: Grund"            "$1" "$W/tty"
     has "Bildschirm: rote Kopfzeile"   "INSTALLATION FEHLGESCHLAGEN" "$W/tty"
     has "Log: FEHLER mit Grund"        "FEHLER: $1" "$LOG"
@@ -339,6 +354,38 @@ sim "Nur-Lesen-Modus, aber Cisco-Fehler" true both 1 SIM_RO=true
 sim_ok
 hasnt "nicht eingeschaltet"              "thinclient-readonly on" "$CALLS"
 has   "Report: AUS wegen Cisco"          "Nur-Lesen-Modus   : AUS - wegen Cisco-Fehler" "$REP"
+
+# ============================ Bootmodus ======================================
+sim "Bootmodus UEFI mit Secure Boot (Standard)" false none 0
+sim_ok
+has   "Report: Bootmodus"                "Bootmodus         : UEFI (Secure Boot an)" "$REP"
+has   "Log: UEFI-Bootloader geprueft"    "Bootloader: GRUB fuer UEFI ist installiert" "$LOG"
+has   "logs/system/bootmodus.txt"        "Bootmodus: UEFI (Secure Boot an)" "$LOGS/system/bootmodus.txt"
+has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$STATUS"
+
+sim "Bootmodus UEFI ohne Secure Boot" false none 0 SIM_BOOT=uefi
+sim_ok
+has   "Report: Secure Boot aus"          "Bootmodus         : UEFI (Secure Boot aus)" "$REP"
+
+sim "Bootmodus Legacy-BIOS, Nur-Lesen-Modus und Terminal-Sperre" false none 0 SIM_BOOT=bios SIM_RO=true
+sim_ok
+has   "Report: Legacy-BIOS"              "Bootmodus         : Legacy-BIOS" "$REP"
+has   "Log: grub-pc geprueft"            "Bootloader: grub-pc (Legacy-BIOS) ist installiert" "$LOG"
+has   "BIOS: Terminal gesperrt"          "/usr/local/sbin/thinclient-terminal lock" "$CALLS"
+has   "BIOS: Nur-Lesen eingeschaltet"    "/usr/local/sbin/thinclient-readonly on" "$CALLS"
+has   "Report: Nur-Lesen EIN"            "Nur-Lesen-Modus   : EIN" "$REP"
+missing "BIOS: kein efibootmgr-Log"      "$LOGS/system/efibootmgr.txt"
+has   "status: ERFOLGREICH (ohne Warnung)" "ERFOLGREICH (" "$STATUS"
+order_ok
+
+sim "Legacy-BIOS, aber grub-pc fehlt im Ziel" false none 0 SIM_BOOT=bios SIM_BOOTLOADER=missing
+sim_ok
+has   "Warnung im Report"                "BOOTLOADER: grub-pc fehlt" "$REP"
+has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
+
+sim "UEFI, aber GRUB fehlt im Ziel" false none 0 SIM_BOOTLOADER=missing
+sim_ok
+has   "Warnung im Report"                "BOOTLOADER: GRUB fuer UEFI fehlt" "$REP"
 
 # ============================ Benutzer / tcsetup =============================
 sim "tcsetup erscheint erst bei der 3. Pruefung" false none 0 SIM_TCSETUP=later

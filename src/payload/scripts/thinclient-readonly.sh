@@ -22,6 +22,8 @@ GRUB_SNIPPET=/etc/grub.d/06_thinclient_readonly
 # Im Nur-Lesen-Modus nicht starten: Updates und Snaps wuerden bei jedem Start erneut in den RAM
 # geladen; eine Swap-Datei geht auf overlayfs nicht; die EFI-Partition liegt nicht unter der
 # Schreibschicht und bleibt deshalb ausgehaengt; die GRUB-Dienste wollen grubenv schreiben.
+# Legacy-BIOS: gleiche Technik (grubenv und /etc/grub.d gelten fuer grub-pc genauso); boot-efi.mount
+# gibt es dort nicht - ein Drop-in fuer eine fehlende Einheit wird von systemd ignoriert.
 SKIP_UNITS="apt-daily.timer apt-daily-upgrade.timer fwupd-refresh.timer snapd.socket snapd.service
             snapd.seeded.service snapd.snap-repair.timer swap.img.swap boot-efi.mount
             grub2-common.service grub-initrd-fallback.service"

@@ -16,7 +16,7 @@ Jede Installation, ob erfolgreich oder nicht, legt auf dem Stick (Laufwerk `TCDA
 | `logs\FEHLER.txt` | **nur bei Fehler:** fehlgeschlagener Schritt, Grund, letzte 200 Logzeilen. **Hier anfangen.** |
 | `logs\skripte\` | ausführliche Logs der Installationsskripte (`early`, `late`, `error`, `install-cisco`): jeder Schritt mit Start, Ende und Exit-Code. Die `*.trace.log` enthalten jede ausgeführte Zeile; der Zeitstempel dort zählt Sekunden seit 1970. |
 | `logs\installer\` | alle Logs des Ubuntu-Installers (Subiquity, curtin, cloud-init) |
-| `logs\system\` | Systemprotokoll (`journal.log`), Kernel (`dmesg.log`), Platten (`lsblk`, `blkid`), Netzwerk (`ip-a`), Hardware (`lspci`, `lsusb`, `cpuinfo`, `free`) |
+| `logs\system\` | Systemprotokoll (`journal.log`), Kernel (`dmesg.log`), Platten (`lsblk`, `blkid`), Netzwerk (`ip-a`), Hardware (`lspci`, `lsusb`, `cpuinfo`, `free`), Bootmodus (`bootmodus.txt`, bei UEFI auch `efibootmgr.txt`) |
 | `logs\PRUEFUNG-GEHEIMNISSE.txt` | Ergebnis der Suche nach Passwort-Hashes und Schlüsseln in den Logs |
 
 Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
@@ -29,7 +29,11 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 | „Stick zu klein: mindestens … GB noetig.“ | Größeren Stick nehmen (mindestens 8 GB). |
 | Download bricht ab | Einfach erneut starten. Der Download wird fortgesetzt (`.part`-Datei im Cache `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache`). |
 | „SHA256 stimmt nicht“ | Die Datei war beschädigt und wurde gelöscht. Erneut starten. |
-| Thin Client startet nicht vom Stick | Im UEFI „USB Boot“ einschalten und den CSM-/Legacy-Modus **aus**. Secure Boot darf an bleiben, muss aber die „Microsoft UEFI CA“ (Drittanbieter) erlauben. Bei Lenovo/HP heißt das oft „Allow 3rd party UEFI CA“. |
+| Thin Client startet nicht vom Stick | Im UEFI/BIOS „USB Boot“ einschalten. Der Stick startet per UEFI (mit oder ohne Secure Boot) und per Legacy-BIOS. Secure Boot darf an bleiben, muss aber die „Microsoft UEFI CA“ (Drittanbieter) erlauben. Bei Lenovo/HP heißt das oft „Allow 3rd party UEFI CA“. |
+| Stick wird im BIOS (Legacy) nicht angezeigt | Im BIOS „USB Boot“/„USB Legacy Support“ einschalten; manche Geräte zeigen USB-Sticks als „USB-HDD“ oder unter „Hard Disk“ → Reihenfolge der Festplatten. Bei UEFI-Firmware mit CSM: entweder CSM einschalten (dann erscheint der Stick ohne „UEFI“-Zusatz) oder einfach den UEFI-Eintrag nehmen. Hilft nichts: Stick neu bauen und im Build-Log nach „Legacy-BIOS: MBR-Startcode und core.img … ok“ suchen (`TCDATA\autoinstall\build.log`). |
+| Legacy-BIOS: Schwarzer Bildschirm mit `grub rescue>` oder `error: file not found` | GRUB findet seine Dateien nicht (Stick beschädigt oder unvollständig kopiert). Stick neu bauen. Die Dateien liegen auf der versteckten Partition `TCBOOT` unter `tcbios\grub\`. |
+| Installiert, aber startet nur im anderen Modus | Der Thin Client wird im Modus installiert, in dem er vom Stick gestartet ist (Report-Zeile „Bootmodus“). Wurde z. B. per Legacy-BIOS installiert, muss die Firmware auch danach im BIOS-/CSM-Modus starten. Sonst im gewünschten Modus erneut vom Stick starten und neu installieren. |
+| Legacy-BIOS: „bereits installiert“ wird nicht erkannt | Der Schutz sucht die Markerdatei auf allen Platten, die das BIOS anbietet. NVMe- oder eMMC-Platten ohne BIOS-Unterstützung sieht GRUB im Legacy-Modus nicht. Solche Geräte per UEFI installieren. |
 | Roter Bildschirm „INSTALLATION FEHLGESCHLAGEN“ | Der **Grund** steht am Bildschirm, in `status.txt`, `report.txt` und `logs\FEHLER.txt`. Häufig fehlt das Netzwerk (Kabel/DHCP) oder es gibt keine interne Platte ≥ 16 GB. Abgebrochen wird außerdem, wenn die SSH-Konfiguration ungültig ist (`sshd -t`), `authorized_keys`/`.ssh` von `admin` falsche Rechte haben oder `admin` nicht korrekt angelegt ist (sudo, Passwort-Hash, Hilfsbenutzer `tcsetup` noch vorhanden). |
 | „Stick (TCDATA) nicht beschreibbar - Logs konnten NICHT gesichert werden.“ | Der Stick wurde während der Installation abgezogen oder ist defekt. Stick neu bauen. |
 | „Thin Client ist bereits installiert …“ | Das ist der Schutz gegen Endlos-Neuinstallation. Für eine Neuinstallation im Menü „NEU INSTALLIEREN“ wählen. |
@@ -63,7 +67,10 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 
 ## Aufbau des Sticks
 
+Partitionstabelle: MBR (damit auch Legacy-BIOS startet). Der GRUB-Startcode für den BIOS-Start liegt
+im MBR und im freien Bereich zwischen MBR und erster Partition (bis 1 MiB).
+
 | Partition | Inhalt |
 |---|---|
-| `TCBOOT` (FAT32, EFI) | Xubuntu-ISO-Inhalt, angepasste `boot/grub/grub.cfg`, `autoinstall.yaml`. Unter Windows ausgeblendet. |
+| `TCBOOT` (FAT32, aktiv, Typ EFI) | Xubuntu-ISO-Inhalt, angepasste `boot/grub/grub.cfg` (gilt für UEFI und BIOS), `autoinstall.yaml`, `tcbios\` (GRUB für Legacy-BIOS). Unter Windows ausgeblendet. |
 | `TCDATA` (FAT32) | `autoinstall\` (Konfiguration), `payload\` (Skripte, ggf. Cisco), `reports\` (Ergebnisse). Unter Windows sichtbar. |

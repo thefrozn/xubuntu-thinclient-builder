@@ -24,7 +24,9 @@ CALLS="$W/calls"
 stub() { printf '#!/bin/bash\n%s\n' "$2" > "$B/$1"; chmod +x "$B/$1"; }
 stub zenity 'echo "zenity $*" >> "'"$CALLS"'"
 case "$*" in
-  *--forms*)    printf "anna\037geheim\n" ;;
+  *--password*)  # Anmeldedialog; mit drop-on-login faellt der 2. Server waehrend der Eingabe aus
+                 if [ -e "'"$W"'/drop-on-login" ]; then touch "'"$W"'/stop2"; sleep 2; fi
+                 printf "anna|geh|eim\n" ;;
   *--progress*) cat >/dev/null ;;           # bleibt offen, bis kiosk.sh es beendet
 esac
 exit 0'
@@ -64,6 +66,26 @@ while True:
     for _ in $(seq 1 60); do timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null && return 0; sleep 0.5; done
     echo "Listener startet nicht"; exit 1
 }
+# Zweiter Listener auf PORT2, der aufhoert, sobald $W/stop2 existiert (Server faellt aus)
+PORT2=53390
+start_listener2() {
+    rm -f "$W/stop2"
+    if command -v python3 >/dev/null 2>&1 && python3 -c 'import socket' 2>/dev/null && [ "$(uname -s)" = Linux ]; then
+        python3 -c "import socket,os
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1',$PORT2)); s.listen(50); s.settimeout(0.1)
+while not os.path.exists('$W/stop2'):
+    try:
+        c,_=s.accept(); c.close()
+    except socket.timeout:
+        pass
+s.close()" &
+    else
+        local stop; stop="$(cygpath -w "$W/stop2")"
+        powershell.exe -NoProfile -Command "\$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$PORT2); \$l.Start(); \$t=[DateTime]::Now.AddSeconds(60); while([DateTime]::Now -lt \$t -and -not (Test-Path '$stop')){ if(\$l.Pending()){ \$l.AcceptTcpClient().Close() } else { Start-Sleep -Milliseconds 50 } }; \$l.Stop()" &
+    fi
+    for _ in $(seq 1 60); do timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT2" 2>/dev/null && return 0; sleep 0.5; done
+    echo "Listener 2 startet nicht"; exit 1
+}
 
 # ---- Testlauf ------------------------------------------------------------------
 # run_kiosk <name> <cisco true|false> <rdp-server> <modus> [timeout] [zusatz-env ...]
@@ -93,6 +115,10 @@ has   "RDP gestartet mit Server und Port"      "xfreerdp3 /args-from:stdin stdin
 has   "Vollbild ueber alle Monitore"            "/f /multimon" "$CALLS"
 has   "Domaene gesetzt"                         "/d:FIRMA" "$CALLS"
 hasnt "Passwort NICHT in der Kommandozeile"     "xfreerdp3 /p:" "$CALLS"
+has   "Anmeldedialog: zenity --password --username (Enter schickt ab)" "zenity --password --username" "$CALLS"
+has   "Server im Dialogtitel"                   "--title=Firmen-PC: 127.0.0.1" "$CALLS"
+has   "Benutzer am ersten | getrennt"           "/u:anna " "$CALLS"
+has   "Passwort darf | enthalten"               "/p:geh|eim " "$CALLS"
 hasnt "kein Cisco-Aufruf (vpn)"                 "vpn " "$CALLS"
 hasnt "kein Cisco-Fenster (vpnui)"              "vpnui" "$CALLS"
 has   "Log: erreichbar"                         "RDP-Server 127.0.0.1:$PORT erreichbar" "$LOG"
@@ -135,14 +161,38 @@ run_kiosk f false "127.0.0.1:1" --loop 30 TC_RDP_WAIT=3 TC_RDP_RETRY=1
 n=$(grep -c 'ist nicht erreichbar' "$CALLS")
 [ "$n" -ge 2 ] && ok "Loop: nach Zeitlimit automatisch neuer Versuch ($n Meldungen)" || bad "Loop: nur $n Versuche"
 
+echo "--- OHNE Cisco, --loop: Server faellt waehrend der Anmeldung aus -> sofort wieder Warten ---"
+start_listener2; touch "$W/drop-on-login"
+run_kiosk f2 false "127.0.0.1:$PORT2" --loop 14 TC_RDP_WAIT=60
+rm -f "$W/drop-on-login"
+hasnt "kein RDP-Start zum ausgefallenen Server"  "xfreerdp3" "$CALLS"
+has   "Log: beim Verbinden nicht erreichbar"     "beim Verbinden nicht erreichbar" "$LOG"
+n=$(grep -c 'Warte auf Firmen-PC' "$CALLS")
+[ "$n" -ge 1 ] && ok "danach sofort wieder Wartefenster ($n x)" || bad "kein neues Wartefenster ($n x)"
+hasnt "keine Extra-Fehlermeldung im Loop ohne Cisco" "ist nicht erreichbar" "$CALLS"
+
+echo "--- OHNE Cisco, --once (Desktop-Symbol): Server faellt waehrend der Anmeldung aus -> Meldung ---"
+start_listener2; touch "$W/drop-on-login"
+run_kiosk f3 false "127.0.0.1:$PORT2" --once 20
+rm -f "$W/drop-on-login"
+hasnt "kein RDP-Start"                          "xfreerdp3" "$CALLS"
+has   "Meldung nicht erreichbar"                "ist nicht erreichbar" "$CALLS"
+has   "Hinweis Netzwerkkabel"                   "Bitte Netzwerkkabel prüfen" "$CALLS"
+has   "Hinweis spaeter erneut"                  "Bitte später erneut versuchen" "$CALLS"
+
+echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
+run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"
+hasnt "kein RDP-Start"                          "xfreerdp3" "$CALLS"
+has   "Meldung mit VPN-Hinweis"                 "Bitte VPN-Verbindung prüfen" "$CALLS"
+
 echo "--- MIT Cisco: VPN verbunden -> RDP ---"
-run_kiosk g true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"
+run_kiosk g true "127.0.0.1:$PORT" --once 30 TC_KIOSK_CISCO_BASE="$CB"
 has   "VPN-Status abgefragt"                    "vpn state" "$CALLS"
 has   "RDP gestartet (ohne TCP-Wartefenster)"   "xfreerdp3 /args-from:stdin" "$CALLS"
 hasnt "kein TCP-Warten mit Cisco"               "Warte auf Firmen-PC" "$CALLS"
 
 echo "--- MIT Cisco: Loop legt Cisco-Einstellungen an ---"
-run_kiosk h true "127.0.0.1:1" --loop 6 TC_KIOSK_CISCO_BASE="$CB"
+run_kiosk h true "127.0.0.1:$PORT" --loop 6 TC_KIOSK_CISCO_BASE="$CB"
 has   "Cisco-Praeferenz mit VPN-Adresse"        "<DefaultHostName>vpn.firma.de</DefaultHostName>" "$HOME/.anyconnect"
 has   "Desktop-Verknuepfung auch mit Cisco"     "Name=Firmen-PC" "$HOME/Schreibtisch/Firmen-PC.desktop"
 

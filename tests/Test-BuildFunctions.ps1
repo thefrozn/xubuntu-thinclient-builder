@@ -129,6 +129,58 @@ Remove-Item $out
 $g = (Get-Content (Join-Path $root 'src\grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', 'x').Replace('@@PROTECT_INSTALLED@@', '1')
 Check 'grub.cfg: keine Restplatzhalter' ($g -notmatch '@@')
 Check 'grub.cfg: autoinstall vor ---' ($g -match 'vmlinuz autoinstall noprompt fsck\.mode=skip consoleblank=0 --- quiet splash')
+# Legacy-BIOS: eine Quelle fuer die Kernel-Parameter
+$gb = Get-Content (Join-Path $root 'src\grub\grub-bios.cfg') -Raw
+Check 'grub-bios.cfg laedt die gemeinsame grub.cfg' ($gb -match '(?m)^configfile /boot/grub/grub\.cfg\s*$')
+Check 'grub-bios.cfg: keine eigenen Kernel-Parameter' ($gb -notmatch '(?m)^\s*(linux|initrd)\s')
+$ge = (Get-Content (Join-Path $root 'src\grub\grub-bios-early.cfg') -Raw).Replace('@@BUILD_ID@@', 'x')
+Check 'grub-bios-early.cfg: sucht diesen Stick' ($ge -match 'search --no-floppy --file --set=root /\.disk/tcboot-x' -and $ge -match 'set prefix=\(\$root\)/tcbios/grub' -and $ge -notmatch '@@')
+Check 'grub.cfg: BIOS-Weg startet interne Platte per chainloader' ($g -match '(?m)^\s*set root=\$\{tc_disk\}\s*\r?\n\s*chainloader \+1\s*$' -and $g -match "regexp --set=1:tc_disk '\^\(hd\[0-9\]\+\)'")
+Check 'grub.cfg: UEFI-Weg unveraendert (exit 1)' ($g -match '(?ms)else\s+exit 1\s+fi')
+Check 'grub.cfg: nur EIN Satz Kernel-Parameter (2 Eintraege, gleiche Zeile)' (([regex]::Matches($g, '(?m)^\s*linux\s+(.+)$') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique).Count -eq 1)
+foreach ($f in 'src\grub\grub.cfg', 'src\grub\grub-bios.cfg', 'src\grub\grub-bios-early.cfg') {
+    Check "$f ohne CR (LF)" (-not ([IO.File]::ReadAllText((Join-Path $root $f)).Contains("`r")))
+}
+
+# 4a. MBR / Legacy-BIOS-Startsektoren (ohne Datentraeger: nachgebaute Sektoren wie von grub-bios-setup)
+$mbr0 = New-Object byte[] 512
+$mbr0[0x1B8] = 0x12; $mbr0[0x1B9] = 0x34
+$mbr0[0x1BE] = 0x80; $mbr0[0x1BE + 4] = 0x0C; [BitConverter]::GetBytes([uint32]2048).CopyTo($mbr0, 0x1BE + 8); [BitConverter]::GetBytes([uint32]1000).CopyTo($mbr0, 0x1BE + 12)
+$mbr0[0x1CE + 4] = 0x0C; [BitConverter]::GetBytes([uint32]3048).CopyTo($mbr0, 0x1CE + 8)
+$mbr0[510] = 0x55; $mbr0[511] = 0xAA
+$pt = @(Get-TcMbrPartitions $mbr0)
+Check 'MBR-Tabelle lesen: 4 Eintraege, P1 aktiv bei LBA 2048' ($pt.Count -eq 4 -and $pt[0].Boot -eq 0x80 -and $pt[0].Lba -eq 2048 -and $pt[0].Sectors -eq 1000 -and $pt[1].Lba -eq 3048 -and $pt[1].Boot -eq 0)
+$rnd = New-Object Random 7
+function New-TcTestImage($len) { $b = New-Object byte[] $len; $rnd.NextBytes($b); return , $b }
+$bootImg = New-TcTestImage 512
+$coreImg = New-TcTestImage 33623
+[BitConverter]::GetBytes([uint64]2).CopyTo($coreImg, 0x1F4)
+$mkDisk = {   # wie grub-bios-setup: boot.img + Tabelle von vorher, Startsektor 1, Blockliste, RS-Feld
+    $d = New-Object byte[] (4096 * 10)
+    [Array]::Copy($bootImg, $d, 0x1B8); [Array]::Copy($mbr0, 0x1B8, $d, 0x1B8, 0x48)
+    [BitConverter]::GetBytes([uint64]1).CopyTo($d, 0x5C)
+    [Array]::Copy($coreImg, 0, $d, 512, $coreImg.Length)
+    [BitConverter]::GetBytes([uint16]130).CopyTo($d, 512 + 0x1FC)
+    $d[1024 + 0x10] = 0x99
+    return , $d }
+$disk = & $mkDisk
+Check 'BIOS-Sektoren: korrekt geschrieben -> keine Fehler' ((Test-TcBiosBootSectors -Disk $disk -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -eq 0) ((Test-TcBiosBootSectors -Disk $disk -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join '; ')
+foreach ($bad in @(
+        @{ Name = 'Partitionstabelle veraendert'; Pos = 0x1BE + 8; Expect = 'Partitionstabelle' },
+        @{ Name = 'Startcode fehlt';               Pos = 0x100;     Expect = 'boot.img' },
+        @{ Name = 'falscher core-Startsektor';     Pos = 0x5C;      Expect = 'Sektor' },
+        @{ Name = 'Sektor 1 beschaedigt';          Pos = 512 + 10;  Expect = 'Sektor 1' },
+        @{ Name = 'core.img-Ende beschaedigt';     Pos = 512 + 33000; Expect = 'core.img weicht ab' },
+        @{ Name = '55AA fehlt';                    Pos = 510;       Expect = '55AA' })) {
+    $d = & $mkDisk; $d[$bad.Pos] = [byte](($d[$bad.Pos] + 1) % 256)
+    $r = Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg
+    Check "BIOS-Sektoren: $($bad.Name) erkannt" ($r.Count -ge 1 -and ($r -join ';') -match [regex]::Escape($bad.Expect)) ($r -join '; ')
+}
+$d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
+Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
+Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
+Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
+Check 'Version 0.2.0' ((Get-TcVersion) -eq '0.2.0')
 
 # 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
 #     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den
@@ -157,6 +209,22 @@ if ($Online) {
     Check "Neueste LTS ermittelt: $($rel.Version)" ($rel.Version -match '^\d\d\.04(\.\d+)?$' -and [int]$rel.Version.Substring(0, 2) % 2 -eq 0)
     $iso = Get-TcIso
     Check "ISO aus Cache/Download geprueft: $($iso.Path)" (Test-Path $iso.Path)
+    # GRUB fuer Legacy-BIOS: Download/Cache mit Pruefsumme, echtes core.img (ohne Datentraeger)
+    $gr = Get-TcGrubBios
+    try {
+        Check "GRUB $($gr.Version) geladen und geprueft" (Test-Path (Join-Path $gr.Root 'grub-mkimage.exe'))
+        $early = Join-Path $gr.TempDir 'early.cfg'
+        Write-TcLfFile -Path $early -Text ((Get-Content (Join-Path $root 'src\grub\grub-bios-early.cfg') -Raw).Replace('@@BUILD_ID@@', 'test'))
+        $core = Join-Path $gr.TempDir 'core.img'
+        $o = & (Join-Path $gr.Root 'grub-mkimage.exe') -O i386-pc -d (Join-Path $gr.Root 'i386-pc') -o $core -c $early -p '(hd0,msdos1)/tcbios/grub' biosdisk part_msdos fat search 2>&1
+        Check 'grub-mkimage baut core.img' ($LASTEXITCODE -eq 0 -and (Test-Path $core)) "$o"
+        $len = (Get-Item $core).Length
+        Check "core.img passt vor Partition 1 ($len Bytes < 1 MiB - 512)" ($len -gt 10000 -and $len -lt (1MB - 512))
+        $cb = [IO.File]::ReadAllBytes($core)
+        Check 'core.img enthaelt die Suche nach diesem Stick' ([Text.Encoding]::ASCII.GetString($cb).Contains('/.disk/tcboot-test') -or ([IO.File]::ReadAllText($early).Contains('tcboot-test')))
+        Check 'core.img Sektor 1: Blockliste beginnt bei Sektor 2' ([BitConverter]::ToUInt64($cb, 0x1F4) -eq 2)
+        Check 'GPL-Text im Cache' ((Get-Content $gr.License -TotalCount 1) -match 'GNU GENERAL PUBLIC LICENSE')
+    } finally { [IO.Directory]::Delete($gr.TempDir, $true) }
 }
 
 Write-Host ''
