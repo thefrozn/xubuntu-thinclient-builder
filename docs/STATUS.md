@@ -147,9 +147,10 @@ Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
           im BIOS nicht getestet (gleicher Kernel-Aufruf wie der Erststart).
 
 ## Nächster Schritt
-0. **v0.2.0 committet, nicht gepusht, kein Release** (Auftraggeber 2026-12-09: „commite mal bitte …
-   test ergebnisse reichen wir nach“). BIOS-Test bestanden inkl. chainloader-Nachtest. Optional vor
-   dem Release: BIOS-Logs bei der nächsten Installation lesen. RDP: Remmina, Windows-Server mit NLA
+0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):
+   https://github.com/thefrozn/xubuntu-thinclient-builder/releases/tag/v0.2.0
+   BIOS-Test bestanden inkl. chainloader-Nachtest. Optional: BIOS-Logs bei der nächsten
+   Installation lesen. RDP: Remmina, Windows-Server mit NLA
    ungetestet.
    **Cisco VPN: kein Test geplant** (Auftraggeber 2026-12-09: „lass den test mit cisco vpn komplett
    weg ... bleibt untestet ist eh nur noch optional“). Die Cisco-Funktion bleibt drin, ist aber nur
