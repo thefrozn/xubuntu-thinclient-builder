@@ -137,14 +137,20 @@ Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
           „vom internen Datenträger starten“ (schwarzer Bildschirm, 0 % CPU). Ursache laut GRUB-2.12-
           Quelltext: `chainloader` übergibt in DL die BIOS-Nummer von `$root` (= Stick), nicht die des
           Arguments `(hdN)+1`. **Korrigiert:** `set root=${tc_disk}` + `chainloader +1` (grub.cfg,
-          Test-BuildFunctions.ps1 angepasst, PS 5.1 + 7 grün). **Nachtest mit neuem Stick steht aus.**
-        - Noch offen: Diagnose-Logs vom Stick lesen (`bootmodus.txt`, Log „Bootloader: grub-pc …“).
+          Test-BuildFunctions.ps1 angepasst, PS 5.1 + 7 grün).
+        - **Nachtest ok** (Stick 20261209-214428-3a03f9, installiertes System behalten): Menü „bereits
+          installiert“ → nach 10 s startet die interne Platte (grub-pc → Kiosk „Warte auf Firmen-PC“,
+          ca. 20 s nach dem Menü).
+        - Nicht geprüft: Diagnose-Logs der BIOS-Installation (`bootmodus.txt`, Log „Bootloader:
+          grub-pc …“) – beim Neubau des Sticks gelöscht, vorher nicht gelesen. Der Report am Bildschirm
+          zeigte keine Warnung (die Bootloader-Prüfung hätte eine erzeugt). Menüpunkt „NEU INSTALLIEREN“
+          im BIOS nicht getestet (gleicher Kernel-Aufruf wie der Erststart).
 
 ## Nächster Schritt
-0. **v0.2.0 committet ohne Release** (Auftraggeber 2026-12-09: „commite mal bitte … test ergebnisse
-   reichen wir nach“). Offen vor dem Release: Nachtest chainloader-Korrektur (Stick neu bauen,
-   Test-VM nicht zurücksetzen, `boot-from-stick test` → nach 10 s muss das installierte System
-   starten), Logs vom Stick prüfen. RDP: Remmina, Windows-Server mit NLA, Cisco ungetestet.
+0. **v0.2.0 committet, nicht gepusht, kein Release** (Auftraggeber 2026-12-09: „commite mal bitte …
+   test ergebnisse reichen wir nach“). BIOS-Test bestanden inkl. chainloader-Nachtest. Optional vor
+   dem Release: BIOS-Logs bei der nächsten Installation lesen. RDP: Remmina, Windows-Server mit NLA,
+   Cisco ungetestet.
 1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).
 2. Funktionstest in der Proxmox-Testumgebung abschließen, dann Performancetest. Beim Test besonders auf die offenen Punkte in
    RECHERCHE.md achten (3a–3d: 10-Minuten-Anzeige, Tastendruck, poweroff; 14–16: tcsetup-Zeitpunkt,
