@@ -145,13 +145,28 @@ Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
           grub-pc …“) – beim Neubau des Sticks gelöscht, vorher nicht gelesen. Der Report am Bildschirm
           zeigte keine Warnung (die Bootloader-Prüfung hätte eine erzeugt). Menüpunkt „NEU INSTALLIEREN“
           im BIOS nicht getestet (gleicher Kernel-Aufruf wie der Erststart).
+      - **Windows-RDP mit NLA** (2026-12-09, nach dem Release v0.2.0; Windows-Test-VM: Windows 11 Pro,
+        192.0.2.59, NLA an, SecurityLayer 2/TLS; Stick 20261209-230816-8c099d mit RDP-Server .59,
+        Domäne TESTPC, FreeRDP; Installation im Legacy-BIOS-Modus):
+        - BIOS-Logs jetzt gelesen: `bootmodus.txt` „Legacy-BIOS“, late.log „Bootloader: grub-pc
+          (Legacy-BIOS) ist installiert“, Partitionierung GPT + `bios_grub`, keine Warnungen,
+          Geheimnis-Prüfung OK.
+        - ok: falsches Passwort → Meldung „Verbindung fehlgeschlagen (Code 134). Benutzername/Passwort
+          prüfen.“, danach Anmeldedialog von selbst (Befund 3 bei NLA damit geklärt); richtiges
+          Passwort → Windows-Sitzung im Vollbild (Zertifikat per `/cert:tofu`, NLA mit Domäne),
+          Maus ok, deutsche Tastatur ok („Yz-Test“), Abmelden auf dem Server → Dialog sofort wieder.
+        - ok (Befund 4): Server aus → „Warte auf Firmen-PC“, nach ca. 190 s Meldung „Der Firmen-PC
+          (…) ist nicht erreichbar. Bitte Netzwerkkabel prüfen. Es wird automatisch erneut versucht.“
+          (20 s), dann ca. 15 s leerer Desktop (Pause vor dem nächsten Versuch), dann wieder
+          „Warte auf Firmen-PC“.
+        - Die Test-Konfiguration zeigt jetzt auf 192.0.2.59 / TESTPC
+          (für `rdp` zurück auf .58 / TEST stellen).
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):
    https://github.com/thefrozn/xubuntu-thinclient-builder/releases/tag/v0.2.0
-   BIOS-Test bestanden inkl. chainloader-Nachtest. Optional: BIOS-Logs bei der nächsten
-   Installation lesen. RDP: Remmina, Windows-Server mit NLA
-   ungetestet.
+   BIOS-Test bestanden inkl. chainloader-Nachtest und Logs. Windows-RDP mit NLA bestanden.
+   Ungetestet: Remmina.
    **Cisco VPN: kein Test geplant** (Auftraggeber 2026-12-09: „lass den test mit cisco vpn komplett
    weg ... bleibt untestet ist eh nur noch optional“). Die Cisco-Funktion bleibt drin, ist aber nur
    per Simulation (test-kiosk.sh, test-late-sim.sh) geprüft, nie mit echtem VPN.
