@@ -5,7 +5,7 @@ Ein USB-Stick, der Thin Clients vollautomatisch zu RDP-Arbeitsplätzen macht.
 - Stick unter Windows per Klick bauen
 - Einstecken, einschalten, fertig: keine Fragen, keine Eingaben
 - Startet direkt in die RDP-Anmeldung, im Vollbild auf zwei Monitoren
-- Optional mit Cisco VPN
+- Optional mit Cisco VPN (bisher nicht mit echtem VPN getestet)
 
 **Stick bauen → Thin Client booten → ausschalten lassen → einschalten → RDP**
 

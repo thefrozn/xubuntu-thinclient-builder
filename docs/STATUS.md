@@ -149,8 +149,11 @@ Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
 ## Nächster Schritt
 0. **v0.2.0 committet, nicht gepusht, kein Release** (Auftraggeber 2026-12-09: „commite mal bitte …
    test ergebnisse reichen wir nach“). BIOS-Test bestanden inkl. chainloader-Nachtest. Optional vor
-   dem Release: BIOS-Logs bei der nächsten Installation lesen. RDP: Remmina, Windows-Server mit NLA,
-   Cisco ungetestet.
+   dem Release: BIOS-Logs bei der nächsten Installation lesen. RDP: Remmina, Windows-Server mit NLA
+   ungetestet.
+   **Cisco VPN: kein Test geplant** (Auftraggeber 2026-12-09: „lass den test mit cisco vpn komplett
+   weg ... bleibt untestet ist eh nur noch optional“). Die Cisco-Funktion bleibt drin, ist aber nur
+   per Simulation (test-kiosk.sh, test-late-sim.sh) geprüft, nie mit echtem VPN.
 1. Nachkorrekturen 1–3 und die Build-Korrekturen sind gepusht (Pre-Release v0.1.0).
 2. Funktionstest in der Proxmox-Testumgebung abschließen, dann Performancetest. Beim Test besonders auf die offenen Punkte in
    RECHERCHE.md achten (3a–3d: 10-Minuten-Anzeige, Tastendruck, poweroff; 14–16: tcsetup-Zeitpunkt,
