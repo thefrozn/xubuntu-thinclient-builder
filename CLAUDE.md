@@ -36,7 +36,9 @@ Umgebungsdetails.
   Git-Hooks `pre-commit`/`commit-msg` (lokal in `.git/hooks`) rufen es auf. Vor Releases zusätzlich
   `-History -Online`. Commit-E-Mail: die GitHub-noreply-Adresse (lokal in `.git/config`).
 - Fremde Dateien nur mit Quelle und Lizenz in `LIZENZEN.md`. Änderungen je Version in `CHANGELOG.md`.
-- **README** (geprüft von `tests/Test-Readme.ps1`): Titel → Nutzensatz ≤ 15 Wörter (= GitHub-About)
+- **README** (geprüft von `tests/Test-Readme.ps1`): Titel → Nutzensatz ≤ 15 Wörter (= GitHub-About;
+  Ausnahme vom „ohne Technikbegriffe“: „RDP“ muss drinstehen, Auftraggeber 2026-12-10: „es muss auf
+  die erste github page mit drauf das es um rdp anmeldungen geht die automatisierbar sind“)
   → ≤ 3 Badges (Release, Tests, Lizenz) → genau 4 Links → eine Zeile „Neu in vX.Y: …“ mit
   Changelog-Link (bei jedem Release ersetzen) → Ausprobieren (genau ein Befehl + „Weitere Wege“)
   → Was es kann (≤ 8 Zeilen, Nutzen zuerst, Liste wird nie länger) → Mehr erfahren → Mitmachen,

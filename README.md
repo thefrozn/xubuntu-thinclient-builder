@@ -1,6 +1,6 @@
 # xubuntu-thinclient-builder
 
-Ein USB-Stick macht alte PCs ohne Handarbeit zu Arbeitsplätzen für den Firmen-PC.
+Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Firmen-PC.
 
 [![Release](https://img.shields.io/github/v/release/thefrozn/xubuntu-thinclient-builder?include_prereleases&label=Release)](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)
 [![Lizenz: ELv2](https://img.shields.io/badge/Lizenz-ELv2-blue)](LICENSE)
@@ -26,9 +26,9 @@ Weitere Wege: siehe [Installation](docs/INSTALLATION.md)
 
 ## Was es kann
 
+- Deine Nutzer landen nach dem Einschalten automatisch in der RDP-Anmeldung am Firmen-PC, im Vollbild (Windows mit NLA oder xrdp).
 - Dein Stick ist unter Windows in wenigen Minuten gebaut, mit einem einzigen Fenster.
 - Dein Thin Client installiert sich allein, ohne Fragen und ohne Eingaben.
-- Deine Nutzer landen nach dem Einschalten direkt in der Anmeldung am Firmen-PC, im Vollbild.
 - Deine alten Geräte laufen mit, ob mit UEFI, Secure Boot oder Legacy-BIOS.
 - Dein Kiosk bleibt aufgeräumt: kein Terminal für Nutzer, auf Wunsch ein Nur-Lesen-Modus.
 - Dein Stick sammelt für jedes Gerät einen Report und einen SSH-Zugang per Doppelklick.
