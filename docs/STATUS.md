@@ -390,3 +390,8 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   und schnitt den Rest ab. Test-BuildFunctions lädt Funktionen per AST und ignorierte Parse-Fehler → nicht
   bemerkt. Jetzt: Test parst jede .ps1 im Repo (Gegenprobe: FAIL). v0.3.3-Release als defekt markiert.
   Lehre: Nach jeder Ersetzung per Skript Parser laufen lassen; vor Releases `-SelfTest` starten.
+- **v0.3.5:** `Start-TcBuildRunspace` (gemeinsam für Fenster und `-NoGui` mit `TC_BUILD_VIA_RUNSPACE=1`).
+  Testbau über diesen Weg + Installation: ERFOLGREICH (Report-Ordner `…-2`). Zwei Läufe davor hatte ich zu
+  früh abgebrochen: Installation dauerte ~29 min, Live-Desktop zwischendurch ist normal, `cpu-status`
+  zeigte durchgehend 0 % (unzuverlässig). Lehre: auf „stopped“ warten (≥ 35 min), Reports liegen je Lauf
+  in eigenem Ordner (`<host>-1`, `-2`).

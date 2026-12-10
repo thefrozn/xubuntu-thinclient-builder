@@ -206,7 +206,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.4' ((Get-TcVersion) -eq '0.3.4')
+Check 'Version 0.3.5' ((Get-TcVersion) -eq '0.3.5')
 # Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
 foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
     $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)

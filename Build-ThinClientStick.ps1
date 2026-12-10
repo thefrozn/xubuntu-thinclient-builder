@@ -56,7 +56,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.4' }
+function Get-TcVersion { '0.3.5' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -1045,6 +1045,34 @@ function Test-TcConfig {
 # =============================================================================
 #  GUI (WinForms)
 # =============================================================================
+function Start-TcBuildRunspace {
+    <# Startet Invoke-TcBuild in einem eigenen Runspace (wie im Fenster, damit es reagiert).
+       Gibt @{ Ps; Handle; Sync } zurueck. Auch fuer den Test des Fenster-Wegs (TC_BUILD_VIA_RUNSPACE=1). #>
+    param([Parameter(Mandatory)]$Cfg, [string]$VhdxPath, [int]$VhdxSizeGB = 16)
+    $sync = [hashtable]::Synchronized(@{ Log = New-Object System.Collections.Concurrent.ConcurrentQueue[string]; Percent = 0; Status = ''; Done = $false; Error = $null; Summary = $null })
+    $script:TcSync = $sync
+    $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open()
+    foreach ($v in 'TcRoot', 'TcCacheDir', 'TcLogDir', 'TcLogFile') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable -Scope Script -Name $v).Value) }
+    $rs.SessionStateProxy.SetVariable('TcSync', $sync)
+    $rs.SessionStateProxy.SetVariable('VhdxPath', $VhdxPath)
+    $rs.SessionStateProxy.SetVariable('VhdxSizeGB', $VhdxSizeGB)
+    # Alle eigenen *-Tc*-Funktionen mitgeben (v0.3.2: Filter nach Verben, "Remove" fehlte)
+    $fnDefs = (Get-ChildItem Function: | Where-Object { $_.Name -match '^[A-Za-z]+-Tc' } | ForEach-Object { "function $($_.Name) {`n$($_.Definition)`n}" }) -join "`n"
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    [void]$ps.AddScript($fnDefs + @'
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+# Die Funktionen verwenden $script:...; im Runspace liegen die Werte global -> in Skript-Scope holen
+$script:TcSync = $TcSync; $script:TcRoot = $TcRoot; $script:TcCacheDir = $TcCacheDir
+$script:TcLogDir = $TcLogDir; $script:TcLogFile = $TcLogFile
+try { $TcSync.Summary = Invoke-TcBuild -Cfg $args[0] }
+catch { $TcSync.Error = $_.Exception.Message; Write-TcLog ("ABBRUCH: " + $_.Exception.Message + " (" + $_.InvocationInfo.PositionMessage + ")") 'ERROR' }
+finally { $TcSync.Done = $true }
+'@).AddArgument($Cfg)
+    return @{ Ps = $ps; Handle = $ps.BeginInvoke(); Sync = $sync }
+}
+
 function Show-TcGui {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
@@ -1203,30 +1231,10 @@ function Show-TcGui {
         foreach ($t in $tbA1, $tbA2, $tbU1, $tbU2, $tbRdpPw) { $t.Text = '' }
 
         # Hintergrund-Runspace, damit das Fenster reagiert
-        $sync = [hashtable]::Synchronized(@{ Log = New-Object System.Collections.Concurrent.ConcurrentQueue[string]; Percent = 0; Status = ''; Done = $false; Error = $null; Summary = $null })
-        $script:TcSync = $sync
-        $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open()
-        foreach ($v in 'TcRoot', 'TcCacheDir', 'TcLogDir', 'TcLogFile') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable -Scope Script -Name $v).Value) }
-        $rs.SessionStateProxy.SetVariable('TcSync', $sync)
-        $rs.SessionStateProxy.SetVariable('VhdxPath', $VhdxPath)
-        $rs.SessionStateProxy.SetVariable('VhdxSizeGB', $VhdxSizeGB)
-        # Alle eigenen *-Tc*-Funktionen mitgeben (v0.3.2: Filter nach Verben, "Remove" fehlte)
-        $fnDefs = (Get-ChildItem Function: | Where-Object { $_.Name -match '^[A-Za-z]+-Tc' } | ForEach-Object { "function $($_.Name) {`n$($_.Definition)`n}" }) -join "`n"
-        $ps = [powershell]::Create(); $ps.Runspace = $rs
-        [void]$ps.AddScript($fnDefs + @'
-
-$ErrorActionPreference = 'Stop'
-Set-StrictMode -Version 2.0
-# Die Funktionen verwenden $script:...; im Runspace liegen die Werte global -> in Skript-Scope holen
-$script:TcSync = $TcSync; $script:TcRoot = $TcRoot; $script:TcCacheDir = $TcCacheDir
-$script:TcLogDir = $TcLogDir; $script:TcLogFile = $TcLogFile
-try { $TcSync.Summary = Invoke-TcBuild -Cfg $args[0] }
-catch { $TcSync.Error = $_.Exception.Message; Write-TcLog ("ABBRUCH: " + $_.Exception.Message + " (" + $_.InvocationInfo.PositionMessage + ")") 'ERROR' }
-finally { $TcSync.Done = $true }
-'@).AddArgument($cfg)
+        $bg = Start-TcBuildRunspace -Cfg $cfg -VhdxPath $VhdxPath -VhdxSizeGB $VhdxSizeGB
         $script:TcBusy = $true
         foreach ($c in $btnBuild, $btnClose, $cbDisk, $btnRefresh, $chkCisco) { $c.Enabled = $false }
-        $script:TcHandle = $ps.BeginInvoke(); $script:TcPs = $ps
+        $script:TcHandle = $bg.Handle; $script:TcPs = $bg.Ps
         $timer.Start()
     })
 
@@ -1299,6 +1307,15 @@ if ($NoGui) {
         $d = Get-TcUsbDisks -IncludeExternalHdd | Where-Object Number -eq $cfg.DiskNumber
         if (-not $d) { Write-TcLog "Datentraeger $($cfg.DiskNumber) ist kein USB-Datentraeger." 'ERROR'; exit 2 }
         $cfg.DiskSizeBytes = $d.SizeBytes
+    }
+    if ($env:TC_BUILD_VIA_RUNSPACE -eq '1') {
+        # Test des Fenster-Wegs: gleicher Hintergrund-Runspace wie im Fenster
+        $bg = Start-TcBuildRunspace -Cfg $cfg -VhdxPath $VhdxPath -VhdxSizeGB $VhdxSizeGB
+        while (-not $bg.Sync.Done) { Start-Sleep -Milliseconds 500; $l = $null; while ($bg.Sync.Log.TryDequeue([ref]$l)) { Write-Host $l } }
+        try { $bg.Ps.EndInvoke($bg.Handle) } catch { }
+        $bg.Ps.Runspace.Close(); $bg.Ps.Dispose()
+        if ($bg.Sync.Error) { exit 1 }
+        Write-Host "`n$($bg.Sync.Summary)" -ForegroundColor Green; exit 0
     }
     try { $summary = Invoke-TcBuild -Cfg $cfg; Write-Host "`n$summary" -ForegroundColor Green; exit 0 }
     catch { Write-TcLog "ABBRUCH: $($_.Exception.Message)" 'ERROR'; exit 1 }

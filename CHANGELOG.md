@@ -2,6 +2,11 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.5 (2026-12-10)
+
+- Intern: Der Hintergrund-Bau des Fensters ist eine eigene Funktion. Der automatische Testbau kann
+  denselben Weg gehen, damit wird der Bau im Fenster jetzt mitgetestet (Installation erfolgreich).
+
 ## v0.3.4 (2026-12-10)
 
 - **Behoben:** v0.3.3 startete gar nicht (Syntaxfehler durch einen Kommentar mitten in einer Zeile).

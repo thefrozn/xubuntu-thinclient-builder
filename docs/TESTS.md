@@ -99,6 +99,15 @@ ist v0.3.2 noch nicht getestet.
   Die Medienprüfung des Installers meldet `skip`; die gekürzte Prüfsummenliste stört also nicht.
 - Den kompletten Stick-Bau auf einem PC mit FIPS-Modus hat noch niemand gemacht (die Test-VM hat keinen Stick).
 
+### Stick-Bau über den Fenster-Weg (v0.3.4/v0.3.5)
+
+- Der Bau lief im selben Hintergrund-Runspace wie im Fenster (Testschalter `TC_BUILD_VIA_RUNSPACE=1`),
+  auch über die Stelle, an der v0.3.2 im Fenster abbrach.
+- Installation vom Stick (UEFI + Secure Boot): erfolgreich, Stick-Prüfung OK, Geheimnis-Prüfung OK.
+  Dauer diesmal ca. 29 Minuten; während der Installation ist zeitweise der Live-Desktop zu sehen.
+- Neue automatische Tests: jede PowerShell-Datei ohne Syntaxfehler; der Hintergrund-Bau bekommt jede
+  benötigte Funktion (beide mit Gegenprobe).
+
 ### Nur-Lesen-Modus und Terminal-Sperre (UEFI + Secure Boot)
 
 - Platte schreibgeschützt, Testdatei nach Neustart weg, Aus- und Einschalten per Befehl mit Neustart.
