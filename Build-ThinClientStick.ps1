@@ -56,7 +56,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.1' }
+function Get-TcVersion { '0.3.2' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -236,6 +236,14 @@ function Write-TcLfFile {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $Text = $Text -replace "`r`n", "`n"
     [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Remove-TcMd5Entry {
+    <# Entfernt die Zeile einer Datei aus md5sum.txt ("<32 hex>  ./pfad"); der Rest bleibt unveraendert. #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][string]$RelPath)
+    $lines = $Text -split "`r?`n"
+    $keep = @($lines | Where-Object { $_ -notmatch ('^[0-9a-fA-F]{32}\s+' + [regex]::Escape($RelPath) + '\s*$') })
+    return ($keep -join "`n")
 }
 
 function Copy-TcLfFile {
@@ -818,12 +826,12 @@ function Invoke-TcBuild {
         $grub = (Get-Content -LiteralPath (Join-Path $src 'grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', $buildId).Replace('@@PROTECT_INSTALLED@@', $(if ($Cfg.ProtectInstalled) { '1' } else { '0' }))
         $grubPath = Join-Path $boot 'boot\grub\grub.cfg'
         Write-TcLfFile -Path $grubPath -Text $grub
-        # md5sum.txt aktualisieren, damit die Medienpruefung nicht anschlaegt
+        # md5sum.txt: Zeile fuer die geaenderte grub.cfg entfernen, damit die Medienpruefung nicht
+        # anschlaegt. Kein MD5 berechnen: Mit FIPS-Modus (Firmen-PCs) wirft .NET bei MD5 eine
+        # Ausnahme (Rueckmeldung 2026-12-10, "nicht Teil der FIPS-ueberprueften ... Algorithmen").
         $md5Path = Join-Path $boot 'md5sum.txt'
         if (Test-Path -LiteralPath $md5Path) {
-            $md5 = (Get-FileHash -LiteralPath $grubPath -Algorithm MD5).Hash.ToLowerInvariant()
-            $md5Text = ([IO.File]::ReadAllText($md5Path)) -replace '(?m)^[0-9a-f]{32}(\s+\./boot/grub/grub\.cfg)\r?$', "$md5`$1"
-            Write-TcLfFile -Path $md5Path -Text $md5Text
+            Write-TcLfFile -Path $md5Path -Text (Remove-TcMd5Entry -Text ([IO.File]::ReadAllText($md5Path)) -RelPath './boot/grub/grub.cfg')
         }
 
         $pkgs = @('openssh-server', 'unattended-upgrades', 'zenity', 'x11-xserver-utils')

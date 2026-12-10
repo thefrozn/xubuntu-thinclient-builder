@@ -9,10 +9,10 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/anmeldung.png">
-  <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in vier Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Die Anmeldung am Firmen-PC erscheint von selbst. 3. Benutzername und Passwort eingeben, Enter. 4. Der Windows-Desktop öffnet sich im Vollbild.">
+  <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.3.1: Start mit einer Zeile, Benutzername merken oder automatisch anmelden. [Changelog](CHANGELOG.md)
+Neu in v0.3.2: läuft auch auf Firmen-PCs mit FIPS-Modus; Start mit einer Zeile. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
@@ -42,6 +42,15 @@ Weitere Wege: siehe [Installation](docs/INSTALLATION.md)
 - Dein Stick sammelt für jedes Gerät einen Report und einen SSH-Zugang per Doppelklick.
 - Deine fertigen Geräte sind vor einer versehentlichen Neuinstallation geschützt.
 - Dein VPN mit Cisco Secure Client startet auf Wunsch vor der Anmeldung (noch ungetestet).
+
+## Galerie
+
+Mit Remmina statt FreeRDP: Der Benutzer ist vorgegeben, man tippt nur das Passwort.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/anmeldung-remmina.png">
+  <img src="docs/bilder/anmeldung-remmina.gif" width="640" alt="Ablauf mit Remmina in vier Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Remmina startet von selbst und fragt nach dem Zertifikat. 3. Der Benutzername max ist vorgegeben, nur das Passwort wird eingegeben. 4. Der Windows-Desktop öffnet sich im Vollbild.">
+</picture>
 
 ## Mehr erfahren
 

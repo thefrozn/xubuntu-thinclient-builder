@@ -25,6 +25,7 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 
 | Problem | Ursache / Lösung |
 |---|---|
+| Abbruch „Diese Implementation ist nicht Teil der FIPS-überprüften kryptographischen Algorithmen“ | Auf dem PC ist der FIPS-Modus eingeschaltet (Firmenrichtlinie). Bis v0.3.1 hat das Skript an einer Stelle MD5 benutzt, das im FIPS-Modus verboten ist. Ab v0.3.2 behoben, einfach die neue Version nehmen (Schnellstart-Zeile lädt sie). |
 | „… kann nicht geladen werden … ist nicht digital signiert“ | Eine Gruppenrichtlinie legt die Ausführungsrichtlinie fest und hat Vorrang vor `-ExecutionPolicy Bypass`. Lösung je nach Richtlinie: [Windows blockiert das Skript](INSTALLATION.md#windows-blockiert-das-skript). |
 | Stick erscheint nicht in der Liste | Es werden nur USB-Wechseldatenträger angezeigt. Manche Sticks melden sich als Festplatte: dann „Auch externe USB-Festplatten anzeigen“ anhaken und **genau** prüfen. |
 | „Stick zu klein: mindestens … GB noetig.“ | Größeren Stick nehmen (mindestens 8 GB). |

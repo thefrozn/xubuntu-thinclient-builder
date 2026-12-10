@@ -73,8 +73,10 @@ ist v0.2.0 noch nicht getestet.
   (zählt zur Kontosperre). Jetzt wird ohne Passwort nicht verbunden (automatischer Test; auf dem
   Gerät noch nicht nachgetestet).
 - „Benutzername merken“ ist nur automatisch getestet (gleiche Fenster wie oben).
-- Kein Screenshot: Der Test lief mit echter Adresse und echtem Kontonamen. Beim nächsten Lauf mit
-  Platzhaltern.
+- Zweiter Lauf mit Platzhaltern (`firmen-pc.local`, Konto „Max Muster“): Gerät einschalten →
+  Windows-Desktop ohne eine einzige Eingabe.
+
+![Automatische Anmeldung: Windows zeigt „Willkommen, Max Muster“, ohne Eingabe am Thin Client](bilder/anmeldung.png)
 
 ### UEFI + Secure Boot · Remmina · Windows 11 mit NLA
 
@@ -83,6 +85,10 @@ ist v0.2.0 noch nicht getestet.
 - Richtiges Passwort → Windows-Sitzung, Maus und deutsche Tastatur funktionieren.
 - Abmelden oder „Schließen“ → Anmeldung startet von vorn.
 - Unterschied zu FreeRDP: Remmina fragt nach jedem Neustart einmal nach dem Server-Zertifikat.
+- v0.3.1, „Benutzername fest“ (`max`, Server `firmen-pc.local`): Remmina zeigt den Benutzer
+  vorbelegt, Passwort eintippen, Enter → Windows-Desktop.
+
+![Remmina: Benutzer max vorgegeben, nur das Passwort eingeben](bilder/anmeldung-remmina.png)
 
 ### Nur-Lesen-Modus und Terminal-Sperre (UEFI + Secure Boot)
 

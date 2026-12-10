@@ -2,6 +2,14 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.2 (2026-12-10)
+
+- **Behoben:** Auf PCs mit FIPS-Modus (Firmenrichtlinie) brach der Stick-Bau bei „Schreibe GRUB- und
+  Autoinstall-Konfiguration“ ab („nicht Teil der FIPS-überprüften … Algorithmen“). Das Skript
+  benutzt kein MD5 mehr; unter FIPS getestet.
+- Hauptbild neu: automatische Anmeldung ohne Eingabe. Neu im README: Galerie mit der Anmeldung über
+  Remmina (Benutzer vorgegeben).
+
 ## v0.3.1 (2026-12-10)
 
 - **Neu:** Schnellstart mit einer Zeile in Eingabeaufforderung oder PowerShell: lädt die neueste

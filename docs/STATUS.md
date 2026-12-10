@@ -360,8 +360,22 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     über die API, ZIP nach `%USERPROFILE%\Downloads`, SHA-256 gegen GitHubs `digest`, entpacken, Startdatei.
     Lehre: `Invoke-RestMethod` gibt ein JSON-Array als EIN Pipeline-Objekt → erst zuweisen.
   - Startzeile in cmd und PowerShell identisch geprüft. Lokal mit v0.3.0-ZIP getestet (PS 5.1/7).
-  - Offen: GIFs (FreeRDP auto, Remmina fest) – abgebrochen, Windows-VM zurückgesetzt.
+  - GIFs neu (siehe unten).
   - **Fehler beim Auftraggeber (Foto):** `irm … | iex` brach ab („Ausdruck nach ',' fehlt“). Ursache: BOM in
     schnellstart.ps1 → `irm` liefert U+FEFF vor `#` → erste Zeile kein Kommentar. Mein Test hatte mit
     `Get-Content -Raw` gearbeitet, das den BOM entfernt. Behoben: Datei ohne BOM; Test führt den Kopf per
     Invoke-Expression wie `irm` aus (Gegenprobe mit BOM schlägt fehl). Lehre: Download-Wege echt testen.
+- **GIFs neu** (Auftraggeber 2026-12-10: „mach das gif … neu mit auto rdp login … mach ein zweites mit
+  remina“): Hauptbild `anmeldung.gif` = FreeRDP + automatische Anmeldung (einschalten → „Willkommen,
+  Max Muster“ → Desktop, ohne Eingabe). Galerie: `anmeldung-remmina.gif` (Benutzer fest, Zertifikatsfrage,
+  nur Passwort). Windows-Testziel: FIRMEN-PC, Konto max/„Max Muster“ (Zufallspasswort, nur DPAPI lokal),
+  einfarbig, DisableLogonBackgroundImage; Wetter-Widget zeigte echtes Ortswetter → Paket WebExperience
+  entfernt (Richtlinie Dsh und TaskbarDa sind geschützt). Erste Anmeldung öffnet Startmenü mit Fremdlogos →
+  immer erst die zweite Anmeldung aufnehmen. Lehre: Fertig-Datei vor `schtasks /run` löschen, sonst
+  liest die Warteschleife die alte (ein Stick wurde mit alter Konfiguration gebaut).
+- **v0.3.2: FIPS** (Rückmeldung 2026-12-10, Foto: Abbruch „Ausnahme beim Aufrufen von .ctor … nicht Teil
+  der FIPS-überprüften kryptographischen Algorithmen“ bei „Schreibe GRUB- und Autoinstall-Konfiguration“):
+  `Get-FileHash -Algorithm MD5` für md5sum.txt. Jetzt: Zeile `./boot/grub/grub.cfg` aus md5sum.txt
+  entfernen (`Remove-TcMd5Entry`), kein MD5. Test-BuildFunctions verbietet MD5/SHA1/RIPEMD im Build-Skript
+  und Schnellstart. Echt geprüft auf der Windows-Test-VM mit `FipsAlgorithmPolicy=1` (danach Snapshot zurück):
+  MD5 wirft genau die Meldung; SHA-512-crypt (Drepper-Testvektor), Salt, SHA-256 laufen.

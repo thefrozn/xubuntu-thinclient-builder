@@ -206,7 +206,19 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.1' ((Get-TcVersion) -eq '0.3.1')
+Check 'Version 0.3.2' ((Get-TcVersion) -eq '0.3.2')
+
+# FIPS-Modus (Firmen-PCs): .NET wirft bei MD5/SHA1/RIPEMD -> im Build-Skript und Schnellstart verboten
+foreach ($f in 'Build-ThinClientStick.ps1', 'schnellstart.ps1') {
+    $code = [IO.File]::ReadAllText((Join-Path $root $f))
+    $bad = [regex]::Matches($code, '(?i)-Algorithm\s+(MD5|SHA1|RIPEMD160)|\b(MD5|SHA1|RIPEMD160)(\.Create|CryptoServiceProvider|Managed|Cng)\b')
+    Check "${f}: keine in FIPS-Modus verbotenen Hashverfahren" ($bad.Count -eq 0) (($bad | ForEach-Object Value) -join ', ')
+}
+$md5in = "0123456789abcdef0123456789abcdef  ./casper/vmlinuz`r`nfedcba9876543210fedcba9876543210  ./boot/grub/grub.cfg`r`n00000000000000000000000000000000  ./boot/grub/grub.cfg.bak`n"
+$md5out = Remove-TcMd5Entry -Text $md5in -RelPath './boot/grub/grub.cfg'
+Check 'md5sum.txt: grub.cfg-Zeile entfernt' ($md5out -notmatch 'grub\.cfg\s*(\n|$)')
+Check 'md5sum.txt: andere Zeilen bleiben (auch grub.cfg.bak)' ($md5out -match '\./casper/vmlinuz' -and $md5out -match 'grub\.cfg\.bak')
+Check 'md5sum.txt: LF-Zeilenenden' ($md5out -notmatch "`r")
 
 # 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
 #     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den
