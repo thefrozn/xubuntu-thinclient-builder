@@ -1,10 +1,10 @@
 # Tests
 
-Was getestet ist, in welcher Konstellation, und was nicht. Stand: v0.2.0 (Dezember 2026).
+Was getestet ist, in welcher Konstellation, und was nicht. Stand: v0.3.2 (Dezember 2026).
 Begriffe: [Glossar](GLOSSAR.md).
 
 **Wichtig:** Alle Installationstests liefen in virtuellen Maschinen. Auf echter Thin-Client-Hardware
-ist v0.2.0 noch nicht getestet.
+ist v0.3.2 noch nicht getestet.
 
 ## Testumgebung
 
@@ -89,6 +89,15 @@ ist v0.2.0 noch nicht getestet.
   vorbelegt, Passwort eintippen, Enter → Windows-Desktop.
 
 ![Remmina: Benutzer max vorgegeben, nur das Passwort eingeben](bilder/anmeldung-remmina.png)
+
+### Stick-Bau unter FIPS-Modus (v0.3.2)
+
+- Windows-VM mit eingeschaltetem FIPS-Modus (`FipsAlgorithmPolicy`): Der Code bis v0.3.1 bricht mit
+  „nicht Teil der FIPS-überprüften kryptographischen Algorithmen“ ab (MD5), wie auf einem Firmen-PC gemeldet.
+- Unter FIPS laufen: Passwort-Hash SHA-512-crypt (offizieller Testvektor), Zufalls-Salt, SHA-256-Prüfung.
+- Stick mit v0.3.2 gebaut und installiert (UEFI + Secure Boot): Installation erfolgreich, Stick-Prüfung OK.
+  Die Medienprüfung des Installers meldet `skip`; die gekürzte Prüfsummenliste stört also nicht.
+- Den kompletten Stick-Bau auf einem PC mit FIPS-Modus hat noch niemand gemacht (die Test-VM hat keinen Stick).
 
 ### Nur-Lesen-Modus und Terminal-Sperre (UEFI + Secure Boot)
 

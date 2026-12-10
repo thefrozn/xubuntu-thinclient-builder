@@ -379,3 +379,5 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   entfernen (`Remove-TcMd5Entry`), kein MD5. Test-BuildFunctions verbietet MD5/SHA1/RIPEMD im Build-Skript
   und Schnellstart. Echt geprüft auf der Windows-Test-VM mit `FipsAlgorithmPolicy=1` (danach Snapshot zurück):
   MD5 wirft genau die Meldung; SHA-512-crypt (Drepper-Testvektor), Salt, SHA-256 laufen.
+  - Installationstest v0.3.2 (UEFI + Secure Boot): erfolgreich. `casper-md5check` meldet `skip`, die
+    Medienprüfung läuft beim Autoinstall gar nicht → gekürzte md5sum.txt ohne Wirkung. TESTS.md nachgetragen.
