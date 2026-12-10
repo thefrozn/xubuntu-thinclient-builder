@@ -1,8 +1,9 @@
-﻿# Schnellstart: laedt die neueste Version (Release-ZIP) von GitHub, prueft die Pruefsumme,
+# Schnellstart: laedt die neueste Version (Release-ZIP) von GitHub, prueft die Pruefsumme,
 # entpackt sie in den Ordner "Downloads" und startet Stick-erstellen.cmd.
 # Aufruf (in cmd oder PowerShell):
 #   powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
-# Nur ASCII: Die Datei wird per Invoke-Expression ausgefuehrt, nicht als Skriptdatei.
+# Nur ASCII und OHNE BOM: Die Datei wird per Invoke-Expression ausgefuehrt. Ein BOM kaeme als Zeichen
+# U+FEFF an, dann ist die erste Kommentarzeile kein Kommentar mehr (Fehler beim Auftraggeber 2026-12-10).
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'

@@ -16,6 +16,8 @@ Umgebungsdetails.
 - Sprache gegenüber dem Auftraggeber: Deutsch.
 - `Build-ThinClientStick.ps1` muss mit **Windows PowerShell 5.1** laufen (kein `??`, kein `?.`,
   kein Ternary) und als **UTF-8 mit BOM** gespeichert sein, sonst sind die Umlaute kaputt.
+  **Ausnahme:** `schnellstart.ps1` ist reines ASCII **ohne BOM**. Sie läuft per `irm | iex`; ein BOM
+  käme als U+FEFF an, und die erste Kommentarzeile wäre kein Kommentar mehr (Test-StartCmd prüft das).
 - Alles, was auf Linux läuft (`src/**`), muss **LF**-Zeilenenden haben. Das ist in
   `.gitattributes` festgelegt, und das Build-Skript normalisiert zusätzlich.
 - Passwörter nie im Klartext auf den Stick, nur SHA-512-crypt. **Einzige Ausnahme:** die

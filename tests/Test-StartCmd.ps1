@@ -44,8 +44,13 @@ Check 'INSTALLATION.md hat den Abschnitt aus dem Hinweis' ($inst -match '(?m)^##
 # Schnellstart: Datei vorhanden, nur ASCII (wird per iex ausgefuehrt), Zeile in README/INSTALLATION gleich
 $qs = Join-Path $root 'schnellstart.ps1'
 $qb = [IO.File]::ReadAllBytes($qs)
-$qnon = @($qb[3..($qb.Length - 1)] | Where-Object { $_ -gt 127 }).Count
-Check 'schnellstart.ps1: nur ASCII nach dem BOM' ($qnon -eq 0) "$qnon Bytes > 127"
+$qnon = @($qb | Where-Object { $_ -gt 127 }).Count
+Check 'schnellstart.ps1: nur ASCII, ohne BOM (BOM bricht irm | iex)' ($qnon -eq 0) "$qnon Bytes > 127"
+# Wie irm es liefert (UTF-8 dekodiert, ein BOM bliebe als U+FEFF stehen) ausfuehren, ohne den Download-Teil
+$sim = [Text.Encoding]::UTF8.GetString($qb)
+$sim = $sim.Substring(0, $sim.IndexOf('& {')) + "'IEX-OK'"
+$simOut = try { Invoke-Expression $sim } catch { $_.Exception.Message }
+Check 'schnellstart.ps1 laeuft per Invoke-Expression an (Kopfzeilen)' ($simOut -eq 'IEX-OK') "$simOut"
 $line = 'powershell -c "[Net.ServicePointManager]::SecurityProtocol=''Tls12''; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"'
 foreach ($f in 'README.md', 'docs\INSTALLATION.md', 'schnellstart.ps1') {
     Check "Schnellstart-Zeile in $f" ([IO.File]::ReadAllText((Join-Path $root $f)).Contains($line))

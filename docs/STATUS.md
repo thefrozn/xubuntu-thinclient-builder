@@ -361,3 +361,7 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     Lehre: `Invoke-RestMethod` gibt ein JSON-Array als EIN Pipeline-Objekt → erst zuweisen.
   - Startzeile in cmd und PowerShell identisch geprüft. Lokal mit v0.3.0-ZIP getestet (PS 5.1/7).
   - Offen: GIFs (FreeRDP auto, Remmina fest) – abgebrochen, Windows-VM zurückgesetzt.
+  - **Fehler beim Auftraggeber (Foto):** `irm … | iex` brach ab („Ausdruck nach ',' fehlt“). Ursache: BOM in
+    schnellstart.ps1 → `irm` liefert U+FEFF vor `#` → erste Zeile kein Kommentar. Mein Test hatte mit
+    `Get-Content -Raw` gearbeitet, das den BOM entfernt. Behoben: Datei ohne BOM; Test führt den Kopf per
+    Invoke-Expression wie `irm` aus (Gegenprobe mit BOM schlägt fehl). Lehre: Download-Wege echt testen.
