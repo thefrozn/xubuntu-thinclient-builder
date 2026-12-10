@@ -18,7 +18,11 @@ Umgebungsdetails.
   kein Ternary) und als **UTF-8 mit BOM** gespeichert sein, sonst sind die Umlaute kaputt.
 - Alles, was auf Linux läuft (`src/**`), muss **LF**-Zeilenenden haben. Das ist in
   `.gitattributes` festgelegt, und das Build-Skript normalisiert zusätzlich.
-- Passwörter nie im Klartext auf den Stick, nur SHA-512-crypt.
+- Passwörter nie im Klartext auf den Stick, nur SHA-512-crypt. **Einzige Ausnahme:** die
+  automatische RDP-Anmeldung (Auftraggeber 2026-12-10: „mach option 1,2 und 3 wählbar“, nach
+  Hinweis auf das Risiko). Nur wenn ausdrücklich gewählt; Windows-Passwort Base64 in
+  `autoinstall\rdp-autologin` bzw. `/etc/thinclient/rdp-autologin` (0640 root:user), nie in
+  `thinclient.conf` und nie in einer Shell-Variable der Installationsskripte (Bash-Trace).
 - Nach jedem Arbeitsschritt `docs/STATUS.md` aktualisieren.
 - Commits: Autor ist `thefrozn`. Remote: `github.com/thefrozn/xubuntu-thinclient-builder` (öffentlich).
 - `gh` liegt unter `C:\Program Files\GitHub CLI\gh.exe`, falls es nicht im PATH ist.

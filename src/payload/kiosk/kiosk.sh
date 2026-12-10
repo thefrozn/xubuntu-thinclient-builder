@@ -168,21 +168,81 @@ prepare_connection() {
 # ---------------------------------------------------------------------------
 # RDP
 # ---------------------------------------------------------------------------
-rdp_freerdp() {
-    local creds u p rc start
+# RDP-Anmeldung (TC_RDP_LOGIN, beim Stick-Bau gewaehlt):
+#   manual    Benutzername und Passwort eingeben (Standard fuer alte Installationen)
+#   remember  letzten erfolgreichen Benutzernamen merken -> nur Passwort eingeben
+#   fixed     Benutzername fest (TC_RDP_USER) -> nur Passwort eingeben
+#   auto      Benutzername fest, Passwort gespeichert (RDP_PWFILE) -> ohne Dialog verbinden
+RDP_PWFILE="${TC_KIOSK_PWFILE:-/etc/thinclient/rdp-autologin}"
+LAST_USER="$HOME/.config/thinclient/rdp-benutzer"
+AUTO_OFF="${XDG_RUNTIME_DIR:-/tmp}/thinclient-auto-aus"       # nach Fehlschlag: bis Neustart kein Auto
+AUTO_PAUSE="${XDG_RUNTIME_DIR:-/tmp}/thinclient-auto-pause"   # nach Abmelden: erst auf Klick wieder
+OTHER_USER="Anderer Benutzer"
+
+rdp_login_mode() {
+    case "${TC_RDP_LOGIN:-manual}" in remember|fixed|auto) echo "$TC_RDP_LOGIN" ;; *) echo manual ;; esac
+}
+
+# Vorbelegter Benutzer (fest oder gemerkt), sonst leer
+known_user() {
+    case "$(rdp_login_mode)" in
+        fixed|auto) printf '%s' "${TC_RDP_USER:-}" ;;
+        remember)   [ -f "$LAST_USER" ] && head -n1 "$LAST_USER" ;;
+    esac
+}
+
+# Zugangsdaten ermitteln -> U, P, AUTO (1 = gespeichertes Passwort). Rueckgabe 2 = abgebrochen.
+get_credentials() {
+    local ku out rc
+    U=""; P=""; AUTO=0
+    if [ "$(rdp_login_mode)" = auto ] && [ -n "${TC_RDP_USER:-}" ] && [ ! -e "$AUTO_OFF" ]; then
+        if [ -r "$RDP_PWFILE" ] && P="$(base64 -d "$RDP_PWFILE" 2>/dev/null)" && [ -n "$P" ]; then
+            if [ -e "$AUTO_PAUSE" ]; then
+                # Nach dem Abmelden nicht sofort wieder verbinden, sonst kommt man nie heraus
+                zenity --question --width=380 --title="Firmen-PC: $(rdp_host)" \
+                    --text="Die Verbindung zum Firmen-PC wurde beendet." \
+                    --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null || { P=""; return 2; }
+                rm -f "$AUTO_PAUSE"
+            fi
+            U="$TC_RDP_USER"; AUTO=1; return 0
+        fi
+        P=""
+        log "Automatische Anmeldung: Passwortdatei fehlt oder ist leer -> Anmeldedialog"
+    fi
+    ku="$(known_user)"
+    if [ -n "$ku" ]; then
+        # Nur Passwort; zenity kann kein Feld vorbelegen (4.2.1, password.c), daher Benutzer im Titel.
+        # --extra-button gibt seine Beschriftung aus (Exit 1, wie Abbrechen).
+        out="$(zenity --password --title="Firmen-PC: $(rdp_host) – Anmelden als $ku" \
+            --ok-label="Verbinden" --cancel-label="Abbrechen" --extra-button="$OTHER_USER" 2>/dev/null)"; rc=$?
+        if [ "$rc" -eq 0 ]; then
+            # Leeres Passwort nicht schicken: Jeder Fehlversuch zaehlt in Windows zur Kontosperre
+            # (VM-Test 2026-12-10: Klick auf "Verbinden" ohne Eingabe -> Ereignis 4625)
+            [ -n "$out" ] || { log "Kein Passwort eingegeben - keine Verbindung"; return 2; }
+            U="$ku"; P="$out"; return 0
+        fi
+        [ "$out" = "$OTHER_USER" ] || return 2
+    fi
     # zenity --password --username statt --forms: Nur hier schickt Enter im Passwortfeld den Dialog
     # ab (zenity 4.2.1: gtk_entry_set_activates_default, password.c; --forms kennt das nicht).
     # Ausgabe "benutzer|passwort" -> am ERSTEN "|" trennen (Windows-Benutzernamen enthalten kein "|",
     # das Passwort darf es enthalten). Text im Dialog ist fest; der Server steht im Titel.
-    creds="$(zenity --password --username --title="Firmen-PC: $(rdp_host)" \
-        --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null)" \
-        || { log "Anmeldung abgebrochen"; return 2; }
-    u="${creds%%|*}"; p="${creds#*|}"
-    [ -n "$u" ] || return 2
+    out="$(zenity --password --username --title="Firmen-PC: $(rdp_host)" \
+        --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null)" || return 2
+    U="${out%%|*}"; P="${out#*|}"
+    [ -n "$U" ] || return 2
+    [ -n "$P" ] || { log "Kein Passwort eingegeben - keine Verbindung"; return 2; }
+    return 0
+}
+
+rdp_freerdp() {
+    local u p rc start
+    get_credentials || { P=""; log "Anmeldung abgebrochen"; return 2; }
+    u="$U"; p="$P"; P=""
     # Server kurz vor dem Start noch einmal pruefen. Ohne das haengt xfreerdp3 bei einem
     # ausgefallenen Server bis zu ~1 min ohne jede Rueckmeldung (Test 2026-12-09).
     if ! rdp_reachable; then
-        unset p creds
+        unset p
         log "RDP-Server $(rdp_host):$(rdp_port) beim Verbinden nicht erreichbar"
         # Ohne Cisco zeigt die Schleife (--loop) gleich "Warte auf Firmen-PC". Mit Cisco oder beim
         # Desktop-Symbol (--once) kaeme sonst keine Rueckmeldung -> hier erklaeren.
@@ -201,24 +261,41 @@ rdp_freerdp() {
     if [ -n "${TC_RDP_DOMAIN:-}" ] && [[ "$u" != *\\* ]] && [[ "$u" != *@* ]]; then
         args+=("/d:${TC_RDP_DOMAIN}")
     fi
-    log "Starte xfreerdp3 zu $TC_RDP_SERVER als $u"
+    log "Starte xfreerdp3 zu $TC_RDP_SERVER als $u$([ "$AUTO" = 1 ] && echo ' (automatische Anmeldung)')"
     start=$(date +%s)
     # Argumente per stdin (ein Argument pro Zeile) -> Passwort nicht in der Prozessliste sichtbar
     printf '%s\n' "${args[@]}" | xfreerdp3 /args-from:stdin >> "$LOGF" 2>&1
     rc=$?
-    unset p creds args
+    unset p args
     log "xfreerdp3 beendet (Code $rc)"
     if [ "$rc" -ne 0 ] && [ $(( $(date +%s) - start )) -lt 20 ]; then
-        zenity --error --width=420 --timeout=10 --title="Firmen-PC" \
-            --text="Verbindung fehlgeschlagen (Code $rc).\nBenutzername/Passwort prüfen." 2>/dev/null
+        if [ "$AUTO" = 1 ]; then
+            # Nicht wiederholen: ein falsches gespeichertes Passwort koennte das Konto sperren
+            touch "$AUTO_OFF"
+            log "Automatische Anmeldung fehlgeschlagen (Code $rc) -> bis zum Neustart Anmeldedialog"
+            zenity --error --width=460 --timeout=20 --title="Firmen-PC" \
+                --text="Automatische Anmeldung fehlgeschlagen (Code $rc).\nWurde das Windows-Passwort geändert?\n\nBitte selbst anmelden und der IT Bescheid geben." 2>/dev/null
+        else
+            zenity --error --width=420 --timeout=10 --title="Firmen-PC" \
+                --text="Verbindung fehlgeschlagen (Code $rc).\nBenutzername/Passwort prüfen." 2>/dev/null
+        fi
+        return 0
     fi
+    # Erfolgreich angemeldet
+    if [ "$(rdp_login_mode)" = remember ]; then
+        mkdir -p "$(dirname "$LAST_USER")" && printf '%s\n' "$u" > "$LAST_USER" && chmod 600 "$LAST_USER"
+    fi
+    [ "$AUTO" = 1 ] && touch "$AUTO_PAUSE"
     return 0
 }
 
 rdp_remmina() {
     local prof="$HOME/.local/share/remmina/firmen-pc.remmina"
     mkdir -p "$(dirname "$prof")" "$HOME/.config/remmina"
-    # Benutzer/Passwort leer -> Remmina fragt selbst danach.
+    # Passwort leer -> Remmina fragt selbst danach. Benutzer nur bei "fest" vorbelegt
+    # (Merken und automatische Anmeldung gibt es nur mit FreeRDP).
+    local ruser=""
+    [ "$(rdp_login_mode)" = fixed ] && ruser="${TC_RDP_USER:-}"
     cat > "$prof" <<EOF
 [remmina]
 name=Firmen-PC
@@ -226,7 +303,7 @@ group=
 protocol=RDP
 server=${TC_RDP_SERVER}
 domain=${TC_RDP_DOMAIN:-}
-username=
+username=${ruser}
 password=
 viewmode=4
 multimon=1

@@ -216,10 +216,27 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     Untertiteln 1–4, 143 KB. Antwort an den Auftraggeber: Die RDP-Anmeldung **erscheint** automatisch,
     Benutzername/Passwort tippt der Mitarbeiter (bewusst nicht gespeichert).
   - Backup der alten Historie im Scratchpad gelöscht (Auftraggeber: „ja“).
+  - (siehe unten: v0.3.0)
   - Stick-Bau aus der entpackten Release-ZIP (mit Zone.Identifier, entsperrt per Startdatei-Zeile)
     erfolgreich, Version 0.2.1 auf dem Stick. **Veröffentlicht** als Vorabversion mit Anhang
     `xubuntu-thinclient-builder-v0.2.1.zip`. Hinweis: `releases/latest` führt zur Release-Liste,
     solange alle Versionen Vorabversionen sind (GitHub kennt dann kein „Latest“).
+- **v0.3.0: RDP-Anmeldung wählbar** (Auftraggeber 2026-12-10: „mach option 1,2 und 3 wählbar bei
+  der installations stick erstellung“, nach Hinweis auf das Risiko von Option 3):
+  `RdpLogin` manual | remember (Standard, mit Remmina manual) | fixed | auto, `RdpUser`, `RdpPassword`.
+  - zenity 4.2.1 kann kein Feld vorbelegen (Quellcode geprüft) → bekannter Benutzer im Titel,
+    `zenity --password --extra-button="Anderer Benutzer"`; im VM-Test bestätigt (Knopf, Enter = Verbinden).
+  - Passwort (auto): Base64 in `autoinstall\rdp-autologin` → `/etc/thinclient/rdp-autologin`
+    (0640 root:user), nie in thinclient.conf/Shell-Variablen (Bash-Trace); check_secrets sucht es
+    (klar + Base64), leere Musterzeilen werden entfernt (sonst löscht grep -F alle Logs; Test mit Gegenprobe).
+  - Auto: nach Fehlschlag nur 1 Versuch bis Neustart (`$XDG_RUNTIME_DIR/thinclient-auto-aus`), nach
+    Abmelden Rückfrage „Verbinden“ (`thinclient-auto-pause`). Gemerkter Name: `~/.config/thinclient/rdp-benutzer`
+    (im Nur-Lesen-Modus nach Neustart weg).
+  - Remmina: nur manual/fixed (Benutzer im Profil). GUI schaltet Felder um; Warnung bei „automatisch“.
+  - VM-Test (UEFI, FreeRDP, Windows NLA, auto): siehe TESTS.md. Dabei gefunden: leeres Passwort hat
+    verbunden (Fehlversuch → Kontosperre) → behoben, nur automatisch getestet.
+  - Lehre: `sed -i` in Git Bash macht aus CRLF-Dateien LF → für .ps1 nur PowerShell/Edit-Tool.
+  - Offen: Release v0.3.0 (Freigabe Auftraggeber), Screenshot mit Platzhaltern.
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):

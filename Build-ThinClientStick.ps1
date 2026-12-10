@@ -19,6 +19,8 @@
     Ohne Fenster bauen; Werte kommen aus -ConfigFile (JSON). Fuer Tests/Automatisierung.
 .PARAMETER ConfigFile
     JSON mit DiskNumber, RdpServer, RdpDomain, RdpClient (freerdp|remmina),
+    RdpLogin (manual|remember|fixed|auto; Standard remember, mit Remmina manual), RdpUser (bei
+    fixed/auto), RdpPassword (nur auto - Klartext in der JSON-Datei!),
     AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, ProtectInstalled (true/false),
     LockTerminal (true/false, Standard true), ReadOnlyMode (true/false, Standard false), CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
     VpnAddress, CiscoPackage, CiscoProfile.
@@ -54,7 +56,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.2.1' }
+function Get-TcVersion { '0.3.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -613,6 +615,8 @@ function New-TcConfText {
         "TC_RDP_SERVER=$(& $q $Cfg.RdpServer)",
         "TC_RDP_DOMAIN=$(& $q $Cfg.RdpDomain)",
         "TC_RDP_CLIENT=$(& $q $Cfg.RdpClient)",
+        "TC_RDP_LOGIN=$(& $q (Get-TcRdpLogin $Cfg))",
+        "TC_RDP_USER=$(& $q $(if ((Get-TcRdpLogin $Cfg) -in 'fixed', 'auto') { Get-TcCfgValue $Cfg 'RdpUser' } else { '' }))",
         "TC_USER_HASH=$(& $q $UserHash)",
         "TC_ADMIN_HASH=$(& $q $AdminHash)",
         "TC_CISCO_FILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }))",
@@ -642,6 +646,13 @@ function Invoke-TcBuild {
     $adminHash = if ($Cfg.AdminPasswordHash) { $Cfg.AdminPasswordHash } else { New-TcPasswordHash $Cfg.AdminPassword }
     $userHash = if ($Cfg.UserPasswordHash) { $Cfg.UserPasswordHash } else { New-TcPasswordHash $Cfg.UserPassword }
     $Cfg.AdminPassword = $null; $Cfg.UserPassword = $null
+    # Automatische RDP-Anmeldung (ausdruecklich gewaehlt): Passwort Base64-kodiert in eine eigene Datei
+    # auf dem Stick (NICHT in thinclient.conf - die Installationsskripte protokollieren sie im Trace).
+    $rdpLogin = Get-TcRdpLogin $Cfg
+    $rdpPwB64 = $null
+    if ($rdpLogin -eq 'auto') { $rdpPwB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-TcCfgValue $Cfg 'RdpPassword'))) }
+    if ($Cfg.PSObject.Properties['RdpPassword']) { $Cfg.RdpPassword = $null }
+    Write-TcLog ('RDP-Anmeldung: {0}' -f (Get-TcRdpLoginText $Cfg))
     # Cisco optional: ohne Haken kommen weder Paket noch Profil noch VPN-Adresse auf den Stick
     $cisco = Test-TcCiscoEnabled $Cfg
     $vpnAddr = if ($cisco) { $Cfg.VpnAddress } else { '' }
@@ -834,6 +845,11 @@ function Invoke-TcBuild {
         Set-TcProgress 92 'Schreibe Konfiguration, Payload und Skripte ...'
         $conf = New-TcConfText -Cfg $Cfg -BuildId $buildId -XubuntuVersion $iso.Version -UserHash $userHash -AdminHash $adminHash
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\thinclient.conf') -Text ($conf + "`n")
+        if ($rdpPwB64) {
+            Write-TcLfFile -Path (Join-Path $data 'autoinstall\rdp-autologin') -Text "$rdpPwB64`n"
+            $rdpPwB64 = $null
+            Write-TcLog 'Automatische RDP-Anmeldung: Windows-Passwort liegt auf dem Stick (autoinstall\rdp-autologin) und danach auf jedem Thin Client. Stick sicher verwahren!' 'WARN'
+        }
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\build-id') -Text "$buildId`n"
         Write-TcLfFile -Path (Join-Path $data 'autoinstall\autoinstall.yaml.INFO-KOPIE') -Text ("# INFO-KOPIE. Wirksam ist /autoinstall.yaml auf der Boot-Partition TCBOOT.`n" + $ai)
 
@@ -859,6 +875,12 @@ XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $buildId, Xubuntu $($iso.Version)
 !!! Unter reports\<hostname>\ liegt der PRIVATE SSH-SCHLUESSEL (admin_ed25519) fuer jeden
 !!! installierten Thin Client. Wer den Stick hat, kann sich als admin (sudo) anmelden.
 !!! Schluessel nach der Inbetriebnahme an einen sicheren Ort verschieben und hier loeschen.
+$(if ($rdpLogin -eq 'auto') { @"
+
+!!! AUTOMATISCHE RDP-ANMELDUNG: autoinstall\rdp-autologin enthaelt das WINDOWS-PASSWORT
+!!! (nur Base64, also lesbar). Es liegt auch auf jedem installierten Thin Client.
+!!! Nach der LETZTEN Installation diese Datei loeschen; bei Verlust des Sticks Passwort aendern.
+"@ })
 
 Ordner:
   autoinstall\   Konfiguration (thinclient.conf, Passwoerter nur als SHA-512-Hash)
@@ -906,6 +928,7 @@ Start:         UEFI (mit und ohne Secure Boot) und Legacy-BIOS (GRUB $($grubBios
 Cisco VPN:     $(if ($cisco) { "ja - $ciscoFile / $ciscoProf" } else { 'nicht gewaehlt (Kiosk verbindet direkt per RDP)' })
 VPN-Adresse:   $(if ($cisco) { $vpnAddr } else { '-' })
 RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)
+RDP-Anmeldung: $(Get-TcRdpLoginText $Cfg)
 Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS
 Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)
 Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })
@@ -933,6 +956,35 @@ ACHTUNG:
 # =============================================================================
 function Test-TcCiscoEnabled { param($Cfg) Test-TcFlag $Cfg 'CiscoEnabled' }
 
+function Get-TcCfgValue {
+    <# Wert einer Eigenschaft als Text; '' wenn sie fehlt (StrictMode-sicher). #>
+    param($Cfg, [string]$Name)
+    $prop = $Cfg.PSObject.Properties[$Name]
+    if (-not $prop -or $null -eq $prop.Value) { return '' }
+    return [string]$prop.Value
+}
+
+function Get-TcRdpLogin {
+    <# RDP-Anmeldung: manual (eingeben) | remember (Benutzername merken) | fixed (Benutzer fest) |
+       auto (Benutzer fest, Passwort gespeichert). Fehlt der Wert: remember, mit Remmina manual. #>
+    param($Cfg)
+    $v = (Get-TcCfgValue $Cfg 'RdpLogin').Trim().ToLower()
+    if ($v) { return $v }
+    if ((Get-TcCfgValue $Cfg 'RdpClient') -eq 'remmina') { return 'manual' }
+    return 'remember'
+}
+
+function Get-TcRdpLoginText {
+    <# Beschreibung fuer Log und Zusammenfassung (ohne Passwort). #>
+    param($Cfg)
+    switch (Get-TcRdpLogin $Cfg) {
+        'remember' { 'Benutzername wird gemerkt, Passwort eingeben' }
+        'fixed'    { "Benutzer fest: $(Get-TcCfgValue $Cfg 'RdpUser'), Passwort eingeben" }
+        'auto'     { "AUTOMATISCH als $(Get-TcCfgValue $Cfg 'RdpUser') - Passwort auf Stick und Thin Client gespeichert!" }
+        default    { 'Benutzername und Passwort eingeben' }
+    }
+}
+
 function Test-TcFlag {
     <# $true nur, wenn der Schalter $Name ausdruecklich gesetzt ist (Standard: aus). #>
     param($Cfg, [string]$Name)
@@ -951,6 +1003,18 @@ function Test-TcConfig {
     if ($Cfg.RdpServer -notmatch '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$') { $e.Add('RDP-Server ungueltig (Hostname oder IP, optional :Port).') }
     if ($Cfg.RdpDomain -and $Cfg.RdpDomain -notmatch '^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$') { $e.Add('Windows-Domaene ungueltig (z. B. FIRMA oder firma.local).') }
     if ($Cfg.RdpClient -notin 'freerdp', 'remmina') { $e.Add('RDP-Client muss FreeRDP oder Remmina sein.') }
+    $login = Get-TcRdpLogin $Cfg
+    if ($login -notin 'manual', 'remember', 'fixed', 'auto') { $e.Add('RDP-Anmeldung muss manual, remember, fixed oder auto sein.') }
+    elseif ($Cfg.RdpClient -eq 'remmina' -and $login -in 'remember', 'auto') { $e.Add('Mit Remmina gibt es nur "Benutzername und Passwort eingeben" oder "Benutzername fest vorgeben". Merken und automatische Anmeldung gehen nur mit FreeRDP.') }
+    if ($login -in 'fixed', 'auto') {
+        $ru = Get-TcCfgValue $Cfg 'RdpUser'
+        if (-not $ru -or $ru.Trim() -ne $ru -or $ru -notmatch '^[^\x00-\x1f|"]{1,104}$') { $e.Add('RDP-Benutzername fehlt oder ist ungueltig (z. B. max, FIRMA\max oder max@example.com).') }
+    }
+    if ($login -eq 'auto') {
+        $rp = Get-TcCfgValue $Cfg 'RdpPassword'
+        if ($rp.Length -lt 8) { $e.Add('RDP-Passwort fuer die automatische Anmeldung: mindestens 8 Zeichen.') }
+        elseif ($rp -match '[\x00-\x1f]') { $e.Add('RDP-Passwort enthaelt Steuerzeichen.') }
+    }
     foreach ($u in 'Admin', 'User') {
         $pw = $Cfg."${u}Password"; $hash = $null
         if ($Cfg.PSObject.Properties["${u}PasswordHash"]) { $hash = $Cfg."${u}PasswordHash" }
@@ -979,7 +1043,7 @@ function Show-TcGui {
 
     $form = New-Object Windows.Forms.Form
     $form.Text = "Xubuntu Thin-Client-Stick erstellen (v$(Get-TcVersion))"
-    $form.Size = New-Object Drawing.Size(820, 930)
+    $form.Size = New-Object Drawing.Size(820, 990)
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
     $form.Font = New-Object Drawing.Font('Segoe UI', 9)
@@ -1009,6 +1073,16 @@ function Show-TcGui {
     Add-Label 'RDP-Client (Autostart):' 20 $y | Out-Null
     $cbClient = New-Object Windows.Forms.ComboBox; $cbClient.DropDownStyle = 'DropDownList'; [void]$cbClient.Items.AddRange(@('FreeRDP', 'Remmina')); $cbClient.SelectedIndex = 0
     $cbClient.Location = New-Object Drawing.Point(200, $y); $cbClient.Size = New-Object Drawing.Size(200, 24); $form.Controls.Add($cbClient)
+    $y += 30
+    Add-Label 'RDP-Anmeldung:' 20 $y | Out-Null
+    $cbLogin = New-Object Windows.Forms.ComboBox; $cbLogin.DropDownStyle = 'DropDownList'
+    [void]$cbLogin.Items.AddRange(@('Benutzername und Passwort eingeben', 'Benutzername merken, nur Passwort eingeben (empfohlen)',
+            'Benutzername fest vorgeben, nur Passwort eingeben', 'Automatisch anmelden - Windows-Passwort wird gespeichert (UNSICHER)'))
+    $cbLogin.SelectedIndex = 1
+    $cbLogin.Location = New-Object Drawing.Point(200, $y); $cbLogin.Size = New-Object Drawing.Size(555, 24); $form.Controls.Add($cbLogin)
+    $y += 30
+    Add-Label 'RDP-Benutzername:' 20 $y | Out-Null; $tbRdpUser = Add-TextBox 200 $y 220
+    Add-Label 'Passwort:' 440 $y 90 | Out-Null; $tbRdpPw = Add-TextBox 535 $y 220 -Password
     $y += 38
 
     # --- Passwoerter ---
@@ -1045,7 +1119,7 @@ function Show-TcGui {
     $y += 42
     $bar = New-Object Windows.Forms.ProgressBar; $bar.Location = New-Object Drawing.Point(20, $y); $bar.Size = New-Object Drawing.Size(765, 22); $form.Controls.Add($bar); $y += 30
     $tbLog = New-Object Windows.Forms.TextBox; $tbLog.Multiline = $true; $tbLog.ReadOnly = $true; $tbLog.ScrollBars = 'Vertical'
-    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (880 - $y - 20)); $form.Controls.Add($tbLog)
+    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (940 - $y - 20)); $form.Controls.Add($tbLog)
 
     # --- Verhalten ---
     $refresh = {
@@ -1063,6 +1137,24 @@ function Show-TcGui {
     # Cisco-Felder nur aktiv (und Pflicht), wenn der Haken gesetzt ist
     $ciscoToggle = { foreach ($c in $tbVpn, $tbPkg, $btnPkg, $tbProf, $btnProf) { $c.Enabled = $chkCisco.Checked } }
     $chkCisco.Add_CheckedChanged($ciscoToggle); & $ciscoToggle
+    # RDP-Anmeldung: Benutzername nur bei "fest"/"automatisch", Passwort nur bei "automatisch".
+    # Remmina kann weder merken noch automatisch anmelden.
+    $script:TcLoginWarned = $false
+    $loginToggle = {
+        if ($cbClient.SelectedIndex -eq 1 -and $cbLogin.SelectedIndex -in 1, 3) { $cbLogin.SelectedIndex = 0 }
+        $tbRdpUser.Enabled = $cbLogin.SelectedIndex -in 2, 3
+        $tbRdpPw.Enabled = $cbLogin.SelectedIndex -eq 3
+        if (-not $tbRdpPw.Enabled) { $tbRdpPw.Text = '' }
+        if ($cbLogin.SelectedIndex -eq 3 -and -not $script:TcLoginWarned) {
+            $script:TcLoginWarned = $true
+            [void][Windows.Forms.MessageBox]::Show(("Bei der automatischen Anmeldung wird das Windows-Passwort gespeichert:`n" +
+                    "- auf dem Stick (lesbar) und`n- auf jedem installierten Thin Client.`n`n" +
+                    "Wer den Stick oder ein Gerät mitnimmt, kann sich damit am Firmen-PC anmelden. " +
+                    "Jeder, der vor dem Thin Client sitzt, ist sofort angemeldet.`n`n" +
+                    "Nur verwenden, wenn das Gerät sicher steht und das Konto wenig Rechte hat."), 'Achtung: Passwort wird gespeichert', 'OK', 'Warning')
+        }
+    }
+    $cbLogin.Add_SelectedIndexChanged($loginToggle); $cbClient.Add_SelectedIndexChanged($loginToggle); & $loginToggle
     & $refresh
     if ($VhdxPath) { $cbDisk.Items.Clear(); [void]$cbDisk.Items.Add("TESTMODUS: VHDX $VhdxPath ($VhdxSizeGB GB) - kein USB-Stick"); $cbDisk.SelectedIndex = 0; $cbDisk.Enabled = $false; $btnRefresh.Enabled = $false; $chkExt.Enabled = $false }
 
@@ -1084,6 +1176,9 @@ function Show-TcGui {
             CiscoEnabled = $chkCisco.Checked
             VpnAddress = $(if ($chkCisco.Checked) { $tbVpn.Text.Trim() } else { '' }); RdpServer = $tbRdp.Text.Trim(); RdpDomain = $tbDom.Text.Trim()
             RdpClient = $cbClient.SelectedItem.ToString().ToLower()
+            RdpLogin = @('manual', 'remember', 'fixed', 'auto')[$cbLogin.SelectedIndex]
+            RdpUser = $(if ($cbLogin.SelectedIndex -in 2, 3) { $tbRdpUser.Text.Trim() } else { '' })
+            RdpPassword = $(if ($cbLogin.SelectedIndex -eq 3) { $tbRdpPw.Text } else { '' })
             AdminPassword = $tbA1.Text; UserPassword = $tbU1.Text
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
@@ -1097,7 +1192,7 @@ function Show-TcGui {
             $q = "Wirklich ALLE Daten löschen?`n`n$($disk.Display)`nLaufwerke: $vols`n`nDieser Vorgang kann nicht rückgängig gemacht werden."
             if ([Windows.Forms.MessageBox]::Show($q, 'Letzte Bestätigung', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
         }
-        foreach ($t in $tbA1, $tbA2, $tbU1, $tbU2) { $t.Text = '' }
+        foreach ($t in $tbA1, $tbA2, $tbU1, $tbU2, $tbRdpPw) { $t.Text = '' }
 
         # Hintergrund-Runspace, damit das Fenster reagiert
         $sync = [hashtable]::Synchronized(@{ Log = New-Object System.Collections.Concurrent.ConcurrentQueue[string]; Percent = 0; Status = ''; Done = $false; Error = $null; Summary = $null })
@@ -1179,7 +1274,7 @@ if ($VhdxPath) { $VhdxPath = [IO.Path]::GetFullPath($VhdxPath); if ($VhdxPath -n
 if ($NoGui) {
     if (-not $ConfigFile) { throw '-NoGui benoetigt -ConfigFile <json>.' }
     $cfg = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
-    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled', 'LockTerminal',
+    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'RdpLogin', 'RdpUser', 'RdpPassword', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled', 'LockTerminal',
                    'VpnAddress', 'RdpServer', 'RdpClient', 'CiscoPackage', 'CiscoProfile', 'CiscoEnabled') {
         if (-not $cfg.PSObject.Properties[$p]) { $cfg | Add-Member -NotePropertyName $p -NotePropertyValue $null }
     }

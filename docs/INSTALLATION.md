@@ -57,6 +57,8 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **RDP-Server** | Name oder IP des RDP-Servers, optional mit Port (`server:3390`) |
    | **Windows-Domäne** | z. B. `FIRMA`. Darf leer bleiben, wenn ihr keine Domäne nutzt. |
    | **RDP-Client (Autostart)** | „FreeRDP“ lassen. „Remmina“ ist ein anderes RDP-Programm mit derselben Aufgabe. |
+   | **RDP-Anmeldung** | „Benutzername merken“ lassen (empfohlen): Danach gibt man nur noch das Passwort ein. „Benutzername fest vorgeben“: für Geräte, die immer dieselbe Person nutzt. **„Automatisch anmelden“** speichert das Windows-Passwort auf Stick und Gerät, siehe [Sicherheit](SICHERHEIT.md). Details: [Handbuch](HANDBUCH.md#anmeldung-am-firmen-pc). |
+   | **RDP-Benutzername / Passwort** | Nur bei „fest“ bzw. „automatisch“. Benutzername z. B. `max`, `FIRMA\max` oder `max@example.com`. |
    | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben |
    | **Passwort „user“** | Konto, das sich automatisch anmeldet, mindestens 8 Zeichen, zweimal eingeben |
    | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist |

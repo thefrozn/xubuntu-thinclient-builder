@@ -10,6 +10,19 @@ Betrieb und Wartung eines installierten Thin Clients. Installation: [INSTALLATIO
   kommt die Anmeldung.
 - Nach dem Abmelden startet die Anmeldung von vorn. Das Symbol **„Firmen-PC“** auf dem Desktop
   startet sie von Hand.
+- Wie die Anmeldung aussieht, legst du beim Stick-Bau unter **„RDP-Anmeldung“** fest:
+  - **Benutzername und Passwort eingeben:** jedes Mal beides.
+  - **Benutzername merken** (Standard): Das erste Mal beides; danach steht der Benutzer im
+    Fenstertitel („Anmelden als …“), und man gibt nur das Passwort ein. Gemerkt wird erst nach
+    einer erfolgreichen Anmeldung. **„Anderer Benutzer“** öffnet wieder das Fenster mit beiden
+    Feldern. Im Nur-Lesen-Modus vergisst das Gerät den Namen bei jedem Neustart.
+  - **Benutzername fest:** wie „merken“, aber immer derselbe Benutzer aus dem Stick-Bau.
+  - **Automatisch anmelden:** Kein Fenster; das Gerät verbindet sich nach dem Einschalten selbst.
+    Nach dem Abmelden fragt es „Die Verbindung zum Firmen-PC wurde beendet.“ und verbindet erst
+    nach Klick auf **„Verbinden“**. Schlägt die automatische Anmeldung fehl, erscheint eine Meldung
+    und bis zum nächsten Neustart das normale Anmeldefenster. Risiken: [SICHERHEIT.md](SICHERHEIT.md).
+  - Mit **Remmina** gibt es nur „eingeben“ und „Benutzername fest“ (Remmina hat ein eigenes
+    Anmeldefenster).
 - Antwortet der Server 3 Minuten lang nicht, erscheint „Der Firmen-PC (…) ist nicht erreichbar.“
   Danach wird automatisch erneut versucht.
 

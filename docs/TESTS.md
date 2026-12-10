@@ -58,6 +58,24 @@ ist v0.2.0 noch nicht getestet.
 - Anmeldedialog erscheint von selbst, Enter verbindet, Windows-Sitzung im Vollbild.
 - Der Ablauf ist im Bild auf der [Startseite](../README.md) zu sehen.
 
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA · automatische Anmeldung (v0.3.0)
+
+- Installation ohne Warnungen, Report „RDP-Anmeldung: AUTOMATISCH als …“. Das Windows-Passwort
+  steht in keinem Log und keinem Report auf dem Stick und auf dem PC (gesucht im Klartext und
+  Base64-kodiert), die Geheimnisprüfung meldet „OK“.
+- Nach dem Einschalten verbindet das Gerät ohne Anmeldefenster.
+- Abmelden auf dem Server → Rückfrage „Die Verbindung zum Firmen-PC wurde beendet.“ mit „Verbinden“.
+- Passwort auf dem Server geändert → **ein** Fehlversuch, Meldung „Automatische Anmeldung
+  fehlgeschlagen“, danach das Fenster „Anmelden als …“ mit nur einem Passwortfeld.
+- In diesem Fenster: Enter verbindet; falsches Passwort → Meldung; „Anderer Benutzer“ öffnet das
+  Fenster mit Benutzername und Passwort; Anmeldung damit erfolgreich.
+- Gefunden und behoben: Ein Klick auf „Verbinden“ ohne Passwort hat einen Fehlversuch ausgelöst
+  (zählt zur Kontosperre). Jetzt wird ohne Passwort nicht verbunden (automatischer Test; auf dem
+  Gerät noch nicht nachgetestet).
+- „Benutzername merken“ ist nur automatisch getestet (gleiche Fenster wie oben).
+- Kein Screenshot: Der Test lief mit echter Adresse und echtem Kontonamen. Beim nächsten Lauf mit
+  Platzhaltern.
+
 ### UEFI + Secure Boot · Remmina · Windows 11 mit NLA
 
 - Remmina startet nach dem Login von selbst im Vollbild, eigene Anmeldemaske mit vorbelegter Domäne.

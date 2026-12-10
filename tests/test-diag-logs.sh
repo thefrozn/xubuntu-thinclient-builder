@@ -136,6 +136,21 @@ check_secrets "$L" 2>/dev/null
 [ ! -e "$L/system/exakt.txt" ] && ok "exakter Admin-Hash gefunden und Datei geloescht" || bad "exakt.txt noch da"
 unset TC_REPORT_DIR
 
+echo "--- C2. check_secrets: gespeichertes RDP-Passwort (automatische Anmeldung) ---"
+RPW='Rdp-Geheim#77'; RPW64="$(printf '%s' "$RPW" | base64 | tr -d '\n')"
+mkdir -p "$TC_DATA/autoinstall"; printf '%s\n' "$RPW64" > "$TC_DATA/autoinstall/rdp-autologin"
+echo "xfreerdp /p:$RPW" > "$L/system/rdp-klar.txt"
+echo "datei: $RPW64" > "$L/system/rdp-b64.txt"
+check_secrets "$L" 2>/dev/null
+[ ! -e "$L/system/rdp-klar.txt" ] && ok "Klartext-Passwort gefunden, Datei geloescht" || bad "rdp-klar.txt noch da"
+[ ! -e "$L/system/rdp-b64.txt" ] && ok "Base64-Passwort gefunden, Datei geloescht" || bad "rdp-b64.txt noch da"
+[ -e "$L/installer/subiquity-server-debug.log" ] && ok "andere Dateien bleiben" || bad "zu viel geloescht"
+# Kaputte Datei (base64 -d scheitert) darf keine leere Musterzeile erzeugen -> sonst alles geloescht
+printf '%%%%\n' > "$TC_DATA/autoinstall/rdp-autologin"
+check_secrets "$L" 2>/dev/null
+[ -e "$L/installer/subiquity-server-debug.log" ] && ok "kaputte Passwortdatei loescht nicht alles" || bad "alles geloescht (leere Musterzeile)"
+rm -f "$TC_DATA/autoinstall/rdp-autologin"
+
 # ---------------------------------------------------------------------------
 echo "--- D. Abbruch in early.sh -> error.sh (Stick neu einhaengen, _unbekannt-<Datum>) ---"
 R2="$W/run2"; D2="$W/data2"; mkdir -p "$R2/scripts" "$D2/autoinstall"

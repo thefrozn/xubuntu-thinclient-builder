@@ -2,6 +2,18 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.0 (2026-12-10)
+
+- **Neu:** Beim Stick-Bau wählbar, wie die RDP-Anmeldung aussieht (nur FreeRDP; Remmina: eingeben
+  oder fest):
+  - **Benutzername merken** (neuer Standard): Danach gibt man nur noch das Passwort ein.
+    „Anderer Benutzer“ wechselt den Benutzer.
+  - **Benutzername fest vorgeben:** immer derselbe Benutzer, nur Passwort eingeben.
+  - **Automatisch anmelden:** ohne Anmeldefenster. Das Windows-Passwort wird dafür auf Stick und
+    Gerät gespeichert (Warnung im Stick-Bau, in LIESMICH.txt und im Report). Nach einem
+    Fehlschlag nur ein Versuch, damit das Konto nicht gesperrt wird.
+- Der Report zeigt die gewählte RDP-Anmeldung.
+
 ## v0.2.1 (2026-12-10)
 
 - **Neu:** `Stick erstellen.cmd` startet den Stick-Bau per Doppelklick und entsperrt vorher die

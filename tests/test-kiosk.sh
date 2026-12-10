@@ -24,13 +24,21 @@ CALLS="$W/calls"
 stub() { printf '#!/bin/bash\n%s\n' "$2" > "$B/$1"; chmod +x "$B/$1"; }
 stub zenity 'echo "zenity $*" >> "'"$CALLS"'"
 case "$*" in
-  *--password*)  # Anmeldedialog; mit drop-on-login faellt der 2. Server waehrend der Eingabe aus
+  *--password*--username*)  # Anmeldedialog; mit drop-on-login faellt der 2. Server waehrend der Eingabe aus
                  if [ -e "'"$W"'/drop-on-login" ]; then touch "'"$W"'/stop2"; sleep 2; fi
-                 printf "anna|geh|eim\n" ;;
+                 if [ -e "'"$W"'/full-empty" ]; then printf "anna|\n"; else printf "anna|geh|eim\n"; fi ;;
+  *--password*)  # nur Passwort (Benutzer bekannt); zmode: pw (Standard) | other | cancel
+                 case "$(cat "'"$W"'/zmode" 2>/dev/null)" in
+                   other)  echo "Anderer Benutzer"; exit 1 ;;
+                   cancel) exit 1 ;;
+                   empty)  echo "" ;;
+                   *)      echo "nur-pw!" ;;
+                 esac ;;
   *--progress*) cat >/dev/null ;;           # bleibt offen, bis kiosk.sh es beendet
 esac
 exit 0'
-stub xfreerdp3 'echo "xfreerdp3 $* stdin:$(tr "\n" " ")" >> "'"$CALLS"'"; exit 0'
+# Exit-Code von xfreerdp3 aus $W/rdp-rc (Standard 0)
+stub xfreerdp3 'echo "xfreerdp3 $* stdin:$(tr "\n" " ")" >> "'"$CALLS"'"; exit "$(cat "'"$W"'/rdp-rc" 2>/dev/null || echo 0)"'
 stub remmina   'echo "remmina $*" >> "'"$CALLS"'"; exit 0'
 # Netzwerk "steht", sobald $W/net existiert
 stub ip 'if [ -e "'"$W"'/net" ]; then echo "default via 10.0.0.1 dev eth0"; fi'
@@ -60,7 +68,7 @@ s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bi
 while True:
     c,_=s.accept(); c.close()" &
     else
-        powershell.exe -NoProfile -Command "\$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$PORT); \$l.Start(); \$t=[DateTime]::Now.AddSeconds(120); while([DateTime]::Now -lt \$t){ if(\$l.Pending()){ \$l.AcceptTcpClient().Close() } else { Start-Sleep -Milliseconds 50 } }; \$l.Stop()" &
+        powershell.exe -NoProfile -Command "\$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$PORT); \$l.Start(); \$t=[DateTime]::Now.AddSeconds(900); while([DateTime]::Now -lt \$t){ if(\$l.Pending()){ \$l.AcceptTcpClient().Close() } else { Start-Sleep -Milliseconds 50 } }; \$l.Stop()" &
     fi
     LPID=$!
     for _ in $(seq 1 60); do timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null && return 0; sleep 0.5; done
@@ -100,6 +108,8 @@ TC_RDP_SERVER=$server
 TC_RDP_DOMAIN=FIRMA
 TC_RDP_CLIENT=freerdp
 EOF
+    [ -n "${KCONF_EXTRA:-}" ] && printf '%s\n' "$KCONF_EXTRA" >> "$W/conf-$name"
+    rm -f "$XDG_RUNTIME_DIR"/thinclient-auto-*
     local t0; t0=$(date +%s)
     env TC_KIOSK_CONF="$W/conf-$name" "$@" timeout "$to" bash "$KIOSK" "$mode"
     RC=$?; DUR=$(( $(date +%s) - t0 ))
@@ -179,6 +189,79 @@ hasnt "kein RDP-Start"                          "xfreerdp3" "$CALLS"
 has   "Meldung nicht erreichbar"                "ist nicht erreichbar" "$CALLS"
 has   "Hinweis Netzwerkkabel"                   "Bitte Netzwerkkabel prüfen" "$CALLS"
 has   "Hinweis spaeter erneut"                  "Bitte später erneut versuchen" "$CALLS"
+
+echo "--- RDP-Anmeldung: Benutzername merken ---"
+KCONF_EXTRA="TC_RDP_LOGIN=remember"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30
+has   "1. Mal: voller Dialog"                   "zenity --password --username" "$CALLS"
+has   "Benutzer gemerkt"                        "anna" "$HOME/.config/thinclient/rdp-benutzer"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30
+hasnt "2. Mal: kein voller Dialog"              "zenity --password --username" "$CALLS"
+has   "2. Mal: Benutzer im Titel"               "Anmelden als anna" "$CALLS"
+has   "2. Mal: Knopf Anderer Benutzer"          "--extra-button=Anderer Benutzer" "$CALLS"
+has   "2. Mal: gemerkter Benutzer + Passwort"   "/u:anna /p:nur-pw! " "$CALLS"
+echo other > "$W/zmode"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30
+has   "Anderer Benutzer -> voller Dialog"       "zenity --password --username" "$CALLS"
+echo cancel > "$W/zmode"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30
+hasnt "Abbrechen -> kein RDP"                   "xfreerdp3" "$CALLS"
+echo empty > "$W/zmode"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30
+hasnt "leeres Passwort -> kein RDP (Kontosperre)" "xfreerdp3" "$CALLS"
+has   "Log: kein Passwort"                      "Kein Passwort eingegeben" "$LOG"
+rm -f "$W/zmode"; touch "$W/full-empty"
+run_kiosk m3 false "127.0.0.1:$PORT" --once 30
+hasnt "voller Dialog, leeres Passwort -> kein RDP" "xfreerdp3" "$CALLS"
+rm -f "$W/full-empty"
+echo 131 > "$W/rdp-rc"
+run_kiosk m2 false "127.0.0.1:$PORT" --once 30
+[ ! -e "$HOME/.config/thinclient/rdp-benutzer" ] && ok "Fehlgeschlagen -> nichts gemerkt" || bad "Benutzer trotz Fehler gemerkt"
+has   "Fehlermeldung Benutzername/Passwort"     "Benutzername/Passwort prüfen" "$CALLS"
+rm -f "$W/rdp-rc"
+
+echo "--- RDP-Anmeldung: Benutzer fest ---"
+KCONF_EXTRA="TC_RDP_LOGIN=fixed
+TC_RDP_USER='FIRMA\\max'"
+run_kiosk x1 false "127.0.0.1:$PORT" --once 30
+hasnt "kein voller Dialog"                      "zenity --password --username" "$CALLS"
+has   "Benutzer im Titel"                       'Anmelden als FIRMA\max' "$CALLS"
+has   "fester Benutzer + Passwort"              '/u:FIRMA\max /p:nur-pw! ' "$CALLS"
+hasnt "keine /d: bei DOM\\user"                  "/d:FIRMA" "$CALLS"
+[ ! -e "$HOME/.config/thinclient/rdp-benutzer" ] && ok "fest: nichts gemerkt" || bad "fest: Benutzer gemerkt"
+
+echo "--- RDP-Anmeldung: automatisch ---"
+APW='Auto-Geheim|42'; printf '%s\n' "$(printf '%s' "$APW" | base64 | tr -d '\n')" > "$W/pwfile"
+KCONF_EXTRA="TC_RDP_LOGIN=auto
+TC_RDP_USER=max"
+run_kiosk a1 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile"
+hasnt "kein Anmeldedialog"                      "zenity --password" "$CALLS"
+has   "verbindet mit gespeichertem Passwort"    "/u:max /p:$APW " "$CALLS"
+has   "Log: automatische Anmeldung"             "als max (automatische Anmeldung)" "$LOG"
+hasnt "Passwort nicht im Log"                   "$APW" "$LOG"
+run_kiosk a2 false "127.0.0.1:$PORT" --loop 10 TC_KIOSK_PWFILE="$W/pwfile"
+has   "nach Abmelden: erst Rueckfrage"          "zenity --question" "$CALLS"
+n=$(grep -c '^xfreerdp3' "$CALLS")
+[ "$n" -ge 2 ] && ok "Loop: nach Klick erneut automatisch ($n x)" || bad "Loop: nur $n RDP-Starts"
+echo 131 > "$W/rdp-rc"
+run_kiosk a3 false "127.0.0.1:$PORT" --loop 10 TC_KIOSK_PWFILE="$W/pwfile"
+n=$(grep -c 'automatische Anmeldung)' "$LOG")
+[ "$n" -eq 1 ] && ok "Fehlschlag: nur EIN automatischer Versuch (Kontosperre)" || bad "$n automatische Versuche"
+has   "Meldung: automatische Anmeldung fehlgeschlagen" "Automatische Anmeldung fehlgeschlagen" "$CALLS"
+has   "danach Passwortdialog fuer max"          "Anmelden als max" "$CALLS"
+rm -f "$W/rdp-rc"
+run_kiosk a4 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/gibtsnicht"
+has   "Passwortdatei fehlt -> Dialog fuer max"  "Anmelden als max" "$CALLS"
+has   "Log: Passwortdatei fehlt"                "Passwortdatei fehlt" "$LOG"
+
+echo "--- RDP-Anmeldung mit Remmina: Benutzer fest im Profil ---"
+KCONF_EXTRA="TC_RDP_CLIENT=remmina
+TC_RDP_LOGIN=fixed
+TC_RDP_USER=max"
+run_kiosk r1 false "127.0.0.1:$PORT" --once 30
+has   "Remmina-Profil: Benutzer vorbelegt"      "username=max" "$HOME/.local/share/remmina/firmen-pc.remmina"
+has   "Remmina-Profil: Passwort leer"           "password=" "$HOME/.local/share/remmina/firmen-pc.remmina"
+unset KCONF_EXTRA
 
 echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
 run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"

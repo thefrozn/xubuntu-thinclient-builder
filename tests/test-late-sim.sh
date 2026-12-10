@@ -36,6 +36,7 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_RO=true          Nur-Lesen-Modus gewaehlt; SIM_RO_FAIL=1 Einschalten scheitert
 #   SIM_LEAK_KEY=1       ein Installer-Log enthaelt den Inhalt des neuen privaten Schluessels
 #   SIM_BOOT=uefi-sb (Standard) | uefi | bios   Bootmodus (Attrappe /sys/firmware/efi)
+#   SIM_LOGIN=remember|fixed|auto  RDP-Anmeldung; SIM_RDPUSER=<name>; SIM_RDPPW=<passwort> (auto)
 #   SIM_BOOTLOADER=missing   Bootloader-Paket fehlt im Zielsystem
 sim() {
     local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
@@ -70,6 +71,8 @@ TC_VPN_ADDRESS='$([ "$cisco" = true ] && echo vpn.firma.de)'
 TC_RDP_SERVER='rds01.firma.local'
 TC_RDP_DOMAIN='FIRMA'
 TC_RDP_CLIENT='freerdp'
+TC_RDP_LOGIN='${SIM_LOGIN:-manual}'
+TC_RDP_USER='${SIM_RDPUSER:-}'
 TC_READONLY='${SIM_RO:-false}'
 TC_LOCK_TERMINAL='${SIM_TERM:-true}'
 TC_USER_HASH='\$6\$x\$y'
@@ -77,6 +80,8 @@ TC_ADMIN_HASH='\$6\$x\$z'
 TC_CISCO_FILE='$([ "$cisco" = true ] && echo csc.tar.gz)'
 TC_CISCO_PROFILE='$([ "$cisco" = true ] && echo vpn.xml)'
 C
+    # Gespeichertes RDP-Passwort wie vom Build-Skript: Base64 + Zeilenende
+    [ -n "${SIM_RDPPW:-}" ] && printf '%s\n' "$(printf '%s' "$SIM_RDPPW" | base64 | tr -d '\n')" > "$D/autoinstall/rdp-autologin"
     cat > "$R/state.env" <<S
 TC_LOG=$D/reports/tc-test/install.log
 TC_HOSTNAME=tc-test
@@ -336,6 +341,38 @@ sim_ok
 exists "Umschalt-Skript liegt im Ziel"   "$T/usr/local/sbin/thinclient-readonly"
 hasnt "nicht eingeschaltet"              "thinclient-readonly on" "$CALLS"
 has   "Report: aus"                      "Nur-Lesen-Modus   : aus" "$REP"
+
+sim "RDP-Anmeldung: Standard (eingeben)" false none 0
+sim_ok
+has   "Ziel-Konfig: Anmeldung manual"    "TC_RDP_LOGIN=manual" "$T/etc/thinclient/thinclient.conf"
+has   "Report: eingeben"                 "RDP-Anmeldung     : Benutzername und Passwort eingeben" "$REP"
+missing "keine Passwortdatei"            "$T/etc/thinclient/rdp-autologin"
+
+sim "RDP-Anmeldung: Benutzer fest" false none 0 SIM_LOGIN=fixed SIM_RDPUSER='FIRMA\max muster'
+sim_ok
+has   "Ziel-Konfig: fixed"               "TC_RDP_LOGIN=fixed" "$T/etc/thinclient/thinclient.conf"
+has   "Ziel-Konfig: Benutzer gequotet"   "TC_RDP_USER=FIRMA\\\\max\\ muster" "$T/etc/thinclient/thinclient.conf"
+has   "Report: Benutzer fest"            'RDP-Anmeldung     : Benutzer fest: FIRMA\max muster' "$REP"
+missing "keine Passwortdatei"            "$T/etc/thinclient/rdp-autologin"
+
+PW_SIM='Sehr-Geheim!42'
+PW_SIM_B64="$(printf '%s' "$PW_SIM" | base64 | tr -d '\n')"
+sim "RDP-Anmeldung: automatisch" false none 0 SIM_LOGIN=auto SIM_RDPUSER=max SIM_RDPPW="$PW_SIM"
+sim_ok
+has   "Ziel-Konfig: auto"                "TC_RDP_LOGIN=auto" "$T/etc/thinclient/thinclient.conf"
+has   "Passwortdatei im Ziel (Base64)"   "$PW_SIM_B64" "$T/etc/thinclient/rdp-autologin"
+has   "Passwortdatei: root:user"         "chown root:user /etc/thinclient/rdp-autologin" "$CALLS"
+hasnt "Passwort nicht in thinclient.conf" "$PW_SIM" "$T/etc/thinclient/thinclient.conf"
+has   "Report: AUTOMATISCH"              "RDP-Anmeldung     : AUTOMATISCH als max (Passwort gespeichert!)" "$REP"
+leak="$(grep -rlF -e "$PW_SIM" -e "$PW_SIM_B64" "$D/reports" 2>/dev/null)"
+[ -z "$leak" ] && ok "Passwort weder klar noch Base64 in Report/Logs (auch Trace)" || bad "Passwort in: $leak"
+has   "Geheimnis-Pruefung: nichts geloescht" "OK - keine" "$LOGS/PRUEFUNG-GEHEIMNISSE.txt"
+[ -s "$LOGS/skripte/late.trace.log" ] && ok "Trace-Log bleibt erhalten" || bad "Trace-Log fehlt"
+
+sim "RDP-Anmeldung: automatisch, Passwort fehlt" false none 0 SIM_LOGIN=auto SIM_RDPUSER=max
+sim_ok
+missing "keine Passwortdatei"            "$T/etc/thinclient/rdp-autologin"
+has   "Warnung im Report"                "Passwort fehlt auf dem Stick" "$REP"
 
 sim "Nur-Lesen-Modus ein" false none 0 SIM_RO=true
 sim_ok

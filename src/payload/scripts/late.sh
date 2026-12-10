@@ -226,6 +226,8 @@ if [ "$CISCO_ACTION" = "skip" ]; then KIOSK_CISCO=false; KIOSK_VPN=""; else KIOS
     printf 'TC_RDP_SERVER=%q\n'  "$TC_RDP_SERVER"
     printf 'TC_RDP_DOMAIN=%q\n'  "$TC_RDP_DOMAIN"
     printf 'TC_RDP_CLIENT=%q\n'  "$TC_RDP_CLIENT"
+    printf 'TC_RDP_LOGIN=%q\n'   "${TC_RDP_LOGIN:-manual}"
+    printf 'TC_RDP_USER=%q\n'    "${TC_RDP_USER:-}"
 } | write_file /etc/thinclient/thinclient.conf 0644
 
 write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
@@ -284,6 +286,20 @@ for home in /etc/skel /home/user /home/admin; do
 done
 run in_target chown -R user:user /home/user/.config
 run in_target chown -R admin:admin /home/admin/.config
+
+# Automatische RDP-Anmeldung (nur auf ausdruecklichen Wunsch beim Stick-Bau): Das Passwort liegt
+# Base64-kodiert in einer eigenen Datei und wird hier NIE in eine Variable gelesen (sonst stuende
+# es im Bash-Trace-Log). Lesbar nur fuer root und die Gruppe user (Kiosk).
+RDP_PW_SRC="$TC_DATA/autoinstall/rdp-autologin"
+if [ "${TC_RDP_LOGIN:-}" = auto ]; then
+    if [ -s "$RDP_PW_SRC" ]; then
+        install -m 0640 "$RDP_PW_SRC" "$T/etc/thinclient/rdp-autologin"
+        run in_target chown root:user /etc/thinclient/rdp-autologin
+        log "Automatische RDP-Anmeldung als ${TC_RDP_USER:-?} eingerichtet (Passwort gespeichert)"
+    else
+        warn "Automatische RDP-Anmeldung gewaehlt, aber das Passwort fehlt auf dem Stick - es erscheint der Anmeldedialog"
+    fi
+fi
 try in_target systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 install -d "$T/etc/systemd/logind.conf.d"
 write_file /etc/systemd/logind.conf.d/50-thinclient.conf 0644 <<'EOF'
@@ -470,6 +486,12 @@ for fp in "${HOSTKEY_FPS[@]:1}"; do echo "                    $fp"; done
 echo "Admin-Schluessel  : $ADMIN_KEY_FP"
 cisco_report_lines "$CISCO_STATUS" "$CISCO_ERR" "$CISCO_VERSION"
 echo "RDP-Server        : $TC_RDP_SERVER (Domaene: ${TC_RDP_DOMAIN:-keine}, Client: $TC_RDP_CLIENT)"
+case "${TC_RDP_LOGIN:-manual}" in
+    remember) echo "RDP-Anmeldung     : Benutzername wird gemerkt" ;;
+    fixed)    echo "RDP-Anmeldung     : Benutzer fest: ${TC_RDP_USER:-?}" ;;
+    auto)     echo "RDP-Anmeldung     : AUTOMATISCH als ${TC_RDP_USER:-?} (Passwort gespeichert!)" ;;
+    *)        echo "RDP-Anmeldung     : Benutzername und Passwort eingeben" ;;
+esac
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"

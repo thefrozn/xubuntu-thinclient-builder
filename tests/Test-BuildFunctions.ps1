@@ -82,6 +82,32 @@ foreach ($v in @(@($true, 'true'), @($false, 'false'))) {
     Check "LockTerminal='$($v[0])' -> TC_LOCK_TERMINAL=$($v[1])" ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_LOCK_TERMINAL='$($v[1])'`$")
 }
 Check 'ReadOnlyMode fehlt -> aus' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_READONLY='false'`$")
+
+# RDP-Anmeldung (RdpLogin/RdpUser/RdpPassword)
+Check 'RdpLogin fehlt (FreeRDP) -> remember' ((Get-TcRdpLogin $noCisco) -eq 'remember' -and (Test-TcConfig $noCisco).Count -eq 0)
+$rem = $noCisco.PSObject.Copy(); $rem.RdpClient = 'remmina'
+Check 'RdpLogin fehlt (Remmina) -> manual' ((Get-TcRdpLogin $rem) -eq 'manual' -and (Test-TcConfig $rem).Count -eq 0)
+function New-LoginCfg($login, $user, $pw, $client = 'freerdp') {
+    $o = $noCisco.PSObject.Copy(); $o.RdpClient = $client
+    $o | Add-Member RdpLogin $login; $o | Add-Member RdpUser $user; $o | Add-Member RdpPassword $pw; $o
+}
+foreach ($c in @(
+        @('manual', '', '', 'freerdp', 0), @('remember', '', '', 'freerdp', 0), @('fixed', 'max', '', 'freerdp', 0),
+        @('fixed', 'FIRMA\max', '', 'remmina', 0), @('fixed', 'max@example.com', '', 'freerdp', 0), @('auto', 'max', 'Geheim-Pass1', 'freerdp', 0),
+        @('fixed', '', '', 'freerdp', 1), @('fixed', ' max', '', 'freerdp', 1), @('fixed', 'ma|x', '', 'freerdp', 1), @('fixed', "ma`nx", '', 'freerdp', 1),
+        @('auto', 'max', 'kurz', 'freerdp', 1), @('auto', '', 'Geheim-Pass1', 'freerdp', 1), @('auto', 'max', "Geheim`tPass1", 'freerdp', 1),
+        @('remember', '', '', 'remmina', 1), @('auto', 'max', 'Geheim-Pass1', 'remmina', 1), @('immer', '', '', 'freerdp', 1))) {
+    $errs = Test-TcConfig (New-LoginCfg $c[0] $c[1] $c[2] $c[3])     # liefert eine Liste (nicht in @() packen)
+    Check ("RdpLogin={0} Benutzer='{1}' Client={2}: {3}" -f $c[0], $c[1], $c[3], $(if ($c[4]) { 'Fehler' } else { 'ok' })) (($errs.Count -gt 0) -eq [bool]$c[4]) ($errs -join '; ')
+}
+$autoCfg = New-LoginCfg 'auto' 'FIRMA\max' 'Geheim-Pass1'
+$ct = New-TcConfText -Cfg $autoCfg -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h
+Check 'thinclient.conf: TC_RDP_LOGIN=auto' ($ct -match "(?m)^TC_RDP_LOGIN='auto'`$")
+Check 'thinclient.conf: TC_RDP_USER' ($ct -match "(?m)^TC_RDP_USER='FIRMA\\max'`$")
+Check 'thinclient.conf: Passwort NICHT enthalten' ($ct -notmatch 'Geheim-Pass1' -and $ct -notmatch [regex]::Escape([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('Geheim-Pass1'))))
+$ct = New-TcConfText -Cfg (New-LoginCfg 'remember' 'max' '') -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h
+Check 'thinclient.conf: remember ohne festen Benutzer' ($ct -match "(?m)^TC_RDP_LOGIN='remember'`$" -and $ct -match "(?m)^TC_RDP_USER=''`$")
+Check 'Beschreibung auto warnt' ((Get-TcRdpLoginText $autoCfg) -match 'AUTOMATISCH.*gespeichert')
 # Ende-zu-Ende: GUI-Werte -> thinclient.conf (PowerShell) -> Bash -> cisco_plan (wie late.sh)
 if (Test-Path $bash) {
     $tmpd = Join-Path $env:TEMP ('tc-conf-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -180,7 +206,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.2.1' ((Get-TcVersion) -eq '0.2.1')
+Check 'Version 0.3.0' ((Get-TcVersion) -eq '0.3.0')
 
 # 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
 #     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den
