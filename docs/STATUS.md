@@ -351,3 +351,13 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Es gibt außerdem „safe graphics“ (`nomodeset`), „Boot from next volume“ (`exit 1`) und `fwsetup`.
 - `md5sum.txt` im ISO enthält auch `boot/grub/grub.cfg`. Das Build-Skript trägt dort die neue
   MD5-Summe ein, damit die Casper-Integritätsprüfung nicht anschlägt.
+- **v0.3.1: Schnellstart** (Auftraggeber 2026-12-10: „der aufruf muss passen, einfach und quick start
+  … cmd/powershell öffnen und go?“; Anlass: Foto „nicht digital signiert“ beim direkten `-File`-Aufruf):
+  - `Stick erstellen.cmd` → `Stick-erstellen.cmd` (ohne Leerzeichen). Prüft vorher MachinePolicy/UserPolicy:
+    bei `AllSigned` verständliche Meldung, Exit 3, nichts entsperrt (Richtlinie wird nicht umgangen).
+    Testschalter `TCSTART_TEST_POLICY`.
+  - `schnellstart.ps1` (Repo-Wurzel, nur ASCII, per `irm | iex`): neuestes Release (auch Vorabversion)
+    über die API, ZIP nach `%USERPROFILE%\Downloads`, SHA-256 gegen GitHubs `digest`, entpacken, Startdatei.
+    Lehre: `Invoke-RestMethod` gibt ein JSON-Array als EIN Pipeline-Objekt → erst zuweisen.
+  - Startzeile in cmd und PowerShell identisch geprüft. Lokal mit v0.3.0-ZIP getestet (PS 5.1/7).
+  - Offen: GIFs (FreeRDP auto, Remmina fest) – abgebrochen, Windows-VM zurückgesetzt.

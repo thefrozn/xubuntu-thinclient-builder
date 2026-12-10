@@ -35,11 +35,17 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
 ## B) Stick bauen
 
 1. Stecke den USB-Stick ein.
-2. Öffne den entpackten Ordner so weit, bis du die Datei **`Stick erstellen.cmd`** siehst.
-3. **Doppelklick** auf `Stick erstellen.cmd`. Ein schwarzes Fenster erscheint kurz; es entsperrt
-   die heruntergeladenen Dateien und startet das Skript.
-   - Erscheint stattdessen rot „… ist nicht digital signiert“ und der Hinweis auf diese Anleitung,
-     erlaubt eine Gruppenrichtlinie (meist auf Firmen-PCs) nur signierte Skripte. Weiter unter
+2. Öffne den entpackten Ordner so weit, bis du die Datei **`Stick-erstellen.cmd`** siehst.
+3. **Doppelklick** auf `Stick-erstellen.cmd` (oder in PowerShell im Ordner: `.\Stick-erstellen.cmd`).
+   Ein schwarzes Fenster erscheint kurz; es entsperrt die heruntergeladenen Dateien und startet
+   das Skript.
+   - **Schnellstart ohne Download per Hand:** Eingabeaufforderung oder PowerShell öffnen, diese
+     Zeile einfügen, Enter. Sie lädt die neueste Version nach „Downloads“, prüft die
+     SHA-256-Prüfsumme von GitHub und startet `Stick-erstellen.cmd`
+     ([was sie genau tut](../schnellstart.ps1)):
+     `powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"`
+   - Meldet das Fenster „nur DIGITAL SIGNIERTE PowerShell-Skripte“, erlaubt eine
+     Gruppenrichtlinie (meist auf Firmen-PCs) nur signierte Skripte. Weiter unter
      [Windows blockiert das Skript](#windows-blockiert-das-skript).
    - Ohne Startdatei (z. B. aus `git clone`): In der Adressleiste des Explorers `powershell` tippen,
      **Enter**, dann

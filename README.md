@@ -12,18 +12,20 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
   <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in vier Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Die Anmeldung am Firmen-PC erscheint von selbst. 3. Benutzername und Passwort eingeben, Enter. 4. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.3.0: Benutzername merken, fest vorgeben oder ganz automatisch anmelden. [Changelog](CHANGELOG.md)
+Neu in v0.3.1: Start mit einer Zeile, Benutzername merken oder automatisch anmelden. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
 Du brauchst einen Windows-PC mit Adminrechten, einen USB-Stick ab 8 GB und einen Thin Client mit
-LAN-Kabel. Lade die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest)
-als ZIP herunter, entpacke sie und **doppelklicke auf `Stick erstellen.cmd`**. Oder starte im
-entpackten Ordner in PowerShell:
+LAN-Kabel. Öffne die Eingabeaufforderung oder PowerShell, füge diese Zeile ein und drücke Enter:
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
 ```
+powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
+```
+
+Sie lädt die neueste Version nach „Downloads“, prüft die Prüfsumme und startet den Stick-Bau.
+Ohne Befehl: [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)
+als ZIP laden, entpacken, **`Stick-erstellen.cmd`** doppelklicken.
 
 **Achtung:** Der Stick löscht jeden Rechner, von dem er startet. Nach einer Installation liegen
 private Admin-Schlüssel auf dem Stick. Bewahre ihn sicher auf.

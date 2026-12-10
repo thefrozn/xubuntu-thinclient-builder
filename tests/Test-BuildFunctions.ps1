@@ -206,7 +206,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.0' ((Get-TcVersion) -eq '0.3.0')
+Check 'Version 0.3.1' ((Get-TcVersion) -eq '0.3.1')
 
 # 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
 #     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den

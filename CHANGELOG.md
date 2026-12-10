@@ -2,6 +2,14 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.1 (2026-12-10)
+
+- **Neu:** Schnellstart mit einer Zeile in Eingabeaufforderung oder PowerShell: lädt die neueste
+  Version, prüft die SHA-256-Prüfsumme und startet den Stick-Bau (`schnellstart.ps1`).
+- Startdatei heißt jetzt `Stick-erstellen.cmd` (ohne Leerzeichen, in PowerShell `.\Stick-erstellen.cmd`).
+  Erlaubt eine Gruppenrichtlinie nur signierte Skripte, erklärt sie das verständlich, statt den
+  roten PowerShell-Fehler zu zeigen.
+
 ## v0.3.0 (2026-12-10)
 
 - **Neu:** Beim Stick-Bau wählbar, wie die RDP-Anmeldung aussieht (nur FreeRDP; Remmina: eingeben

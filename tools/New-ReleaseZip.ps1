@@ -10,7 +10,7 @@ if (git -C $root status --porcelain) { throw 'Arbeitsverzeichnis nicht sauber - 
 $name = "xubuntu-thinclient-builder-v$ver"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $zip = Join-Path $OutDir "$name.zip"
-$parts = @('Build-ThinClientStick.ps1', 'Stick erstellen.cmd', 'src', 'docs', 'README.md', 'CHANGELOG.md', 'LICENSE', 'LIZENZEN.md')
+$parts = @('Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src', 'docs', 'README.md', 'CHANGELOG.md', 'LICENSE', 'LIZENZEN.md')
 $excl = @(':(exclude)docs/STATUS.md', ':(exclude)docs/RECHERCHE.md', ':(exclude)docs/ANFORDERUNGEN.md')
 git -C $root archive --format=zip --prefix="$name/" -o $zip HEAD -- @parts @excl
 if ($LASTEXITCODE) { throw 'git archive fehlgeschlagen' }
@@ -20,7 +20,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $a = [IO.Compression.ZipFile]::OpenRead($zip); $fail = @()
 try {
     $names = $a.Entries | ForEach-Object FullName
-    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'LICENSE') {
+    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'LICENSE') {
         if ($names -notcontains "$name/$p") { $fail += "fehlt: $p" }
     }
     foreach ($e in $a.Entries | Where-Object { $_.Length -gt 0 }) {

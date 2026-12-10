@@ -103,7 +103,7 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
 - `tests/Test-BuildFunctions.ps1`: Stick-Bau-Funktionen in PowerShell 5.1 und 7 (Passwort-Hash,
   Partitionstabelle, Startsektoren, Konfiguration). Mit `-Online` zusätzlich die Downloads.
 - `tests/Test-ConnectCmd.ps1`: SSH-Verbindung per `connect.cmd`.
-- `tests/Test-StartCmd.ps1`: `Stick erstellen.cmd` mit echtem cmd.exe (entsperrt heruntergeladene
+- `tests/Test-StartCmd.ps1`: `Stick-erstellen.cmd` mit echtem cmd.exe (entsperrt heruntergeladene
   Dateien, startet das Skript, zeigt bei Fehler den Hinweis auf die Doku).
 - `tests/test-late-sim.sh`, `test-install-end.sh`, `test-diag-logs.sh`, `test-hostname.sh`:
   Installationsskripte mit nachgebildetem System (UEFI und BIOS, Nur-Lesen, Terminal-Sperre, Fehlerfälle).

@@ -1,0 +1,42 @@
+﻿# Schnellstart: laedt die neueste Version (Release-ZIP) von GitHub, prueft die Pruefsumme,
+# entpackt sie in den Ordner "Downloads" und startet Stick-erstellen.cmd.
+# Aufruf (in cmd oder PowerShell):
+#   powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
+# Nur ASCII: Die Datei wird per Invoke-Expression ausgefuehrt, nicht als Skriptdatei.
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $repo = 'thefrozn/xubuntu-thinclient-builder'
+    Write-Host 'Xubuntu Thin-Client-Stick: neueste Version wird gesucht ...'
+    # Erst zuweisen: Invoke-RestMethod gibt das JSON-Array als EIN Objekt in die Pipeline
+    $all = Invoke-RestMethod "https://api.github.com/repos/$repo/releases" -UseBasicParsing
+    $rel = @($all | ForEach-Object { $_ } | Where-Object { -not $_.draft })
+    if ($rel.Count -eq 0) { throw 'Keine Version auf GitHub gefunden.' }
+    $r = $rel[0]
+    $a = @($r.assets | Where-Object { $_.name -like 'xubuntu-thinclient-builder-*.zip' })
+    if ($a.Count -eq 0) { throw "Version $($r.tag_name) hat keine ZIP-Datei." }
+    $a = $a[0]
+    $dl = Join-Path $env:USERPROFILE 'Downloads'
+    if (-not (Test-Path -LiteralPath $dl)) { $dl = $env:TEMP }
+    $zip = Join-Path $dl $a.name
+    Write-Host "Lade $($a.name) ($($r.tag_name)) nach $dl ..."
+    Invoke-WebRequest $a.browser_download_url -OutFile $zip -UseBasicParsing
+    $digest = $null
+    if ($a.PSObject.Properties['digest']) { $digest = [string]$a.digest }
+    if ($digest -match '^sha256:([0-9a-fA-F]{64})$') {
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $Matches[1].ToUpper()) {
+            Remove-Item -LiteralPath $zip -Force
+            throw 'Pruefsumme stimmt nicht - Download beschaedigt oder veraendert. Abbruch.'
+        }
+        Write-Host 'Pruefsumme (SHA-256) stimmt.'
+    } else { Write-Host 'Hinweis: GitHub liefert keine Pruefsumme, Download nicht geprueft.' }
+    Expand-Archive -LiteralPath $zip -DestinationPath $dl -Force
+    Remove-Item -LiteralPath $zip -Force
+    $dir = Join-Path $dl ([IO.Path]::GetFileNameWithoutExtension($a.name))
+    $cmd = @(Get-ChildItem -LiteralPath $dir -Filter '*.cmd' | Where-Object { $_.Name -like 'Stick*erstellen.cmd' })
+    if ($cmd.Count -eq 0) { throw "Startdatei in $dir nicht gefunden." }
+    Write-Host "Entpackt nach $dir"
+    Write-Host 'Starte den Stick-Bau ...'
+    & $cmd[0].FullName
+}
