@@ -159,8 +159,20 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt)
           (…) ist nicht erreichbar. Bitte Netzwerkkabel prüfen. Es wird automatisch erneut versucht.“
           (20 s), dann ca. 15 s leerer Desktop (Pause vor dem nächsten Versuch), dann wieder
           „Warte auf Firmen-PC“.
-        - Die Test-Konfiguration zeigt jetzt auf 192.0.2.59 / TESTPC
-          (für `rdp` zurück auf .58 / TEST stellen).
+        - Die Test-Konfiguration zeigt jetzt auf den Windows-Server (für das xrdp-Ziel zurückstellen).
+      - **Remmina** (2026-12-10, Windows-Ziel mit NLA, Installation per UEFI + Secure Boot, Nur-Lesen EIN;
+        Report ohne Warnung, „Bootloader: GRUB fuer UEFI ist installiert“):
+        - ok: Remmina startet nach dem Login von selbst im Vollbild; eigene Anmeldemaske mit
+          vorbelegter Domäne, Enter schickt ab; falsches Passwort → Windows lehnt ab (Ereignis 4625),
+          Remmina fragt still erneut (Benutzername bleibt, keine Fehlermeldung); richtiges Passwort →
+          Windows-Sitzung, Maus und deutsche Tastatur ok; Abmelden auf dem Server → Anmeldung sofort
+          wieder; „Schließen“ → Remmina-Meldung „Kann zum RDP-Server … nicht verbinden“ → danach
+          Anmeldung wieder (Kiosk-Schleife).
+        - Unterschiede zu FreeRDP: Remmina fragt beim ersten Verbinden nach jedem Start, ob das
+          Zertifikat angenommen wird (im Nur-Lesen-Modus also nach jedem Neustart); oben steht die
+          schmale Remmina-Werkzeugleiste und verdeckt Meldungen teilweise; Schalter „Passwort
+          speichern“ ist sichtbar (nicht geprüft, wo Remmina das Passwort dann ablegt). FreeRDP bleibt
+          die Empfehlung.
 
 ## GitHub-Regeln umgesetzt (2026-12-10)
 - Auftrag: allgemeine GitHub-Regeln übernehmen, soweit passend (Logo, Live-Demo, zweite Sprache,
@@ -180,8 +192,8 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt)
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):
    https://github.com/thefrozn/xubuntu-thinclient-builder/releases/tag/v0.2.0
-   BIOS-Test bestanden inkl. chainloader-Nachtest und Logs. Windows-RDP mit NLA bestanden.
-   Ungetestet: Remmina.
+   BIOS-Test bestanden inkl. chainloader-Nachtest und Logs. Windows-RDP mit NLA bestanden
+   (FreeRDP und Remmina). Offen: wo Remmina bei „Passwort speichern“ das Passwort ablegt.
    **Cisco VPN: kein Test geplant** (Auftraggeber 2026-12-09: „lass den test mit cisco vpn komplett
    weg ... bleibt untestet ist eh nur noch optional“). Die Cisco-Funktion bleibt drin, ist aber nur
    per Simulation (test-kiosk.sh, test-late-sim.sh) geprüft, nie mit echtem VPN.
