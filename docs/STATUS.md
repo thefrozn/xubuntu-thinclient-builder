@@ -400,3 +400,8 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   VM nicht anhängbar). 2× rc=0: Cache-ISO und frischer Download (SHA-256 unter FIPS). Hashes aus
   Klartext-Testpasswörtern unter FIPS erzeugt, kein Klartext auf TCBOOT/TCDATA. Schnellstart lädt und
   parst unter FIPS. Danach Snapshot zurück. Lehre: FIPS-Registry wirkt erst in neuen Prozessen.
+- **FIPS auf der Bau-VM selbst (2026-12-10, vom Auftraggeber eingeschaltet, nicht ausschalten):** v0.3.5 mit
+  `TC_BUILD_VIA_RUNSPACE=1` per geplanter Aufgabe auf den echten Stick: rc=0; Installation UEFI+SB ERFOLGREICH
+  (28 min), Stick-/Geheimnis-Prüfung OK. Zweiter Bau mit gelöschtem Cache (ISO + GRUB + GPL frisch, SHA-256): rc=0.
+  Alle 5 Testskripte + SelfTest in PS 5.1 unter FIPS OK; MD5/SHA1Managed nachweislich gesperrt. Nichts gescheitert.
+  Foto des Auftraggebers (Remove-TcMd5Entry) war noch v0.3.2 – behoben seit v0.3.4.

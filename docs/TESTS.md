@@ -103,6 +103,13 @@ ist v0.3.2 noch nicht getestet.
   mit ISO aus dem Cache, einmal mit frischem ISO-Download und SHA-256-Prüfung. Passwort-Hashes unter FIPS
   erzeugt, kein Klartext auf der Platte, Startsektoren geprüft.
 - Diese virtuelle Platte wurde nicht gebootet; die Installation mit identischem Code ist oben getestet.
+- **Echter Stick unter FIPS (v0.3.5):** Die Bau-VM selbst lief im FIPS-Modus (MD5 und SHA1Managed in
+  Windows PowerShell 5.1 nachweislich gesperrt). Bau über den Fenster-Weg auf den Test-Stick: erfolgreich.
+  Installation davon (UEFI + Secure Boot): ERFOLGREICH nach 28 Minuten, Stick-Prüfung OK, keine Geheimnisse
+  in den Logs. Zweiter Bau mit leerem Zwischenspeicher: ISO, GRUB-Paket und GPL-Text frisch geladen und per
+  SHA-256 geprüft, erfolgreich. Alle automatischen Tests und der Selbsttest bestehen unter FIPS.
+- Unter FIPS ist dabei **nichts gescheitert**. Der Builder nutzt unter Windows nur SHA-256, SHA-512 und den
+  Windows-Zufallsgenerator; MD5 und SHA-1 kommen nicht vor (automatischer Test).
 
 ### Stick-Bau über den Fenster-Weg (v0.3.4/v0.3.5)
 
