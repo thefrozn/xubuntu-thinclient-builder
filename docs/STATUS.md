@@ -216,6 +216,10 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     Untertiteln 1–4, 143 KB. Antwort an den Auftraggeber: Die RDP-Anmeldung **erscheint** automatisch,
     Benutzername/Passwort tippt der Mitarbeiter (bewusst nicht gespeichert).
   - Backup der alten Historie im Scratchpad gelöscht (Auftraggeber: „ja“).
+  - Stick-Bau aus der entpackten Release-ZIP (mit Zone.Identifier, entsperrt per Startdatei-Zeile)
+    erfolgreich, Version 0.2.1 auf dem Stick. **Veröffentlicht** als Vorabversion mit Anhang
+    `xubuntu-thinclient-builder-v0.2.1.zip`. Hinweis: `releases/latest` führt zur Release-Liste,
+    solange alle Versionen Vorabversionen sind (GitHub kennt dann kein „Latest“).
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):
