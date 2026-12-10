@@ -206,7 +206,17 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.2' ((Get-TcVersion) -eq '0.3.2')
+Check 'Version 0.3.3' ((Get-TcVersion) -eq '0.3.3')
+# Fenster-Modus: Der Bau laeuft in einem eigenen Runspace; nur Funktionen, die der Filter dort
+# auswaehlt, existieren. Jede im Skript definierte *-Tc*-Funktion muss passen (v0.3.2: Remove fehlte).
+$bsrc = [IO.File]::ReadAllText((Join-Path $root 'Build-ThinClientStick.ps1'))
+$rx = [regex]::Match($bsrc, "Get-ChildItem Function: \| Where-Object \{ \`$_\.Name -match '([^']+)' \}").Groups[1].Value
+Check 'Runspace-Filter gefunden' ($rx -ne '') $rx
+$bast = [Management.Automation.Language.Parser]::ParseInput($bsrc, [ref]$null, [ref]$null)
+$defs = @($bast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object Name | Where-Object { $_ -match '-Tc' } | Sort-Object -Unique)
+$used = @($bast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -and $defs -contains $_ } | Sort-Object -Unique)
+$miss = @($used | Where-Object { $_ -notmatch $rx })
+Check "Runspace bekommt alle aufgerufenen Tc-Funktionen ($($used.Count))" ($miss.Count -eq 0) ($miss -join ', ')
 
 # FIPS-Modus (Firmen-PCs): .NET wirft bei MD5/SHA1/RIPEMD -> im Build-Skript und Schnellstart verboten
 foreach ($f in 'Build-ThinClientStick.ps1', 'schnellstart.ps1') {

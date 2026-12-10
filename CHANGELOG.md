@@ -2,6 +2,12 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.3 (2026-12-10)
+
+- **Behoben:** Im Fenster brach der Stick-Bau mit v0.3.2 ab („Die Benennung 'Remove-TcMd5Entry' wurde nicht
+  … erkannt“). Der Bau läuft im Hintergrund und bekam die neue Funktion nicht mit. Ein Test prüft
+  jetzt, dass dort jede benötigte Funktion ankommt.
+
 ## v0.3.2 (2026-12-10)
 
 - **Behoben:** Auf PCs mit FIPS-Modus (Firmenrichtlinie) brach der Stick-Bau bei „Schreibe GRUB- und

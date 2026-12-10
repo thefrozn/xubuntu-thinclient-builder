@@ -381,3 +381,8 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   MD5 wirft genau die Meldung; SHA-512-crypt (Drepper-Testvektor), Salt, SHA-256 laufen.
   - Installationstest v0.3.2 (UEFI + Secure Boot): erfolgreich. `casper-md5check` meldet `skip`, die
     Medienprüfung läuft beim Autoinstall gar nicht → gekürzte md5sum.txt ohne Wirkung. TESTS.md nachgetragen.
+- **v0.3.3** (Rückmeldung 2026-12-10, Foto: „Remove-TcMd5Entry wurde nicht … erkannt“ im Fenster-Modus):
+  Der GUI-Bau läuft in einem eigenen Runspace, Funktionen kommen per Namensfilter mit
+  (`^(Get|Set|New|…)-Tc`) – „Remove“ fehlte. Filter jetzt `^[A-Za-z]+-Tc`; Test-BuildFunctions prüft per
+  AST, dass jede aufgerufene Tc-Funktion durch den Filter kommt (Gegenprobe mit altem Filter: FAIL).
+  Lehre: Meine Bau-Tests laufen mit -NoGui; der Fenster-Weg braucht eigene Prüfung.
