@@ -1,0 +1,26 @@
+# Dokumentation
+
+## Loslegen
+
+- [Installation](INSTALLATION.md): Stick bauen und Thin Client installieren, Schritt für Schritt.
+- [Test in einer VM](VM-TEST.md): ausprobieren ohne echten Thin Client (Hyper-V).
+
+## Aufgaben lösen
+
+- [Handbuch](HANDBUCH.md): Anmeldung, Reports, SSH, Terminal-Sperre, Nur-Lesen-Modus, Updates.
+- [Fehlerbehebung](FEHLERBEHEBUNG.md): Logs lesen, häufige Probleme und Lösungen.
+
+## Nachschlagen
+
+- [Glossar](GLOSSAR.md): Begriffe von „Autoinstall“ bis „Xubuntu“.
+- [Beispiel-Konfiguration](../tests/example-config.json): Format für `-NoGui -ConfigFile`.
+- [Changelog](../CHANGELOG.md): Änderungen je Version.
+
+## Verstehen
+
+- [Funktionsweise](ARCHITEKTUR.md): Aufbau des Sticks, Ablauf der Installation, Entscheidungen.
+- [Sicherheit](SICHERHEIT.md): Risiken und Schutzmaßnahmen.
+- [Projektstand und Tests](STATUS.md): Fortschritt und Testergebnisse.
+- [Recherche](RECHERCHE.md): geprüfte Fakten und offene Punkte.
+- [Anforderungen](ANFORDERUNGEN.md): der Auftrag im Wortlaut.
+- [Rechtliches](../LIZENZEN.md): Lizenz, fremde Bestandteile, Marken.

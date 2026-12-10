@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
+Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -161,6 +161,21 @@ Letzte Aktualisierung: 2026-12-09 (v0.2.0, Legacy-BIOS, BIOS-Test)
           „Warte auf Firmen-PC“.
         - Die Test-Konfiguration zeigt jetzt auf 192.0.2.59 / TESTPC
           (für `rdp` zurück auf .58 / TEST stellen).
+
+## GitHub-Regeln umgesetzt (2026-12-10)
+- Auftrag: allgemeine GitHub-Regeln übernehmen, soweit passend (Logo, Live-Demo, zweite Sprache,
+  Galerie zurückgestellt). Regeln in CLAUDE.md.
+- **Historie umgeschrieben** (Auftraggeber: „ja schreib die historie um“): E-Mail-Adresse, Heimnetz-IPs,
+  lokale Pfade und Namen der Testumgebung aus allen 16 Commits entfernt bzw. verallgemeinert
+  (IPs → 192.0.2.x), Autor/Committer/Tagger → GitHub-noreply-Adresse; `main` und alle 4 Tags per
+  Force-Push ersetzt, Releases hängen weiter an ihren Tags. Alte Commits können auf GitHub per SHA
+  noch eine Weile abrufbar sein (endgültig nur über den GitHub-Support löschbar).
+- Neu: `LIZENZEN.md`, `CHANGELOG.md`, `docs/README.md` (Doku-Startseite, 4 Gruppen),
+  `docs/INSTALLATION.md`, `docs/HANDBUCH.md`, `docs/GLOSSAR.md`; README neu (246 Wörter statt 1666),
+  GitHub-About = Nutzensatz. FEHLERBEHEBUNG.md: zwei Meldungen ergänzt.
+- Neu: `tests/Test-Readme.ps1` (Regeln, Links, „Neu in“ gegen `Get-TcVersion`, `-Online`: About) und
+  `tests/Test-PrivateData.ps1` (lokale Wortliste, E-Mails, echte Schlüssel; `-Staged`, `-MessageFile`,
+  `-History`, `-Online`), lokale Hooks pre-commit/commit-msg. Positiv- und Negativtests in PS 5.1 + 7.
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):

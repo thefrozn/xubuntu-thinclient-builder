@@ -24,5 +24,23 @@ Umgebungsdetails.
 - `gh` liegt unter `C:\Program Files\GitHub CLI\gh.exe`, falls es nicht im PATH ist.
 - Textersetzungen per PowerShell: `„` und `“` gelten dort als Anführungszeichen und `$1` in
   doppelt gequoteten Strings als Variable. Für Doku-Änderungen das Edit-Tool nehmen.
-- Benutzer-Doku: `README.md` (kurz), Details in `docs/FEHLERBEHEBUNG.md`, `docs/VM-TEST.md`,
-  `docs/SICHERHEIT.md`.
+- Benutzer-Doku: `README.md` ist das Schaufenster (Regeln unten), die Doku-Startseite ist
+  `docs/README.md` mit vier Gruppen: Loslegen, Aufgaben lösen, Nachschlagen, Verstehen.
+  Neue Begriffe zuerst in `docs/GLOSSAR.md`. Neue Seiten wie die bestehenden benennen (GROSS.md).
+
+## GitHub-Regeln (Auftraggeber 2026-12-10)
+- **Nichts Privates auf GitHub**, auch nicht in Commit-Nachrichten, Issues und Release-Texten:
+  keine Passwörter, Schlüssel, E-Mail-Adressen, internen IPs, Hostnamen, lokalen Pfade oder Namen
+  der Testumgebung. Beispiele nur mit Platzhaltern (`192.0.2.x`, `firma.local`, `example.com`).
+  `tests/Test-PrivateData.ps1` prüft gegen die lokale Liste `.git/info/verbotene-woerter.txt`; die
+  Git-Hooks `pre-commit`/`commit-msg` (lokal in `.git/hooks`) rufen es auf. Vor Releases zusätzlich
+  `-History -Online`. Commit-E-Mail: die GitHub-noreply-Adresse (lokal in `.git/config`).
+- Fremde Dateien nur mit Quelle und Lizenz in `LIZENZEN.md`. Änderungen je Version in `CHANGELOG.md`.
+- **README** (geprüft von `tests/Test-Readme.ps1`): Titel → Nutzensatz ≤ 15 Wörter (= GitHub-About)
+  → ≤ 3 Badges (Release, Tests, Lizenz) → genau 4 Links → eine Zeile „Neu in vX.Y: …“ mit
+  Changelog-Link (bei jedem Release ersetzen) → Ausprobieren (genau ein Befehl + „Weitere Wege“)
+  → Was es kann (≤ 8 Zeilen, Nutzen zuerst, Liste wird nie länger) → Mehr erfahren → Mitmachen,
+  Unterstützen, Lizenz. ≤ 800 Wörter, ≤ 10 Überschriften, 2 Ebenen, keine Tabellen, kein Werbeton.
+  Keine Rechtstexte, Testberichte, Messwerte oder Versionsgeschichte im README.
+- Zurückgestellt, bis es sie gibt: Logo (hell/dunkel) ganz oben, Live-Demo-Link, zweite Sprache
+  (dann alle Fassungen gleich), Hauptbild und Galerie (≤ 4 Bilder, 16:9, ohne echte IPs).

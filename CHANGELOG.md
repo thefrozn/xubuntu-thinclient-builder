@@ -1,0 +1,29 @@
+# Changelog
+
+Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
+
+## v0.2.0 (2026-12-09)
+
+- **Neu:** Der Stick startet auch auf alten Geräten ohne UEFI (Legacy-BIOS). UEFI mit und ohne
+  Secure Boot geht wie bisher. Der Thin Client wird im selben Modus installiert.
+- **Neu:** Der Report zeigt den Bootmodus und prüft den passenden Bootloader.
+- **Verbessert:** Im Anmeldedialog verbindet Enter im Passwortfeld. Der Server steht im Titel.
+- **Verbessert:** Ist der Firmen-PC beim Verbinden weg, erscheint nach etwa 10 s „Warte auf
+  Firmen-PC“ statt fast einer Minute ohne Rückmeldung.
+
+## v0.1.2 (2026-12-09)
+
+- **Neu:** Terminal-Sperre (Standard an): Der Kiosk-Benutzer kann kein Terminal öffnen.
+- **Neu:** Nur-Lesen-Modus (Standard aus): Änderungen sind nach einem Neustart weg. Ohne
+  automatische Sicherheitsupdates.
+- **Neu:** Lizenz Elastic License 2.0.
+
+## v0.1.1 (2026-12-05)
+
+- **Behoben:** Stick-Bau brach ab, wenn der Windows-Benutzername einen Umlaut hat.
+- **Behoben:** Das installierte System lief auf UTC und Englisch statt Europe/Berlin und Deutsch.
+
+## v0.1.0 (2026-12-05)
+
+- Erste Vorabversion: Stick-Bau unter Windows, vollautomatische Installation von Xubuntu 26.04 LTS,
+  Kiosk mit RDP (FreeRDP oder Remmina) und optional Cisco VPN, Report und SSH-Zugang je Gerät.

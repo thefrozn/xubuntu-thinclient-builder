@@ -1,0 +1,98 @@
+# Installation
+
+Vom Download bis zum fertigen Thin Client. Begriffe: [Glossar](GLOSSAR.md).
+
+## Was du brauchst
+
+- Windows-10/11-PC mit Adminrechten und Internet
+- USB-Stick mit mindestens **8 GB**. **Alles darauf wird gelöscht.**
+- Thin Client mit **UEFI oder Legacy-BIOS** (Secure Boot darf an sein) und LAN-Kabel. Installiert
+  wird auf die größte interne Platte (mindestens 16 GB), im selben Modus, in dem der Thin Client vom
+  Stick gestartet ist.
+- Adresse deines RDP-Servers (z. B. `rds01.firma.local`) und den Namen der Windows-Domäne
+  (z. B. `FIRMA`)
+- Nur mit VPN: das Cisco-Secure-Client-Paket für Linux (`.tar.gz` oder `.deb`), das VPN-Profil
+  (`.xml`) und die VPN-Adresse. Das bekommst du von deiner IT.
+
+## A) Herunterladen
+
+Weg 1 (empfohlen): Öffne die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest),
+lade **„Source code (zip)“** herunter und entpacke die ZIP-Datei (Rechtsklick → **„Alle extrahieren…“**).
+
+Weg 2: Auf der Projektseite **„Code“** → **„Download ZIP“** lädt den neuesten Entwicklungsstand.
+
+Weg 3, mit Git:
+
+```powershell
+git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
+```
+
+## B) Stick bauen
+
+1. Stecke den USB-Stick ein.
+2. Öffne den entpackten Ordner so weit, bis du die Datei `Build-ThinClientStick.ps1` siehst.
+3. Klicke oben in die Adressleiste des Explorers, tippe `powershell` und drücke **Enter**.
+4. Kopiere diesen Befehl hinein und drücke **Enter**:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
+   ```
+   `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start.
+5. Windows fragt, ob die App Änderungen vornehmen darf. Klicke **„Ja“**. Das Skript braucht
+   Adminrechte, um den Stick einzurichten. Danach öffnet sich **„Xubuntu Thin-Client-Stick erstellen“**.
+6. Fülle das Fenster aus:
+
+   | Feld | Was hinein gehört |
+   |---|---|
+   | **1. USB-Stick** | dein Stick, erkennbar an Name und Größe (z. B. „SanDisk … (28,7 GB)“). Steckt er erst seit eben, klicke „Aktualisieren“. |
+   | „Auch externe USB-Festplatten anzeigen“ | nur anhaken, wenn dein Stick nicht in der Liste steht. Dann **genau** auf Name und Größe achten. |
+   | „Ich bestätige: ALLE DATEN … GELÖSCHT“ | anhaken. Ohne diesen Haken baut das Skript nichts. |
+   | **RDP-Server** | Name oder IP des RDP-Servers, optional mit Port (`server:3390`) |
+   | **Windows-Domäne** | z. B. `FIRMA`. Darf leer bleiben, wenn ihr keine Domäne nutzt. |
+   | **RDP-Client (Autostart)** | „FreeRDP“ lassen. „Remmina“ ist ein anderes RDP-Programm mit derselben Aufgabe. |
+   | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben |
+   | **Passwort „user“** | Konto, das sich automatisch anmeldet, mindestens 8 Zeichen, zweimal eingeben |
+   | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist |
+   | VPN-Adresse / Linux-Paket / VPN-Profil | nur mit Haken: Adresse eintippen, Paket und Profil per „Auswählen …“ wählen |
+   | **Schutz: bereits installierte … nicht erneut installieren** | angehakt lassen. Dann startet ein schon installierter Thin Client die Installation nicht noch einmal. |
+   | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen. |
+   | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Ausgangszustand herstellen soll. **Dann gibt es keine automatischen Updates.** Siehe [Handbuch](HANDBUCH.md#nur-lesen-modus). |
+
+7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
+   BIOS-Geräte (ca. 12 MB) herunter und prüft beide Dateien. Am Ende erscheint die **„Zusammenfassung“**.
+8. Klicke **„OK“** und **„Schließen“**. Wirf den Stick über **„Hardware sicher entfernen“** aus.
+
+Beschrifte den Stick, z. B. mit **„LÖSCHT PC!“**.
+
+Ohne Fenster, mit Konfigurationsdatei: `-NoGui -ConfigFile <datei.json>`, Beispiel in
+[tests/example-config.json](../tests/example-config.json).
+
+## C) Thin Client installieren
+
+1. Stecke **LAN-Kabel** und **Stick** in den Thin Client. Die Installation braucht Internet.
+2. Schalte ihn ein und drücke sofort mehrmals die Taste für das **Boot-Menü**:
+
+   | Hersteller | Taste |
+   |---|---|
+   | Dell | F12 |
+   | HP | F9 (bei manchen Modellen erst Esc, dann F9) |
+   | Lenovo | F12 |
+   | Fujitsu | F12 |
+   | IGEL | F12 (Intel-Geräte: F10). Klappt das nicht: Entf drücken und im UEFI „USB Boot“ einschalten. |
+
+3. Wähle den USB-Stick. Steht er zweimal da (einmal mit „UEFI“), nimm den UEFI-Eintrag. Alte Geräte
+   ohne UEFI starten den Stick im Legacy-BIOS-Modus.
+4. Es erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt das Gerät und die Platte,
+   die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange drücken), löscht die Platte.**
+5. Warte. Die Installation läuft allein, je nach Internet ca. 15–40 Minuten. Du siehst den
+   Xubuntu-Desktop, aber **kein Installer-Fenster**. Das ist normal. Nichts anklicken.
+6. Am Ende steht 10 Minuten lang der **Report** am Bildschirm, dann **schaltet sich das Gerät aus**.
+   Mit einer beliebigen Taste geht es sofort.
+7. Ziehe den Stick erst ab, wenn das Gerät **aus** ist. Dann schalte es wieder ein.
+
+Ein roter Bildschirm **„INSTALLATION FEHLGESCHLAGEN“** nennt den Grund und den Ordner mit den Logs
+auf dem Stick. Siehe [Fehlerbehebung](FEHLERBEHEBUNG.md).
+
+## D) Fertig
+
+Nach dem Einschalten startet die Anmeldung am Firmen-PC von selbst. Wie es weitergeht (Reports,
+SSH-Zugang, Wartung): [Handbuch](HANDBUCH.md).
