@@ -97,7 +97,12 @@ ist v0.3.2 noch nicht getestet.
 - Unter FIPS laufen: Passwort-Hash SHA-512-crypt (offizieller Testvektor), Zufalls-Salt, SHA-256-Prüfung.
 - Stick mit v0.3.2 gebaut und installiert (UEFI + Secure Boot): Installation erfolgreich, Stick-Prüfung OK.
   Die Medienprüfung des Installers meldet `skip`; die gekürzte Prüfsummenliste stört also nicht.
-- Den kompletten Stick-Bau auf einem PC mit FIPS-Modus hat noch niemand gemacht (die Test-VM hat keinen Stick).
+- Kompletter Bau mit v0.3.5 unter FIPS (Windows-VM, `FipsAlgorithmPolicy=1`, MD5 nachweislich gesperrt):
+  Release-ZIP von GitHub geladen (SHA-256 geprüft), Bau über den Fenster-Weg auf eine virtuelle Platte
+  (`-VhdxPath`, denn der Test-Stick lässt sich an diese VM nicht anhängen). Zweimal erfolgreich: einmal
+  mit ISO aus dem Cache, einmal mit frischem ISO-Download und SHA-256-Prüfung. Passwort-Hashes unter FIPS
+  erzeugt, kein Klartext auf der Platte, Startsektoren geprüft.
+- Diese virtuelle Platte wurde nicht gebootet; die Installation mit identischem Code ist oben getestet.
 
 ### Stick-Bau über den Fenster-Weg (v0.3.4/v0.3.5)
 

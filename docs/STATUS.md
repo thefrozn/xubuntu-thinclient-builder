@@ -395,3 +395,8 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   früh abgebrochen: Installation dauerte ~29 min, Live-Desktop zwischendurch ist normal, `cpu-status`
   zeigte durchgehend 0 % (unzuverlässig). Lehre: auf „stopped“ warten (≥ 35 min), Reports liegen je Lauf
   in eigenem Ordner (`<host>-1`, `-2`).
+- **FIPS-Vollbau (2026-12-10):** v0.3.5 auf der Windows-Test-VM mit `FipsAlgorithmPolicy=1` (MD5 in neuem Prozess
+  gesperrt): ZIP wie Schnellstart geladen, Bau per `TC_BUILD_VIA_RUNSPACE=1 -NoGui -VhdxPath` (Stick ist an diese
+  VM nicht anhängbar). 2× rc=0: Cache-ISO und frischer Download (SHA-256 unter FIPS). Hashes aus
+  Klartext-Testpasswörtern unter FIPS erzeugt, kein Klartext auf TCBOOT/TCDATA. Schnellstart lädt und
+  parst unter FIPS. Danach Snapshot zurück. Lehre: FIPS-Registry wirkt erst in neuen Prozessen.
