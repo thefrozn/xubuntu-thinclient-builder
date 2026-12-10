@@ -44,5 +44,11 @@ Umgebungsdetails.
   → Was es kann (≤ 8 Zeilen, Nutzen zuerst, Liste wird nie länger) → Mehr erfahren → Mitmachen,
   Unterstützen, Lizenz. ≤ 800 Wörter, ≤ 10 Überschriften, 2 Ebenen, keine Tabellen, kein Werbeton.
   Keine Rechtstexte, Testberichte, Messwerte oder Versionsgeschichte im README.
+- **Hauptbild** (Auftraggeber 2026-12-10): unter der Linkzeile ein `<picture>` mit Animation
+  `docs/bilder/anmeldung.gif` (FreeRDP-Anmeldung bis Windows-Desktop) und Standbild für reduzierte
+  Bewegung; 16:9, ≤ 10 s, < 5 MB, Alternativtext. Nur Platzhalter im Bild (`firmen-pc.local`,
+  „Max Muster“). Neu aufnehmen, wenn sich der Dialog sichtbar ändert.
+- **Tests-Seite** `docs/TESTS.md`: nach jedem Testlauf ergänzen (Konstellation in Stichpunkten, je
+  Konstellation ein Screenshot in `docs/bilder/`, 16:9, ohne private Daten), Release-Text mitziehen.
 - Zurückgestellt, bis es sie gibt: Logo (hell/dunkel) ganz oben, Live-Demo-Link, zweite Sprache
-  (dann alle Fassungen gleich), Hauptbild und Galerie (≤ 4 Bilder, 16:9, ohne echte IPs).
+  (dann alle Fassungen gleich), Galerie (≤ 4 Bilder, 16:9, ohne echte IPs).

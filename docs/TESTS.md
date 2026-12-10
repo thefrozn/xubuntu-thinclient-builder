@@ -49,6 +49,15 @@ ist v0.2.0 noch nicht getestet.
 - Server aus → „Warte auf Firmen-PC“, nach ca. 3 min „Der Firmen-PC … ist nicht erreichbar“, danach
   automatisch neuer Versuch.
 
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA, Servername per mDNS
+
+![Windows-Desktop im Vollbild auf dem Thin Client nach der Anmeldung mit FreeRDP](bilder/test-uefi-freerdp-windows.png)
+
+- Server als Name statt IP eingetragen (`firmen-pc.local`, aufgelöst per mDNS im lokalen Netz).
+- Installation ohne Warnungen, Report „UEFI (Secure Boot an)“.
+- Anmeldedialog erscheint von selbst, Enter verbindet, Windows-Sitzung im Vollbild.
+- Der Ablauf ist im Bild auf der [Startseite](../README.md) zu sehen.
+
 ### UEFI + Secure Boot · Remmina · Windows 11 mit NLA
 
 - Remmina startet nach dem Login von selbst im Vollbild, eigene Anmeldemaske mit vorbelegter Domäne.

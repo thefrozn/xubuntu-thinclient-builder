@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt)
+Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seite, Hauptbild)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -188,6 +188,14 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt)
 - Neu: `tests/Test-Readme.ps1` (Regeln, Links, „Neu in“ gegen `Get-TcVersion`, `-Online`: About) und
   `tests/Test-PrivateData.ps1` (lokale Wortliste, E-Mails, echte Schlüssel; `-Staged`, `-MessageFile`,
   `-History`, `-Online`), lokale Hooks pre-commit/commit-msg. Positiv- und Negativtests in PS 5.1 + 7.
+- **Tests-Seite** `docs/TESTS.md` (Auftrag 2026-12-10): Konstellationen in Stichpunkten, verlinkt unter
+  „Mehr erfahren → Verstehen“; Release-Text v0.2.0 ergänzt. Künftig je Konstellation ein Screenshot.
+- **Hauptbild** (Auftrag 2026-12-10: „bewegtes bild von der anmeldung auf den windows desktop“):
+  `docs/bilder/anmeldung.gif` (9 s, 97 KB, 960×540) + Standbild `anmeldung.png` per `<picture>` mit
+  `prefers-reduced-motion`. Aufgenommen mit neuer Installation (UEFI + Secure Boot, FreeRDP), Server als
+  Name `firmen-pc.local` (mDNS funktioniert), Windows-Testziel vorübergehend umbenannt, Konto „Max Muster“,
+  einfarbiger Hintergrund. Rechte: LIZENZEN.md „Bilder in der Doku“ (Xubuntu-Hintergrund CC BY-SA 3.0).
+  Test-Readme.ps1 prüft Lage, 16:9, < 5 MB, ≤ 10 s, Standbild, Alternativtext.
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):

@@ -65,7 +65,7 @@ function Get-GifSeconds($p) {
     return $cs / 100
 }
 $hasPic = $i -lt $lines.Count -and $lines[$i] -match '^<picture>'
-if ($hasPic) { Check 'Hauptbild unter der Linkzeile (<picture>)' $true } else { Write-Host 'HINW Noch kein Hauptbild unter der Linkzeile (<picture>)' -ForegroundColor Yellow }
+Check 'Hauptbild unter der Linkzeile (<picture>)' $hasPic
 if ($hasPic) {
     $pic = ''
     while ($i -lt $lines.Count) { $pic += $lines[$i] + "`n"; if ($lines[$i] -match '</picture>') { $i++; break }; $i++ }

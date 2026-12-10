@@ -7,6 +7,11 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
 
 [Installieren](docs/INSTALLATION.md) · [Doku](docs/README.md) · [Hilfe bei Problemen](docs/FEHLERBEHEBUNG.md) · [Changelog](CHANGELOG.md)
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/anmeldung.png">
+  <img src="docs/bilder/anmeldung.gif" width="960" alt="Thin Client nach dem Einschalten: Der Anmeldedialog „Firmen-PC“ erscheint von selbst, Benutzername und Passwort werden eingegeben, nach Enter öffnet sich der Windows-Desktop im Vollbild.">
+</picture>
+
 Neu in v0.2.0: Der Stick startet jetzt auch auf alten PCs ohne UEFI. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren

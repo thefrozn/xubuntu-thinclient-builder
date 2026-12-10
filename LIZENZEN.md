@@ -25,6 +25,18 @@ bzw. bei der Installation:
 | zenity | Ubuntu-Paketquellen | LGPL-2.1-or-later | Thin Client |
 | Cisco Secure Client (optional) | stellt der Nutzer bereit (von Cisco) | proprietär, Cisco-Lizenz | Thin Client; wird nie ins Repository eingecheckt |
 
+## Bilder in der Doku
+
+`docs/bilder/` enthält Bildschirmfotos aus der Testumgebung, selbst aufgenommen. Die Namen darin
+(„Firmen-PC“, `firmen-pc.local`, „Max Muster“) sind Platzhalter.
+
+- **Xubuntu-Hintergrundbild** (sichtbar hinter dem Anmeldedialog): aus dem Paket `xubuntu-wallpapers`
+  (Quellpaket `xubuntu-artwork` 26.04.1), Lizenz CC BY-SA 3.0, © 2006–2008 Jozsef Mak,
+  2009–2024 Pasi Lallinaho, 2010–2011 Simon Steinbeiß. Die Bildschirmfotos stehen deshalb
+  ebenfalls unter CC BY-SA 3.0 (<https://creativecommons.org/licenses/by-sa/3.0/>).
+- **Windows-Oberfläche** (Anmeldebildschirm, Taskleiste): Microsoft Corporation, gezeigt nur zur
+  Darstellung der Verbindung; einfarbiger Hintergrund ohne Microsoft-Hintergrundbild.
+
 ## Marken
 
 Xubuntu und Ubuntu sind Marken von Canonical Ltd. Cisco und Cisco Secure Client sind Marken von
