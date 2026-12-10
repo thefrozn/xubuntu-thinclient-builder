@@ -40,7 +40,7 @@ Weitere Wege: siehe [Installation](docs/INSTALLATION.md)
 - **Loslegen:** [Installation](docs/INSTALLATION.md) · [Test in einer VM](docs/VM-TEST.md)
 - **Aufgaben lösen:** [Handbuch](docs/HANDBUCH.md) · [Fehlerbehebung](docs/FEHLERBEHEBUNG.md)
 - **Nachschlagen:** [Glossar](docs/GLOSSAR.md) · [Changelog](CHANGELOG.md)
-- **Verstehen:** [Funktionsweise](docs/ARCHITEKTUR.md) · [Sicherheit](docs/SICHERHEIT.md) · [Projektstand](docs/STATUS.md)
+- **Verstehen:** [Tests](docs/TESTS.md) · [Funktionsweise](docs/ARCHITEKTUR.md) · [Sicherheit](docs/SICHERHEIT.md) · [Projektstand](docs/STATUS.md)
 
 ## Mitmachen, Unterstützen, Lizenz
 

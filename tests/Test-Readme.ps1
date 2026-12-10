@@ -15,7 +15,7 @@ function Check($name, [bool]$cond, $detail = '') {
 function Read-Utf8($p) { [IO.File]::ReadAllText($p, (New-Object Text.UTF8Encoding $false)) }
 function Remove-Code($t) { [regex]::Replace($t, '(?ms)^\s*```.*?^\s*```[ \t]*$', '') }
 function Get-Words($t) {
-    $t = $t -replace '!\[[^\]]*\]\([^)]*\)', '' -replace '\[([^\]]*)\]\([^)]*\)', '$1' -replace '`[^`]*`', ''
+    $t = $t -replace '<[^>]+>', '' -replace '!\[[^\]]*\]\([^)]*\)', '' -replace '\[([^\]]*)\]\([^)]*\)', '$1' -replace '`[^`]*`', ''
     return @([regex]::Matches($t, '[\p{L}\p{N}][\p{L}\p{N}\-]*')).Count
 }
 
@@ -50,6 +50,44 @@ Check 'Nur Badges fuer Release, Tests, Lizenz' (@($badges | Where-Object { $_ -n
 $linkLine = $lines[$i]; $i++
 $nLinks = [regex]::Matches($linkLine, '\[[^\]]+\]\([^)]+\)').Count
 Check "Genau 4 Links in der Linkzeile ($nLinks)" ($nLinks -eq 4 -and ($linkLine -split ' · ').Count -eq 4) $linkLine
+
+# Hauptbild: <picture> mit Standbild (reduzierte Bewegung) und Animation; alle Bilder 16:9
+function Get-ImageSize($p) {
+    $b = [IO.File]::ReadAllBytes($p)
+    if ($b[0] -eq 0x47 -and $b[1] -eq 0x49) { return @([BitConverter]::ToUInt16($b, 6), [BitConverter]::ToUInt16($b, 8)) }   # GIF
+    if ($b[0] -eq 0x89 -and $b[1] -eq 0x50) { return @(($b[16] * 16777216 + $b[17] * 65536 + $b[18] * 256 + $b[19]), ($b[20] * 16777216 + $b[21] * 65536 + $b[22] * 256 + $b[23])) }   # PNG
+    return $null
+}
+function Get-GifSeconds($p) {
+    # Summe der Verzoegerungen aller Graphic-Control-Extensions (21 F9 04 .. Delay in 1/100 s)
+    $b = [IO.File]::ReadAllBytes($p); $cs = 0
+    for ($k = 13; $k -lt $b.Length - 8; $k++) { if ($b[$k] -eq 0x21 -and $b[$k + 1] -eq 0xF9 -and $b[$k + 2] -eq 4 -and $b[$k + 7] -eq 0) { $cs += [BitConverter]::ToUInt16($b, $k + 4); $k += 7 } }
+    return $cs / 100
+}
+$hasPic = $i -lt $lines.Count -and $lines[$i] -match '^<picture>'
+if ($hasPic) { Check 'Hauptbild unter der Linkzeile (<picture>)' $true } else { Write-Host 'HINW Noch kein Hauptbild unter der Linkzeile (<picture>)' -ForegroundColor Yellow }
+if ($hasPic) {
+    $pic = ''
+    while ($i -lt $lines.Count) { $pic += $lines[$i] + "`n"; if ($lines[$i] -match '</picture>') { $i++; break }; $i++ }
+    $still = [regex]::Match($pic, '<source media="\(prefers-reduced-motion: reduce\)" srcset="([^"]+)"').Groups[1].Value
+    $img = [regex]::Match($pic, '<img src="([^"]+)"').Groups[1].Value
+    $alt = [regex]::Match($pic, 'alt="([^"]*)"').Groups[1].Value
+    Check 'Hauptbild: Standbild fuer reduzierte Bewegung' ([bool]$still)
+    Check 'Hauptbild: Alternativtext' ($alt.Trim().Length -ge 20) $alt
+    foreach ($f in @($still, $img) | Where-Object { $_ }) {
+        $p = Join-Path $root $f
+        $ok = Test-Path -LiteralPath $p
+        Check "Hauptbild vorhanden: $f" $ok
+        if (-not $ok) { continue }
+        $sz = Get-ImageSize $p
+        Check "16:9 ($($sz -join 'x')): $f" ($null -ne $sz -and [Math]::Abs($sz[0] / $sz[1] - 16 / 9) -lt 0.01)
+        if ($f -match '\.gif$') {
+            $mb = (Get-Item -LiteralPath $p).Length / 1MB; $sec = Get-GifSeconds $p
+            Check ("Animation kleiner als 5 MB ({0:N2} MB)" -f $mb) ($mb -lt 5)
+            Check ("Animation hoechstens 10 s ({0:N1} s)" -f $sec) ($sec -gt 0 -and $sec -le 10)
+        }
+    }
+}
 $neu = $lines[$i]; $i++
 Check "Zeile 'Neu in v$mm' mit Changelog-Link" ($neu -match "^Neu in v$([regex]::Escape($mm))(\.[0-9]+)?: .+\[[^\]]+\]\(CHANGELOG\.md\)$") $neu
 Check "Genau eine Zeile 'Neu in'" (@($lines | Where-Object { $_ -match '^Neu in v' }).Count -eq 1)
@@ -79,8 +117,8 @@ Check 'Letzter Abschnitt: je eine Zeile Mitmachen, Unterstuetzen, Lizenz mit Lin
 foreach ($md in @('README.md', 'docs\README.md')) {
     $p = Join-Path $root $md; $dir = Split-Path -Parent $p
     $miss = @()
-    foreach ($l in [regex]::Matches((Remove-Code (Read-Utf8 $p)), '!?\[[^\]]*\]\(([^)\s]+)\)')) {
-        $u = $l.Groups[1].Value
+    foreach ($l in [regex]::Matches((Remove-Code (Read-Utf8 $p)), '!?\[[^\]]*\]\(([^)\s]+)\)|(?:src|srcset)="([^"]+)"')) {
+        $u = if ($l.Groups[1].Success) { $l.Groups[1].Value } else { $l.Groups[2].Value }
         if ($u -match '^(https?:|mailto:|#)') { continue }
         $f = [uri]::UnescapeDataString(($u -split '#')[0])
         if (-not (Test-Path -LiteralPath (Join-Path $dir $f))) { $miss += $u }

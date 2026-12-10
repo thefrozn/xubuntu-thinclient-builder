@@ -18,6 +18,7 @@
 
 ## Verstehen
 
+- [Tests](TESTS.md): was in welcher Konstellation getestet ist und was nicht.
 - [Funktionsweise](ARCHITEKTUR.md): Aufbau des Sticks, Ablauf der Installation, Entscheidungen.
 - [Sicherheit](SICHERHEIT.md): Risiken und Schutzmaßnahmen.
 - [Projektstand und Tests](STATUS.md): Fortschritt und Testergebnisse.

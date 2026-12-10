@@ -1,0 +1,92 @@
+# Tests
+
+Was getestet ist, in welcher Konstellation, und was nicht. Stand: v0.2.0 (Dezember 2026).
+Begriffe: [Glossar](GLOSSAR.md).
+
+**Wichtig:** Alle Installationstests liefen in virtuellen Maschinen. Auf echter Thin-Client-Hardware
+ist v0.2.0 noch nicht getestet.
+
+## Testumgebung
+
+- **Thin Client:** virtuelle Maschine (QEMU/KVM unter Proxmox), 2 Kerne, 4 GB RAM, 32-GB-Platte,
+  Netzwerk per DHCP.
+- **Firmware:** wahlweise UEFI (OVMF) mit Secure Boot und den Microsoft-Schlüsseln oder
+  Legacy-BIOS (SeaBIOS).
+- **Stick:** virtueller 16-GB-USB-Stick (USB 3, Wechseldatenträger), gebaut unter Windows 11 Pro mit
+  Windows PowerShell 5.1.
+- **RDP-Ziel Linux:** Debian 13 mit Xfce und xrdp 0.10.1 (TLS, ohne NLA).
+- **RDP-Ziel Windows:** Windows 11 Pro mit NLA (TLS), lokales Konto mit Domäne = Rechnername.
+- Alle Tests im Schnellmodus (volle CPU). Messungen auf schwacher Hardware gibt es nicht.
+
+## Getestete Konstellationen
+
+### UEFI + Secure Boot · FreeRDP · Linux-Server (xrdp)
+
+- Stick startet mit Secure Boot, Warnung mit 15-Sekunden-Countdown erscheint.
+- Installation läuft allein durch (ca. 15–17 min), Report mit „UEFI (Secure Boot an)“, keine
+  Warnungen, Stick-Prüfung OK, danach schaltet sich das Gerät aus.
+- Nach dem Einschalten erscheint der Anmeldedialog von selbst; Enter im Passwortfeld verbindet.
+- Sitzung im Vollbild, Zertifikat wird ohne Rückfrage gemerkt, deutsche Tastatur kommt an.
+- Abmelden auf dem Server → Anmeldedialog sofort wieder.
+- Server aus → „Warte auf Firmen-PC“; Server wieder da → Anmeldedialog von selbst (ca. 50 s).
+- Server weg beim Klick auf „Verbinden“ → nach ca. 10 s „Warte auf Firmen-PC“.
+- Zweiter Start mit gestecktem Stick → Menü „bereits installiert“, danach startet die interne Platte.
+
+### Legacy-BIOS · FreeRDP · Linux-Server (xrdp)
+
+- BIOS startet vom Stick (GRUB 2.12), Installation läuft allein durch.
+- Report „Bootmodus: Legacy-BIOS“, Log „grub-pc ist installiert“, Platte GPT mit BIOS-Boot-Partition.
+- Start von der Platte → Kiosk → RDP-Sitzung.
+- Zweiter Start mit gestecktem Stick → Menü „bereits installiert“ → nach 10 s startet die interne
+  Platte. (Ein Fehler dabei wurde gefunden, behoben und nachgetestet.)
+
+### Legacy-BIOS · FreeRDP · Windows 11 mit NLA
+
+- Falsches Passwort → Meldung „Verbindung fehlgeschlagen … Benutzername/Passwort prüfen“, danach
+  Anmeldedialog von selbst.
+- Richtiges Passwort → Windows-Sitzung im Vollbild, Maus und deutsche Tastatur funktionieren.
+- Abmelden auf dem Server → Anmeldedialog sofort wieder.
+- Server aus → „Warte auf Firmen-PC“, nach ca. 3 min „Der Firmen-PC … ist nicht erreichbar“, danach
+  automatisch neuer Versuch.
+
+### UEFI + Secure Boot · Remmina · Windows 11 mit NLA
+
+- Remmina startet nach dem Login von selbst im Vollbild, eigene Anmeldemaske mit vorbelegter Domäne.
+- Falsches Passwort → Remmina fragt erneut (ohne Fehlermeldung).
+- Richtiges Passwort → Windows-Sitzung, Maus und deutsche Tastatur funktionieren.
+- Abmelden oder „Schließen“ → Anmeldung startet von vorn.
+- Unterschied zu FreeRDP: Remmina fragt nach jedem Neustart einmal nach dem Server-Zertifikat.
+
+### Nur-Lesen-Modus und Terminal-Sperre (UEFI + Secure Boot)
+
+- Platte schreibgeschützt, Testdatei nach Neustart weg, Aus- und Einschalten per Befehl mit Neustart.
+- `user` bekommt beim Terminal „Keine Berechtigung“, `admin` darf Terminals starten.
+- Kein fehlgeschlagener Systemdienst.
+
+### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
+
+- Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
+- Sprache Deutsch und Zeitzone Europe/Berlin im installierten System.
+- Stick-Bau mit Umlaut im Windows-Benutzernamen (nur als automatischer Test).
+
+## Automatische Tests
+
+Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
+
+- `tests/Test-BuildFunctions.ps1`: Stick-Bau-Funktionen in PowerShell 5.1 und 7 (Passwort-Hash,
+  Partitionstabelle, Startsektoren, Konfiguration). Mit `-Online` zusätzlich die Downloads.
+- `tests/Test-ConnectCmd.ps1`: SSH-Verbindung per `connect.cmd`.
+- `tests/test-late-sim.sh`, `test-install-end.sh`, `test-diag-logs.sh`, `test-hostname.sh`:
+  Installationsskripte mit nachgebildetem System (UEFI und BIOS, Nur-Lesen, Terminal-Sperre, Fehlerfälle).
+- `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert).
+- `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.
+
+## Nicht getestet
+
+- Echte Thin-Client-Hardware (alle Installationen liefen in VMs).
+- Cisco Secure Client VPN mit echtem VPN (nur simuliert).
+- Zwei Monitore.
+- Menüpunkt „NEU INSTALLIEREN“ im Legacy-BIOS-Menü.
+- NVMe- oder eMMC-Platten im Legacy-BIOS-Modus.
+- Die Hyper-V-Anleitung in [VM-TEST.md](VM-TEST.md).
+- Remmina mit „Passwort speichern“.
