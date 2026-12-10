@@ -2,7 +2,12 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
-## v0.3.3 (2026-12-10)
+## v0.3.4 (2026-12-10)
+
+- **Behoben:** v0.3.3 startete gar nicht (Syntaxfehler durch einen Kommentar mitten in einer Zeile).
+  Ein Test prüft jetzt jede PowerShell-Datei auf Syntaxfehler.
+
+## v0.3.3 (2026-12-10) – defekt, nicht verwenden
 
 - **Behoben:** Im Fenster brach der Stick-Bau mit v0.3.2 ab („Die Benennung 'Remove-TcMd5Entry' wurde nicht
   … erkannt“). Der Bau läuft im Hintergrund und bekam die neue Funktion nicht mit. Ein Test prüft

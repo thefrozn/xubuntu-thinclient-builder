@@ -56,7 +56,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.3' }
+function Get-TcVersion { '0.3.4' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -1210,7 +1210,8 @@ function Show-TcGui {
         $rs.SessionStateProxy.SetVariable('TcSync', $sync)
         $rs.SessionStateProxy.SetVariable('VhdxPath', $VhdxPath)
         $rs.SessionStateProxy.SetVariable('VhdxSizeGB', $VhdxSizeGB)
-        $fnDefs = (Get-ChildItem Function: | Where-Object { $_.Name -match '^[A-Za-z]+-Tc' }  # alle eigenen Funktionen (v0.3.2: Remove-TcMd5Entry fehlte) | ForEach-Object { "function $($_.Name) {`n$($_.Definition)`n}" }) -join "`n"
+        # Alle eigenen *-Tc*-Funktionen mitgeben (v0.3.2: Filter nach Verben, "Remove" fehlte)
+        $fnDefs = (Get-ChildItem Function: | Where-Object { $_.Name -match '^[A-Za-z]+-Tc' } | ForEach-Object { "function $($_.Name) {`n$($_.Definition)`n}" }) -join "`n"
         $ps = [powershell]::Create(); $ps.Runspace = $rs
         [void]$ps.AddScript($fnDefs + @'
 

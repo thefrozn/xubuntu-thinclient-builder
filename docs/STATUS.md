@@ -386,3 +386,7 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   (`^(Get|Set|New|…)-Tc`) – „Remove“ fehlte. Filter jetzt `^[A-Za-z]+-Tc`; Test-BuildFunctions prüft per
   AST, dass jede aufgerufene Tc-Funktion durch den Filter kommt (Gegenprobe mit altem Filter: FAIL).
   Lehre: Meine Bau-Tests laufen mit -NoGui; der Fenster-Weg braucht eigene Prüfung.
+- **v0.3.4:** v0.3.3 war unlesbar – mein Kommentar stand mitten in der Pipeline-Zeile (`… } # … | ForEach-Object`)
+  und schnitt den Rest ab. Test-BuildFunctions lädt Funktionen per AST und ignorierte Parse-Fehler → nicht
+  bemerkt. Jetzt: Test parst jede .ps1 im Repo (Gegenprobe: FAIL). v0.3.3-Release als defekt markiert.
+  Lehre: Nach jeder Ersetzung per Skript Parser laufen lassen; vor Releases `-SelfTest` starten.

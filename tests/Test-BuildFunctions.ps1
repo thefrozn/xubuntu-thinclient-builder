@@ -206,7 +206,12 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.3' ((Get-TcVersion) -eq '0.3.3')
+Check 'Version 0.3.4' ((Get-TcVersion) -eq '0.3.4')
+# Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
+foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
+    $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)
+    Check "Ohne Syntaxfehler: $($pf.FullName.Substring($root.Length + 1))" (@($pe).Count -eq 0) ((@($pe) | Select-Object -First 2 | ForEach-Object { "Zeile $($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ')
+}
 # Fenster-Modus: Der Bau laeuft in einem eigenen Runspace; nur Funktionen, die der Filter dort
 # auswaehlt, existieren. Jede im Skript definierte *-Tc*-Funktion muss passen (v0.3.2: Remove fehlte).
 $bsrc = [IO.File]::ReadAllText((Join-Path $root 'Build-ThinClientStick.ps1'))
