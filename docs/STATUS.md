@@ -206,6 +206,16 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   ab 25 €, Bedingungen ungeprüft), Schlüssel seit 2023-06 nur auf Hardware/Cloud-HSM, max. 460 Tage.
   Achtung: .ps1 liegen im Repo mit LF und werden beim Auschecken CRLF – signierte Datei deshalb als
   Release-Anhang (ZIP) ausliefern, nicht über „Source code (zip)“. Mit Zeitstempel signieren.
+- **v0.2.1** (Auftraggeber 2026-12-10: Vorschläge 1–3 „ja klingt gut“, Thin Client unverändert):
+  - `Stick erstellen.cmd` (Doppelklick): `Unblock-File` über den Ordner, dann das Skript; bei
+    Exit-Code ≠ 0 Hinweis auf INSTALLATION.md. Umgeht `AllSigned` bewusst nicht (dort Exit-Code 1
+    geprüft). Test: `tests/Test-StartCmd.ps1` (echtes cmd.exe, Zone.Identifier, Ordner mit Leerzeichen).
+  - `tools/New-ReleaseZip.ps1`: Download-Datei `xubuntu-thinclient-builder-v<Version>.zip` per
+    `git archive` (ohne Tests und interne Projektdateien), prüft Pflichtdateien und Zeilenenden.
+  - Hauptbild neu: ab dem Einschalten (Xubuntu-Startbild, nicht das Logo der Testumgebung), mit
+    Untertiteln 1–4, 143 KB. Antwort an den Auftraggeber: Die RDP-Anmeldung **erscheint** automatisch,
+    Benutzername/Passwort tippt der Mitarbeiter (bewusst nicht gespeichert).
+  - Backup der alten Historie im Scratchpad gelöscht (Auftraggeber: „ja“).
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):

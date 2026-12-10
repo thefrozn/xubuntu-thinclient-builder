@@ -2,6 +2,15 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.2.1 (2026-12-10)
+
+- **Neu:** `Stick erstellen.cmd` startet den Stick-Bau per Doppelklick und entsperrt vorher die
+  heruntergeladenen Dateien. Blockiert eine Firmenrichtlinie das Skript, zeigt es, wo es Hilfe gibt.
+- **Neu:** Eigene Download-Datei `xubuntu-thinclient-builder-v0.2.1.zip` im Release, nur mit dem,
+  was man zum Bauen braucht.
+- **Doku:** Hilfe, wenn Windows das Skript blockiert („nicht digital signiert“); Testübersicht.
+- Thin Client und Installation unverändert gegenüber v0.2.0.
+
 ## v0.2.0 (2026-12-09)
 
 - **Neu:** Der Stick startet auch auf alten Geräten ohne UEFI (Legacy-BIOS). UEFI mit und ohne

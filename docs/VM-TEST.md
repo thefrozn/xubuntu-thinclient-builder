@@ -94,6 +94,7 @@ Welche Punkte noch per VM-Test bestätigt werden müssen, steht in [RECHERCHE.md
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-BuildFunctions.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-ConnectCmd.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-StartCmd.ps1
 ```
 
 In Git Bash:

@@ -9,16 +9,17 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/anmeldung.png">
-  <img src="docs/bilder/anmeldung.gif" width="960" alt="Thin Client nach dem Einschalten: Der Anmeldedialog „Firmen-PC“ erscheint von selbst, Benutzername und Passwort werden eingegeben, nach Enter öffnet sich der Windows-Desktop im Vollbild.">
+  <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in vier Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Die Anmeldung am Firmen-PC erscheint von selbst. 3. Benutzername und Passwort eingeben, Enter. 4. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.2.0: Der Stick startet jetzt auch auf alten PCs ohne UEFI. [Changelog](CHANGELOG.md)
+Neu in v0.2.1: Doppelklick auf „Stick erstellen.cmd“ startet alles. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
 Du brauchst einen Windows-PC mit Adminrechten, einen USB-Stick ab 8 GB und einen Thin Client mit
 LAN-Kabel. Lade die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest)
-als ZIP herunter, entpacke sie und starte im entpackten Ordner:
+als ZIP herunter, entpacke sie und **doppelklicke auf `Stick erstellen.cmd`**. Oder starte im
+entpackten Ordner in PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1

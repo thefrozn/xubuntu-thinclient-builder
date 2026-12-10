@@ -16,10 +16,15 @@ Vom Download bis zum fertigen Thin Client. Begriffe: [Glossar](GLOSSAR.md).
 
 ## A) Herunterladen
 
-Weg 1 (empfohlen): Öffne die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest),
-lade **„Source code (zip)“** herunter und entpacke die ZIP-Datei (Rechtsklick → **„Alle extrahieren…“**).
+Weg 1 (empfohlen): Öffne die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest)
+und lade unter „Assets“ die Datei **`xubuntu-thinclient-builder-v….zip`** herunter.
 
-Weg 2: Auf der Projektseite **„Code“** → **„Download ZIP“** lädt den neuesten Entwicklungsstand.
+1. Rechtsklick auf die ZIP → **„Eigenschaften“** → unten **„Zulassen“** anhaken → **OK**. Dann
+   fragt Windows beim Start nicht nach. (Fehlt das Feld, ist nichts zu tun.)
+2. Rechtsklick auf die ZIP → **„Alle extrahieren…“**.
+
+Weg 2: Auf der Projektseite **„Code“** → **„Download ZIP“** lädt den neuesten Entwicklungsstand
+(nicht immer getestet).
 
 Weg 3, mit Git:
 
@@ -30,19 +35,19 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
 ## B) Stick bauen
 
 1. Stecke den USB-Stick ein.
-2. Öffne den entpackten Ordner so weit, bis du die Datei `Build-ThinClientStick.ps1` siehst.
-3. Klicke oben in die Adressleiste des Explorers, tippe `powershell` und drücke **Enter**.
-4. Kopiere diesen Befehl hinein und drücke **Enter**:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
-   ```
-   `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start.
-   Kommt stattdessen rot „… ist nicht digital signiert“, legt eine Gruppenrichtlinie (meist auf
-   Firmen-PCs) die Ausführungsrichtlinie fest, und die hat Vorrang vor `Bypass`. Dann weiter unter
-   [Windows blockiert das Skript](#windows-blockiert-das-skript).
-5. Windows fragt, ob die App Änderungen vornehmen darf. Klicke **„Ja“**. Das Skript braucht
+2. Öffne den entpackten Ordner so weit, bis du die Datei **`Stick erstellen.cmd`** siehst.
+3. **Doppelklick** auf `Stick erstellen.cmd`. Ein schwarzes Fenster erscheint kurz; es entsperrt
+   die heruntergeladenen Dateien und startet das Skript.
+   - Erscheint stattdessen rot „… ist nicht digital signiert“ und der Hinweis auf diese Anleitung,
+     erlaubt eine Gruppenrichtlinie (meist auf Firmen-PCs) nur signierte Skripte. Weiter unter
+     [Windows blockiert das Skript](#windows-blockiert-das-skript).
+   - Ohne Startdatei (z. B. aus `git clone`): In der Adressleiste des Explorers `powershell` tippen,
+     **Enter**, dann
+     `powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1`.
+     `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start.
+4. Windows fragt, ob die App Änderungen vornehmen darf. Klicke **„Ja“**. Das Skript braucht
    Adminrechte, um den Stick einzurichten. Danach öffnet sich **„Xubuntu Thin-Client-Stick erstellen“**.
-6. Fülle das Fenster aus:
+5. Fülle das Fenster aus:
 
    | Feld | Was hinein gehört |
    |---|---|
@@ -60,9 +65,9 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen. |
    | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Ausgangszustand herstellen soll. **Dann gibt es keine automatischen Updates.** Siehe [Handbuch](HANDBUCH.md#nur-lesen-modus). |
 
-7. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
+6. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
    BIOS-Geräte (ca. 12 MB) herunter und prüft beide Dateien. Am Ende erscheint die **„Zusammenfassung“**.
-8. Klicke **„OK“** und **„Schließen“**. Wirf den Stick über **„Hardware sicher entfernen“** aus.
+7. Klicke **„OK“** und **„Schließen“**. Wirf den Stick über **„Hardware sicher entfernen“** aus.
 
 Beschrifte den Stick, z. B. mit **„LÖSCHT PC!“**.
 
