@@ -25,6 +25,7 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 
 | Problem | Ursache / Lösung |
 |---|---|
+| „… kann nicht geladen werden … ist nicht digital signiert“ | Eine Gruppenrichtlinie legt die Ausführungsrichtlinie fest und hat Vorrang vor `-ExecutionPolicy Bypass`. Lösung je nach Richtlinie: [Windows blockiert das Skript](INSTALLATION.md#windows-blockiert-das-skript). |
 | Stick erscheint nicht in der Liste | Es werden nur USB-Wechseldatenträger angezeigt. Manche Sticks melden sich als Festplatte: dann „Auch externe USB-Festplatten anzeigen“ anhaken und **genau** prüfen. |
 | „Stick zu klein: mindestens … GB noetig.“ | Größeren Stick nehmen (mindestens 8 GB). |
 | Download bricht ab | Einfach erneut starten. Der Download wird fortgesetzt (`.part`-Datei im Cache `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache`). |

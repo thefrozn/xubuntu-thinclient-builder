@@ -4,6 +4,9 @@ Neue Begriffe kommen zuerst hierher.
 
 - **admin / user:** Die zwei Konten auf dem Thin Client. `admin` ist das Wartungskonto mit
   Adminrechten (SSH nur mit Schlüssel). `user` meldet sich automatisch an und hat keine Adminrechte.
+- **Ausführungsrichtlinie (Execution Policy):** Windows-Regel, welche PowerShell-Skripte laufen
+  dürfen. `RemoteSigned`: Skripte aus dem Internet nur signiert oder entsperrt. `AllSigned`: nur
+  signierte Skripte. Per Gruppenrichtlinie gesetzt, hat sie Vorrang vor `-ExecutionPolicy Bypass`.
 - **Autoinstall:** Die unbeaufsichtigte Installation von Ubuntu/Xubuntu. Sie liest ihre Einstellungen
   aus einer Datei auf dem Stick und stellt keine Fragen.
 - **Bootmodus:** Ob der Rechner per UEFI oder per Legacy-BIOS gestartet ist. Der Thin Client wird im

@@ -196,6 +196,16 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Name `firmen-pc.local` (mDNS funktioniert), Windows-Testziel vorübergehend umbenannt, Konto „Max Muster“,
   einfarbiger Hintergrund. Rechte: LIZENZEN.md „Bilder in der Doku“ (Xubuntu-Hintergrund CC BY-SA 3.0).
   Test-Readme.ps1 prüft Lage, 16:9, < 5 MB, ≤ 10 s, Standbild, Alternativtext.
+- **Skript blockiert auf Firmen-PC** (Rückmeldung 2026-12-10: „… ist nicht digital signiert“ trotz
+  `-ExecutionPolicy Bypass`): Gruppenrichtlinie hat Vorrang (about_Execution_Policies). Doku:
+  INSTALLATION.md „Windows blockiert das Skript“, FEHLERBEHEBUNG.md, GLOSSAR.md.
+  **Offen: Signieren** (Entscheidung Auftraggeber). Nur `Build-ThinClientStick.ps1` muss signiert
+  werden (startet sich selbst als Admin neu, lädt keine anderen .ps1). Geprüft 2026-12-10:
+  SignPath Foundation nur für OSI-Lizenzen (ELv2 nicht); Microsoft Artifact Signing für
+  Einzelpersonen nur USA/Kanada; OV-Zertifikat z. B. Certum (Standard ab 139 €/Jahr, „Open Source“
+  ab 25 €, Bedingungen ungeprüft), Schlüssel seit 2023-06 nur auf Hardware/Cloud-HSM, max. 460 Tage.
+  Achtung: .ps1 liegen im Repo mit LF und werden beim Auschecken CRLF – signierte Datei deshalb als
+  Release-Anhang (ZIP) ausliefern, nicht über „Source code (zip)“. Mit Zeitstempel signieren.
 
 ## Nächster Schritt
 0. **v0.2.0 veröffentlicht** (2026-12-09, Vorabversion, Auftraggeber: „ja raus damit“):

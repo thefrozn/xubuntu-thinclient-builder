@@ -37,6 +37,9 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1
    ```
    `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start.
+   Kommt stattdessen rot „… ist nicht digital signiert“, legt eine Gruppenrichtlinie (meist auf
+   Firmen-PCs) die Ausführungsrichtlinie fest, und die hat Vorrang vor `Bypass`. Dann weiter unter
+   [Windows blockiert das Skript](#windows-blockiert-das-skript).
 5. Windows fragt, ob die App Änderungen vornehmen darf. Klicke **„Ja“**. Das Skript braucht
    Adminrechte, um den Stick einzurichten. Danach öffnet sich **„Xubuntu Thin-Client-Stick erstellen“**.
 6. Fülle das Fenster aus:
@@ -96,3 +99,28 @@ auf dem Stick. Siehe [Fehlerbehebung](FEHLERBEHEBUNG.md).
 
 Nach dem Einschalten startet die Anmeldung am Firmen-PC von selbst. Wie es weitergeht (Reports,
 SSH-Zugang, Wartung): [Handbuch](HANDBUCH.md).
+
+## Windows blockiert das Skript
+
+Meldung: „Die Datei … Build-ThinClientStick.ps1 kann nicht geladen werden … ist nicht digital
+signiert.“ Das Projekt ist (noch) nicht digital signiert. Normalerweise reicht `-ExecutionPolicy Bypass`,
+aber eine **Gruppenrichtlinie** hat Vorrang davor. Welche gilt, zeigt:
+
+```powershell
+Get-ExecutionPolicy -List
+```
+
+Entscheidend sind die Zeilen `MachinePolicy` und `UserPolicy`:
+
+- **`RemoteSigned`:** Gesperrt sind nur Dateien mit dem Vermerk „aus dem Internet“, den die ZIP an
+  alle entpackten Dateien weitergibt. Im Projektordner entsperren und erneut starten:
+  ```powershell
+  Get-ChildItem -Recurse | Unblock-File
+  ```
+  Oder vor dem Entpacken: Rechtsklick auf die ZIP → **Eigenschaften** → **„Zulassen“** anhaken → OK.
+- **`AllSigned`:** Es laufen nur signierte Skripte. Diese Vorgabe kommt von deiner IT; bitte nicht
+  umgehen. Entweder gibt die IT das Skript frei (z. B. signiert sie es mit dem Firmenzertifikat),
+  oder du baust den Stick an einem Rechner ohne diese Richtlinie. Der fertige Stick funktioniert
+  überall.
+- **Nichts davon** (`Undefined`): Dann blockiert etwas anderes, z. B. App Control oder AppLocker.
+  Auch das ist eine Vorgabe der IT.
