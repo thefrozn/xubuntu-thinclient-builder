@@ -405,3 +405,9 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   (28 min), Stick-/Geheimnis-Prüfung OK. Zweiter Bau mit gelöschtem Cache (ISO + GRUB + GPL frisch, SHA-256): rc=0.
   Alle 5 Testskripte + SelfTest in PS 5.1 unter FIPS OK; MD5/SHA1Managed nachweislich gesperrt. Nichts gescheitert.
   Foto des Auftraggebers (Remove-TcMd5Entry) war noch v0.3.2 – behoben seit v0.3.4.
+- **Installations-GIF (2026-12-11):** `docs/bilder/installation.gif` (68 s, 960x540, 0,6 MB) + Standbild
+  `installation.png`, in README-Galerie und INSTALLATION.md. Fenster per DrawToBitmap mit Platzhaltern gerendert
+  (Inhalt in Panel, da Fenster > Bildschirmhöhe), Log-Zeilen aus echtem Lauf (Datenträgername neutral);
+  Thin-Client-Bilder aus Testläufen, Hostname/Platte/Report-Mitte abgedeckt; Anmeldeszene aus altem GIF.
+  Skripte nur im Scratchpad (render-gui.ps1, compose.ps1). Offen: Kiosk-Problem am echten Thin Client
+  (Anmeldung als admin, kein RDP) – warte auf status.txt/report.txt und Terminal-Ausgabe.

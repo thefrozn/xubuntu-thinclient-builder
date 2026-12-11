@@ -60,5 +60,7 @@ Umgebungsdetails.
 - Zurückgestellt, bis es sie gibt: Logo (hell/dunkel) ganz oben, Live-Demo-Link, zweite Sprache
   (dann alle Fassungen gleich).
 - **Galerie** (seit 2026-12-10): zwischen „Was es kann“ und „Mehr erfahren“, ≤ 4 Bilder, 16:9, nur
-  Platzhalter; jetzt `anmeldung-remmina.gif` (Remmina, Benutzer fest). Windows-Testziel vor Aufnahmen:
+  Platzhalter; jetzt `anmeldung-remmina.gif` (Remmina, Benutzer fest) und `installation.gif` (Ablauf
+  in ~1 Minute, Auftraggeber 2026-12-11; auch in INSTALLATION.md: Fenster mit Platzhaltern gerendert,
+  Thin-Client-Bilder aus Testläufen mit abgedeckten Geräte-/Netzwerkdaten, Schema, Anmeldung). Windows-Testziel vor Aufnahmen:
   einfarbiger Hintergrund, kein Wetter-Widget (zeigt echtes Ortswetter), kein Startmenü der Erstanmeldung.

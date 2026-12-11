@@ -52,6 +52,13 @@ Mit Remmina statt FreeRDP: Der Benutzer ist vorgegeben, man tippt nur das Passwo
   <img src="docs/bilder/anmeldung-remmina.gif" width="640" alt="Ablauf mit Remmina in vier Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Remmina startet von selbst und fragt nach dem Zertifikat. 3. Der Benutzername max ist vorgegeben, nur das Passwort wird eingegeben. 4. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
+Die ganze Einrichtung in gut einer Minute, ohne Ton:
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/installation.png">
+  <img src="docs/bilder/installation.gif" width="640" alt="Einrichtung in vier Schritten: 1. Im Fenster am Windows-PC Stick, RDP-Server und Passwörter eintragen. 2. Der Stick wird erstellt: Xubuntu laden, prüfen und auf den Stick schreiben. 3. Den Thin Client vom Stick starten: 15 Sekunden Warnung, automatische Installation, Report, das Gerät schaltet sich aus. 4. Übersicht, was dabei passiert; danach erscheint beim Einschalten die RDP-Anmeldung bis zum Windows-Desktop.">
+</picture>
+
 ## Mehr erfahren
 
 - **Loslegen:** [Installation](docs/INSTALLATION.md) · [Test in einer VM](docs/VM-TEST.md)
