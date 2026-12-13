@@ -1,0 +1,48 @@
+# Fremde Bestandteile / Third-party notices
+
+xubuntu-thinclient-builder selbst steht ab v0.3.6 unter der PolyForm Internal Use License 1.0.0 mit zusätzlicher
+Erlaubnis für private Nutzung (siehe [LICENSING.md](LICENSING.md)); Versionen bis v0.3.5 bleiben unter der
+Elastic License 2.0. Die folgenden Bestandteile stammen von Dritten und stehen unter ihren eigenen Lizenzen; deren
+Copyright- und Lizenzhinweise bleiben unverändert erhalten.
+
+xubuntu-thinclient-builder itself is licensed from v0.3.6 under the PolyForm Internal Use License 1.0.0 with an
+additional permission for personal use (see [LICENSING.md](LICENSING.md)); versions up to v0.3.5 stay under the
+Elastic License 2.0. The following components come from third parties and are licensed under their own terms;
+their copyright and license notices are kept unchanged.
+
+## Im Repository enthalten / Included in this repository
+
+Das Repository enthält keinen fremden Code. Enthalten sind nur Bildschirmfotos, auf denen fremde Werke zu sehen
+sind. / The repository contains no third-party code, only screenshots that show third-party works.
+
+| Bestandteil / Component | Version | Urheber / Copyright | Lizenz / License | Ort im Repo / Location |
+|---|---|---|---|---|
+| Xubuntu-Hintergrundbild / Xubuntu wallpaper (Paket `xubuntu-wallpapers`, Quellpaket `xubuntu-artwork`), sichtbar in den Bildschirmfotos / visible in the screenshots | 26.04.1 | © 2006–2008 Jozsef Mak, 2009–2024 Pasi Lallinaho, 2010–2011 Simon Steinbeiß | CC BY-SA 3.0 (<https://creativecommons.org/licenses/by-sa/3.0/>) | `docs/bilder/` |
+
+Die Bildschirmfotos in `docs/bilder/` sind selbst aufgenommen und stehen wegen des Hintergrundbilds unter
+CC BY-SA 3.0, nicht unter der Projektlizenz. Die Namen darin („Firmen-PC“, `firmen-pc.local`, „Max Muster“) sind
+Platzhalter. Die Windows-Oberfläche (Anmeldebildschirm, Taskleiste) gehört der Microsoft Corporation und ist nur zur
+Darstellung der Verbindung zu sehen, mit einfarbigem Hintergrund ohne Microsoft-Hintergrundbild.
+
+The screenshots in `docs/bilder/` were taken by the author and, because of the wallpaper, are licensed under
+CC BY-SA 3.0, not under the project license. The Windows user interface belongs to Microsoft Corporation and is
+shown only to illustrate the connection.
+
+## Nur heruntergeladen, nicht enthalten / Downloaded at build or install time, not included
+
+| Bestandteil / Component | Quelle / Source | Lizenz / License | Wo / Where |
+|---|---|---|---|
+| Xubuntu 26.04 LTS (ISO) | cdimage.ubuntu.com (Xubuntu-Projekt) | überwiegend freie Lizenzen (GPL, LGPL, MIT u. a.), je Paket in `/usr/share/doc/*/copyright` / mostly free licenses, per package | Stick, Thin Client |
+| GNU GRUB 2.12 für Windows | ftp.gnu.org | GPL-3.0-or-later | Stick (`tcbios\`, unverändert, mit Lizenztext und Quellcode-Hinweis / unchanged, with license text and source notice) |
+| FreeRDP | Ubuntu-Paketquellen / Ubuntu archive | Apache-2.0 | Thin Client |
+| Remmina | Ubuntu-Paketquellen / Ubuntu archive | GPL-2.0-or-later | Thin Client |
+| zenity | Ubuntu-Paketquellen / Ubuntu archive | LGPL-2.1-or-later | Thin Client |
+| Cisco Secure Client (optional) | stellt der Nutzer bereit / provided by the user (Cisco) | proprietär, Cisco-Lizenz / proprietary | Thin Client; nie im Repository / never in the repository |
+
+## Marken / Trademarks
+
+Xubuntu und Ubuntu sind Marken von Canonical Ltd. Cisco und Cisco Secure Client sind Marken von Cisco Systems, Inc.
+Windows ist eine Marke der Microsoft Corporation. Dieses Projekt ist mit keinem dieser Unternehmen verbunden.
+
+Xubuntu and Ubuntu are trademarks of Canonical Ltd. Cisco and Cisco Secure Client are trademarks of Cisco Systems,
+Inc. Windows is a trademark of Microsoft Corporation. This project is not affiliated with any of these companies.

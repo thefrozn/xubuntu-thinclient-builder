@@ -101,11 +101,11 @@ Warum nicht …
   Windows-Laufwerk ab. Die Einzelschritte sind besser kontrollierbar und prüfbar.
 
 **Lizenz:** GRUB ist GPL-3.0-or-later. Es liegt **nicht** im Repository (keine Vermischung mit dem
-ELv2-Code); das Build-Skript lädt es zur Laufzeit. Auf den Stick kommen die unveränderten Module,
+Projekt-Code); das Build-Skript lädt es zur Laufzeit. Auf den Stick kommen die unveränderten Module,
 das daraus gebaute `core.img`, der GPL-Text (`tcbios/COPYING-GRUB.txt`, ebenfalls mit fester
 Prüfsumme von gnu.org) und ein Hinweis auf Herkunft und Quellcode (`tcbios/LIESMICH-GRUB.txt`,
 `grub-2.12.tar.xz` auf ftp.gnu.org). GRUB ist ein eigenständiges Programm neben unserem Code
-(„aggregate“ im Sinne der GPL), das ist mit der Weitergabe unter ELv2 vereinbar.
+(„aggregate“ im Sinne der GPL); die Projektlizenz gilt nur für unseren eigenen Code.
 Eine juristische Prüfung ist das nicht.
 
 **Zielsystem:** Subiquity/curtin erkennt den Modus selbst und richtet das Zielsystem passend ein:

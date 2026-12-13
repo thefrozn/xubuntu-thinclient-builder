@@ -3,7 +3,7 @@
 Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Firmen-PC.
 
 [![Release](https://img.shields.io/github/v/release/thefrozn/xubuntu-thinclient-builder?include_prereleases&label=Release)](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)
-[![Lizenz: ELv2](https://img.shields.io/badge/Lizenz-ELv2-blue)](LICENSE)
+[![Lizenz: PolyForm Internal Use](https://img.shields.io/badge/Lizenz-PolyForm%20Internal%20Use-blue)](LICENSING.md)
 
 [Installieren](docs/INSTALLATION.md) · [Doku](docs/README.md) · [Hilfe bei Problemen](docs/FEHLERBEHEBUNG.md) · [Changelog](CHANGELOG.md)
 
@@ -12,7 +12,7 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
   <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.3.5: läuft auch auf Firmen-PCs mit FIPS-Modus; Start mit einer Zeile. [Changelog](CHANGELOG.md)
+Neu in v0.3.6: neue Lizenz (Source Available, kostenlos für eigene Nutzung); Installations-Video. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
@@ -68,6 +68,6 @@ Die ganze Einrichtung in gut einer Minute, ohne Ton:
 
 ## Mitmachen, Unterstützen, Lizenz
 
-- Mitmachen: Fehler und Ideen bitte als [Issue](https://github.com/thefrozn/xubuntu-thinclient-builder/issues) melden.
+- Mitmachen: Fehler und Ideen bitte als [Issue](https://github.com/thefrozn/xubuntu-thinclient-builder/issues) melden; für Pull Requests siehe [CONTRIBUTING.md](CONTRIBUTING.md).
 - Unterstützen: Ein [Stern auf GitHub](https://github.com/thefrozn/xubuntu-thinclient-builder) hilft anderen, das Projekt zu finden.
-- Lizenz: [Elastic License 2.0](LICENSE), fremde Bestandteile in [LIZENZEN.md](LIZENZEN.md).
+- Lizenz: Source Available, kostenlos für dich selbst, privat oder im eigenen Unternehmen ([PolyForm Internal Use 1.0.0](LICENSE) plus Privat-Erlaubnis, Einzelheiten in [LICENSING.md](LICENSING.md)); fremde Bestandteile in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

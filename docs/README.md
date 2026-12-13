@@ -24,4 +24,4 @@
 - [Projektstand und Tests](STATUS.md): Fortschritt und Testergebnisse.
 - [Recherche](RECHERCHE.md): geprüfte Fakten und offene Punkte.
 - [Anforderungen](ANFORDERUNGEN.md): der Auftrag im Wortlaut.
-- [Rechtliches](../LIZENZEN.md): Lizenz, fremde Bestandteile, Marken.
+- [Rechtliches](../LICENSING.md): Lizenz (Source Available); fremde Bestandteile, Bilder und Marken in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

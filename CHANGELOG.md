@@ -2,6 +2,16 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.6 (unveröffentlicht)
+
+- **Neue Lizenz:** Ab dieser Version gilt die PolyForm Internal Use License 1.0.0 mit zusätzlicher Erlaubnis
+  für private Nutzung („Source Available“, nicht Open Source): kostenlos für dich selbst, privat oder im eigenen
+  Unternehmen; Weitergabe, Verkauf und Dienstleistungen für andere brauchen eine kommerzielle Lizenz. Siehe
+  [LICENSING.md](LICENSING.md). Versionen bis v0.3.5 bleiben unter der Elastic License 2.0.
+- Fremde Bestandteile und Bildrechte stehen jetzt in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+  (vorher `LIZENZEN.md`). Neu: [CONTRIBUTING.md](CONTRIBUTING.md) und [CLA.md](CLA.md) für Beiträge.
+- Doku: Installations-Video (GIF) in README und Installationsanleitung.
+
 ## v0.3.5 (2026-12-10)
 
 - Intern: Der Hintergrund-Bau des Fensters ist eine eigene Funktion. Der automatische Testbau kann

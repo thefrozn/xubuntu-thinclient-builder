@@ -411,3 +411,9 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Thin-Client-Bilder aus Testläufen, Hostname/Platte/Report-Mitte abgedeckt; Anmeldeszene aus altem GIF.
   Skripte nur im Scratchpad (render-gui.ps1, compose.ps1). Offen: Kiosk-Problem am echten Thin Client
   (Anmeldung als admin, kein RDP) – warte auf status.txt/report.txt und Terminal-Ausgabe.
+- **Lizenzumstellung (2026-12-13, Branch `lizenz-polyform`, NICHT veröffentlicht):** Auftrag des Nutzers über eine
+  andere Sitzung: ab v0.3.6 PolyForm Internal Use 1.0.0 + Privat-Erlaubnis, bis v0.3.5 ELv2 (alte Tags/Releases
+  unverändert). LICENSE = Required Notice + Originaltext von polyformproject.org (byte-gleich geprüft);
+  LICENSING.md, CLA.md, CONTRIBUTING.md aus thefrozn/.github/templates (E-Mail bleibt Platzhalter);
+  LIZENZEN.md → THIRD_PARTY_NOTICES.md (Bilder CC BY-SA 3.0, GRUB/Xubuntu nur geladen); .github/FUNDING.yml;
+  README-Badge/Lizenzzeile, Version 0.3.6. Veröffentlichen erst nach ausdrücklicher Freigabe.
