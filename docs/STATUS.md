@@ -417,3 +417,5 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   LICENSING.md, CLA.md, CONTRIBUTING.md aus thefrozn/.github/templates (E-Mail bleibt Platzhalter);
   LIZENZEN.md → THIRD_PARTY_NOTICES.md (Bilder CC BY-SA 3.0, GRUB/Xubuntu nur geladen); .github/FUNDING.yml;
   README-Badge/Lizenzzeile, Version 0.3.6. Veröffentlichen erst nach ausdrücklicher Freigabe.
+- **v0.3.6 veröffentlicht (2026-12-13, Freigabe des Nutzers):** Branch nach main (fast-forward), Push, Release
+  v0.3.6 (Vorabversion, ZIP). Datenschutzprüfung `-History -Online` OK; Schnellstart-Weg lädt v0.3.6, SHA-256 passt.
