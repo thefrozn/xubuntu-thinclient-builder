@@ -41,7 +41,9 @@ Umgebungsdetails.
   `tests/Test-PrivateData.ps1` prüft gegen die lokale Liste `.git/info/verbotene-woerter.txt`; die
   Git-Hooks `pre-commit`/`commit-msg` (lokal in `.git/hooks`) rufen es auf. Vor Releases zusätzlich
   `-History -Online`. Commit-E-Mail: die GitHub-noreply-Adresse (lokal in `.git/config`).
-- Fremde Dateien nur mit Quelle und Lizenz in `LIZENZEN.md`. Änderungen je Version in `CHANGELOG.md`.
+- Lizenz ab v0.3.6: PolyForm Internal Use 1.0.0 + Privat-Erlaubnis (`LICENSE`, `LICENSING.md`; bis v0.3.5
+  ELv2, alte Releases nie ändern). „Source Available“ schreiben, nie „Open Source“. Fremde Dateien und
+  Bildrechte nur mit Quelle und Lizenz in `THIRD_PARTY_NOTICES.md`. Änderungen je Version in `CHANGELOG.md`.
 - **README** (geprüft von `tests/Test-Readme.ps1`): Titel → Nutzensatz ≤ 15 Wörter (= GitHub-About;
   Ausnahme vom „ohne Technikbegriffe“: „RDP“ muss drinstehen, Auftraggeber 2026-12-10: „es muss auf
   die erste github page mit drauf das es um rdp anmeldungen geht die automatisierbar sind“)
