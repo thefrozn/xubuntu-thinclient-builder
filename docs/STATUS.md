@@ -457,3 +457,4 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   VM-Test B (Remmina, eingeben, RdpCertIgnore): Verbindung ohne Zertifikatsfrage. `thinclient-rdpcert` am Gerät
   nicht getestet (kein admin-Zugang ohne SSH-Schlüssel vom Stick), nur automatisch. VMs aus, Windows-Ziel zurückgesetzt,
   Test-Konfiguration zurück auf v0.3.7-Stand (FreeRDP, Nur-Lesen, ohne RdpCertIgnore).
+- **v0.3.8 veröffentlicht (2026-12-14):** Commit 159e638, Release v0.3.8 (Vorabversion, ZIP 56 Dateien, SHA-256 laut API = lokal), Release-Text-Prüfung `-Online` OK, Schnellstart nimmt das neueste Release. Offen: Feldgerät des Nutzers (Fotos status.txt/report.txt, lightdm.log).
