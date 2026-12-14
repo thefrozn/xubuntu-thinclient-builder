@@ -442,3 +442,4 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   VM-Test 2 (neu installiert, fd:3): Installation ohne Warnung, Verbindung ok, Name nach Neustart da,
   Zertifikatswechsel → Dialog erscheint (altes Zertifikat hat Neustart im Nur-Lesen-Modus überstanden),
   „Annehmen“ → verbunden. Alle Shell- und PowerShell-Tests grün. VMs aus, Windows-Ziel auf „clean“.
+- **v0.3.7 veröffentlicht (2026-12-14):** Push, Release v0.3.7 (Vorabversion, ZIP 54 Dateien), Release-Text-Prüfung OK, neuestes Release laut API = v0.3.7, SHA-256 des ZIPs stimmt. Offen: Feldgerät des Nutzers (Fotos status.txt/report.txt, lightdm.log).
