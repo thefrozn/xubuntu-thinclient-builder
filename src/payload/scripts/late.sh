@@ -230,6 +230,8 @@ if [ "$CISCO_ACTION" = "install" ]; then KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_A
     printf 'TC_RDP_CLIENT=%q\n'  "$TC_RDP_CLIENT"
     printf 'TC_RDP_LOGIN=%q\n'   "${TC_RDP_LOGIN:-manual}"
     printf 'TC_RDP_USER=%q\n'    "${TC_RDP_USER:-}"
+    # Server-Zertifikat nicht pruefen (beim Stick-Bau gewaehlt; spaeter: sudo thinclient-rdpcert)
+    if [ "${TC_RDP_CERT_IGNORE:-false}" = true ]; then echo "TC_RDP_CERT_IGNORE=true"; else echo "TC_RDP_CERT_IGNORE=false"; fi
 } | write_file /etc/thinclient/thinclient.conf 0644
 
 write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
@@ -449,6 +451,8 @@ if install -D -m 0755 "$SCRIPTS/thinclient-persist.sh" "$T$PERSIST_CMD"; then
 else
     warn "thinclient-persist konnte nicht installiert werden"
 fi
+# Umschalter fuer die Pruefung des RDP-Server-Zertifikats (wirkt auf thinclient.conf)
+install -D -m 0755 "$SCRIPTS/thinclient-rdpcert.sh" "$T/usr/local/sbin/thinclient-rdpcert" || warn "thinclient-rdpcert konnte nicht installiert werden"
 RO_TEXT="aus (einschalten: sudo thinclient-readonly on)"
 if [ "${TC_READONLY:-false}" = true ]; then
     if [ "$CISCO_STATUS" = error ]; then
@@ -525,6 +529,11 @@ case "${TC_RDP_LOGIN:-manual}" in
     auto)     echo "RDP-Anmeldung     : AUTOMATISCH als ${TC_RDP_USER:-?} (Passwort gespeichert!)" ;;
     *)        echo "RDP-Anmeldung     : Benutzername und Passwort eingeben" ;;
 esac
+if [ "${TC_RDP_CERT_IGNORE:-false}" = true ]; then
+    echo "RDP-Zertifikat    : wird NICHT geprueft - unsicher (pruefen: sudo thinclient-rdpcert check)"
+else
+    echo "RDP-Zertifikat    : wird geprueft (ausschalten: sudo thinclient-rdpcert ignore)"
+fi
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"

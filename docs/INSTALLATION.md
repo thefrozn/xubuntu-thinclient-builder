@@ -72,6 +72,7 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **RDP-Client (Autostart)** | „FreeRDP“ lassen. „Remmina“ ist ein anderes RDP-Programm mit derselben Aufgabe. |
    | **RDP-Anmeldung** | „Benutzername merken“ lassen (empfohlen): Danach gibt man nur noch das Passwort ein. „Benutzername fest vorgeben“: für Geräte, die immer dieselbe Person nutzt. **„Automatisch anmelden“** speichert das Windows-Passwort auf Stick und Gerät, siehe [Sicherheit](SICHERHEIT.md). Details: [Handbuch](HANDBUCH.md#anmeldung-am-firmen-pc). |
    | **RDP-Benutzername / Passwort** | Nur bei „fest“ bzw. „automatisch“. Benutzername z. B. `max`, `FIRMA\max` oder `max@example.com`. |
+   | **Zertifikat des RDP-Servers nicht prüfen** | nicht anhaken (empfohlen). Mit Haken fragt der Thin Client nie nach einem geänderten Zertifikat, merkt aber auch nicht, wenn sich ein anderes Gerät als Firmen-PC ausgibt. Nur im geschützten Firmennetz oder über VPN. Lässt sich später umschalten, siehe [Handbuch](HANDBUCH.md#zertifikat-des-rdp-servers). |
    | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben |
    | **Passwort „user“** | Konto, das sich automatisch anmeldet, mindestens 8 Zeichen, zweimal eingeben |
    | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist |

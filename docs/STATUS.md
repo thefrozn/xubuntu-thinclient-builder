@@ -443,3 +443,17 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Zertifikatswechsel → Dialog erscheint (altes Zertifikat hat Neustart im Nur-Lesen-Modus überstanden),
   „Annehmen“ → verbunden. Alle Shell- und PowerShell-Tests grün. VMs aus, Windows-Ziel auf „clean“.
 - **v0.3.7 veröffentlicht (2026-12-14):** Push, Release v0.3.7 (Vorabversion, ZIP 54 Dateien), Release-Text-Prüfung OK, neuestes Release laut API = v0.3.7, SHA-256 des ZIPs stimmt. Offen: Feldgerät des Nutzers (Fotos status.txt/report.txt, lightdm.log).
+- **Neue Option „Zertifikat des RDP-Servers nicht prüfen“ (2026-12-14, Wunsch des Nutzers, noch nicht veröffentlicht):**
+  `RdpCertIgnore` (GUI-Haken mit Warnung, JSON) → `TC_RDP_CERT_IGNORE` in thinclient.conf (Stick und Ziel) →
+  FreeRDP `/cert:ignore` bzw. Remmina `cert_ignore=1` (beides im Quelltext geprüft: FreeRDP 3.33.1 tls.c,
+  Remmina rdp_plugin.c). Nachträglich umschaltbar: neues `thinclient-rdpcert status|check|ignore` (root;
+  im Nur-Lesen-Modus auch auf /run/rootfsbase). Report, Zusammenfassung, Build-Log zeigen die Einstellung.
+  Tests ergänzt (test-kiosk, test-late-sim, Test-BuildFunctions); Doku: INSTALLATION, HANDBUCH, SICHERHEIT,
+  FEHLERBEHEBUNG, ARCHITEKTUR, GLOSSAR, CHANGELOG („Unveröffentlicht“). Veralteter Handbuch-Satz („Nur-Lesen
+  vergisst den Namen“) korrigiert.
+- **v0.3.8 (2026-12-14, Freigabe des Nutzers „Ok“ für VM-Test + Release):** Version 0.3.8. VM-Test A (UEFI+SB,
+  FreeRDP, Nur-Lesen, merken, Windows-Ziel, RdpCertIgnore): Installation ohne Warnung, Report-Zeile „RDP-Zertifikat:
+  wird NICHT geprueft“, Verbindung ok; Windows-Zertifikat neu erzeugt → erneute Verbindung ohne Rückfrage.
+  VM-Test B (Remmina, eingeben, RdpCertIgnore): Verbindung ohne Zertifikatsfrage. `thinclient-rdpcert` am Gerät
+  nicht getestet (kein admin-Zugang ohne SSH-Schlüssel vom Stick), nur automatisch. VMs aus, Windows-Ziel zurückgesetzt,
+  Test-Konfiguration zurück auf v0.3.7-Stand (FreeRDP, Nur-Lesen, ohne RdpCertIgnore).

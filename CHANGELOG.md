@@ -2,6 +2,14 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.8 (2026-12-14)
+
+- **Neu: Zertifikat des RDP-Servers wahlweise nicht prüfen.** Haken im Builder-Fenster bzw.
+  `"RdpCertIgnore": true` in der JSON-Datei, später umschaltbar mit `sudo thinclient-rdpcert ignore|check`.
+  Standard bleibt: prüfen. Unsicher, nur im geschützten Netz oder über VPN, siehe
+  [Sicherheit](docs/SICHERHEIT.md).
+- Handbuch: Der gemerkte Benutzername bleibt seit v0.3.7 auch im Nur-Lesen-Modus erhalten (Text war veraltet).
+
 ## v0.3.7 (2026-12-13)
 
 Korrekturen aus einer Prüfung der RDP-Strecke:

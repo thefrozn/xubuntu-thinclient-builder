@@ -32,6 +32,9 @@ Neue Begriffe kommen zuerst hierher.
 - **RDP (Remote Desktop Protocol):** Das Windows-Protokoll für die Fernanmeldung am Firmen-PC.
 - **Report:** Zusammenfassung einer Installation (Hardware, Netzwerk, Fingerabdrücke), am Bildschirm
   und auf dem Stick unter `reports\<gerätename>\`.
+- **Server-Zertifikat (RDP):** Ausweis des Firmen-PCs. Der Thin Client merkt es sich beim ersten
+  Verbinden und fragt nach, wenn es sich ändert. Die Prüfung lässt sich abschalten (unsicher: dann
+  fällt nicht auf, wenn sich ein anderes Gerät als Firmen-PC ausgibt, „Man-in-the-Middle“).
 - **Secure Boot:** UEFI-Funktion, die nur signierte Bootloader startet. Der Stick startet damit.
 - **SSH:** Verschlüsselter Fernzugang zur Kommandozeile des Thin Clients.
 - **Stick-Partitionen:** `TCBOOT` (versteckt, Startdateien) und `TCDATA` (sichtbar, Konfiguration und

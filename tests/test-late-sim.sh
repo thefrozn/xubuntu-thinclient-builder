@@ -37,6 +37,7 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_LEAK_KEY=1       ein Installer-Log enthaelt den Inhalt des neuen privaten Schluessels
 #   SIM_BOOT=uefi-sb (Standard) | uefi | bios   Bootmodus (Attrappe /sys/firmware/efi)
 #   SIM_LOGIN=remember|fixed|auto  RDP-Anmeldung; SIM_RDPUSER=<name>; SIM_RDPPW=<passwort> (auto)
+#   SIM_CERTIGN=true               RDP-Server-Zertifikat nicht pruefen
 #   SIM_BOOTLOADER=missing   Bootloader-Paket fehlt im Zielsystem
 #   SIM_LDM=override|fail    lightdm --show-config: Autologin ueberschrieben | Befehl fehlt
 #   SIM_NOSESSION=1          keine Xfce-Sitzung in /usr/share/xsessions
@@ -75,6 +76,7 @@ TC_RDP_DOMAIN='FIRMA'
 TC_RDP_CLIENT='freerdp'
 TC_RDP_LOGIN='${SIM_LOGIN:-manual}'
 TC_RDP_USER='${SIM_RDPUSER:-}'
+TC_RDP_CERT_IGNORE='${SIM_CERTIGN:-false}'
 TC_READONLY='${SIM_RO:-false}'
 TC_LOCK_TERMINAL='${SIM_TERM:-true}'
 TC_USER_HASH='\$6\$x\$y'
@@ -357,6 +359,14 @@ sim_ok
 has   "Ziel-Konfig: Anmeldung manual"    "TC_RDP_LOGIN=manual" "$T/etc/thinclient/thinclient.conf"
 has   "Report: eingeben"                 "RDP-Anmeldung     : Benutzername und Passwort eingeben" "$REP"
 missing "keine Passwortdatei"            "$T/etc/thinclient/rdp-autologin"
+has   "Ziel-Konfig: Zertifikat pruefen"  "TC_RDP_CERT_IGNORE=false" "$T/etc/thinclient/thinclient.conf"
+has   "Report: Zertifikat geprueft"      "RDP-Zertifikat    : wird geprueft" "$REP"
+exists "thinclient-rdpcert im Ziel"      "$T/usr/local/sbin/thinclient-rdpcert"
+
+sim "RDP: Zertifikat nicht pruefen" false none 0 SIM_CERTIGN=true
+sim_ok
+has   "Ziel-Konfig: Zertifikat ignorieren" "TC_RDP_CERT_IGNORE=true" "$T/etc/thinclient/thinclient.conf"
+has   "Report: NICHT geprueft"           "RDP-Zertifikat    : wird NICHT geprueft" "$REP"
 
 sim "RDP-Anmeldung: Benutzer fest" false none 0 SIM_LOGIN=fixed SIM_RDPUSER='FIRMA\max muster'
 sim_ok

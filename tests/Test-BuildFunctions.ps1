@@ -111,6 +111,13 @@ Check 'thinclient.conf: Passwort NICHT enthalten' ($ct -notmatch 'Geheim-Pass1' 
 $ct = New-TcConfText -Cfg (New-LoginCfg 'remember' 'max' '') -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h
 Check 'thinclient.conf: remember ohne festen Benutzer' ($ct -match "(?m)^TC_RDP_LOGIN='remember'`$" -and $ct -match "(?m)^TC_RDP_USER=''`$")
 Check 'Beschreibung auto warnt' ((Get-TcRdpLoginText $autoCfg) -match 'AUTOMATISCH.*gespeichert')
+# Zertifikat nicht pruefen (RdpCertIgnore): Standard aus, nur bei ausdruecklichem true
+Check 'thinclient.conf: Zertifikat standardmaessig pruefen' ($ct -match "(?m)^TC_RDP_CERT_IGNORE='false'`$")
+foreach ($v in @(@($true, 'true'), @('true', 'true'), @('ja', 'true'), @($false, 'false'), @('nein', 'false'), @('', 'false'))) {
+    $cc = New-LoginCfg 'remember' '' ''; $cc | Add-Member RdpCertIgnore $v[0]
+    $ct2 = New-TcConfText -Cfg $cc -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h
+    Check ("RdpCertIgnore='{0}' -> TC_RDP_CERT_IGNORE={1}" -f $v[0], $v[1]) ($ct2 -match "(?m)^TC_RDP_CERT_IGNORE='$($v[1])'`$")
+}
 # Ende-zu-Ende: GUI-Werte -> thinclient.conf (PowerShell) -> Bash -> cisco_plan (wie late.sh)
 if (Test-Path $bash) {
     $tmpd = Join-Path $env:TEMP ('tc-conf-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -209,7 +216,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.7' ((Get-TcVersion) -eq '0.3.7')
+Check 'Version 0.3.8' ((Get-TcVersion) -eq '0.3.8')
 # Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
 foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
     $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)

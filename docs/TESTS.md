@@ -140,6 +140,19 @@ ist v0.3.2 noch nicht getestet.
 
 ![Frage nach geändertem Server-Zertifikat](bilder/test-zertifikat-geaendert.png)
 
+### UEFI + Secure Boot · FreeRDP und Remmina · Windows 11 mit NLA · Zertifikat nicht prüfen (v0.3.8)
+
+- Stick mit „Zertifikat des RDP-Servers nicht prüfen“: Zusammenfassung, Build-Log und Report weisen
+  auf das Risiko hin, die Installation lief ohne Warnung durch.
+- FreeRDP, Nur-Lesen-Modus, „Benutzername merken“: Erste Verbindung ohne Rückfrage. Danach erzeugt
+  Windows ein neues RDP-Zertifikat. Nach dem Abmelden verbindet der Thin Client trotzdem sofort, ohne
+  Frage nach dem Zertifikat (Bild).
+- Remmina, Benutzername und Passwort eingeben: Remmina verbindet ohne die sonst übliche
+  Zertifikatsfrage beim ersten Verbinden.
+- Den Umschalter `thinclient-rdpcert` am Gerät decken bisher nur die automatischen Tests ab.
+
+![Erneute Anmeldung nach Zertifikatswechsel, ohne Rückfrage](bilder/test-zertifikat-nicht-pruefen.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.

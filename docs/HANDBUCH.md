@@ -15,7 +15,7 @@ Betrieb und Wartung eines installierten Thin Clients. Installation: [INSTALLATIO
   - **Benutzername merken** (Standard): Das erste Mal beides; danach steht der Benutzer im
     Fenstertitel („Anmelden als …“), und man gibt nur das Passwort ein. Gemerkt wird erst nach
     einer erfolgreichen Anmeldung. **„Anderer Benutzer“** öffnet wieder das Fenster mit beiden
-    Feldern. Im Nur-Lesen-Modus vergisst das Gerät den Namen bei jedem Neustart.
+    Feldern. Das gilt ab v0.3.7 auch im Nur-Lesen-Modus.
   - **Benutzername fest:** wie „merken“, aber immer derselbe Benutzer aus dem Stick-Bau.
   - **Automatisch anmelden:** Kein Fenster; das Gerät verbindet sich nach dem Einschalten selbst.
     Nach dem Abmelden fragt es „Die Verbindung zum Firmen-PC wurde beendet.“ und verbindet erst
@@ -55,6 +55,21 @@ Standardmäßig darf nur `admin` Terminal-Programme starten. Umschalten geht als
 `sudo thinclient-terminal unlock` (freigeben), `sudo thinclient-terminal lock` (sperren),
 `thinclient-terminal status`. Ist der Nur-Lesen-Modus an, vorher ausschalten und neu starten, sonst
 ist die Änderung nach dem Neustart weg.
+
+## Zertifikat des RDP-Servers
+
+Standardmäßig merkt sich der Thin Client beim ersten Verbinden das Zertifikat des Firmen-PCs. Ändert
+es sich, fragt er „Das Sicherheitszertifikat des Firmen-PCs hat sich geändert.“ Wer diese Frage
+nicht will, kann die Prüfung beim Stick-Bau abschalten („Zertifikat des RDP-Servers nicht prüfen“)
+oder später als `admin`:
+
+| Befehl | Wirkung |
+|---|---|
+| `thinclient-rdpcert status` | zeigt, ob geprüft wird |
+| `sudo thinclient-rdpcert ignore` | Zertifikat **nicht** prüfen (unsicher, siehe [Sicherheit](SICHERHEIT.md)) |
+| `sudo thinclient-rdpcert check` | wieder prüfen (Standard) |
+
+Die Änderung wirkt ab dem nächsten Neustart. Sie bleibt auch im Nur-Lesen-Modus erhalten.
 
 ## Nur-Lesen-Modus
 

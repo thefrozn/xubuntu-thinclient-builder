@@ -247,6 +247,13 @@ siehe STATUS.md.
   fragt per Dialog, ob das neue Zertifikat angenommen wird (dann wird
   `~/.config/freerdp/server/<host>_<port>.pem` gelöscht und neu verbunden).
   Optionen `/multimon /f /cert:tofu`.
+- Zertifikat nicht prüfen (optional, `TC_RDP_CERT_IGNORE=true` in `/etc/thinclient/thinclient.conf`,
+  aus `RdpCertIgnore` im Stick-Bau): FreeRDP bekommt `/cert:ignore` statt `/cert:tofu` (FreeRDP
+  3.33.1 `tls.c`: Prüfung übersprungen, nichts gespeichert, keine Rückfrage), Remmina `cert_ignore=1`
+  im Profil (Remmina `rdp_plugin.c` setzt damit `FreeRDP_IgnoreCertificate`). Umschalten am Gerät:
+  `/usr/local/sbin/thinclient-rdpcert check|ignore|status`. Es ändert nur diese Zeile, im
+  Nur-Lesen-Modus zusätzlich auf der echten Platte (`/run/rootfsbase`, kurz `remount,rw`, wie
+  `thinclient-persist`). Der Kiosk liest die Datei beim Start der Sitzung.
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
 - Desktop-Verknüpfung „Firmen-PC“: wird beim Login in `$(xdg-user-dir DESKTOP)` angelegt
   (bei deutscher Sprache „Schreibtisch“) und per `gio`-Checksumme als vertrauenswürdig markiert.

@@ -20,7 +20,8 @@
 .PARAMETER ConfigFile
     JSON mit DiskNumber, RdpServer, RdpDomain, RdpClient (freerdp|remmina),
     RdpLogin (manual|remember|fixed|auto; Standard remember, mit Remmina manual), RdpUser (bei
-    fixed/auto), RdpPassword (nur auto - Klartext in der JSON-Datei!),
+    fixed/auto), RdpPassword (nur auto - Klartext in der JSON-Datei!), RdpCertIgnore (true/false,
+    Standard false: Server-Zertifikat NICHT pruefen - unsicher, nur im geschuetzten Netz),
     AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, ProtectInstalled (true/false),
     LockTerminal (true/false, Standard true), ReadOnlyMode (true/false, Standard false), CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
     VpnAddress, CiscoPackage, CiscoProfile.
@@ -56,7 +57,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.7' }
+function Get-TcVersion { '0.3.8' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -627,6 +628,7 @@ function New-TcConfText {
         "TC_RDP_CLIENT=$(& $q ([string]$Cfg.RdpClient).ToLower())",
         "TC_RDP_LOGIN=$(& $q (Get-TcRdpLogin $Cfg))",
         "TC_RDP_USER=$(& $q $(if ((Get-TcRdpLogin $Cfg) -in 'fixed', 'auto') { Get-TcCfgValue $Cfg 'RdpUser' } else { '' }))",
+        "TC_RDP_CERT_IGNORE=$(& $q $(if (Test-TcFlag $Cfg 'RdpCertIgnore') { 'true' } else { 'false' }))",
         "TC_USER_HASH=$(& $q $UserHash)",
         "TC_ADMIN_HASH=$(& $q $AdminHash)",
         "TC_CISCO_FILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }))",
@@ -663,6 +665,7 @@ function Invoke-TcBuild {
     if ($rdpLogin -eq 'auto') { $rdpPwB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-TcCfgValue $Cfg 'RdpPassword'))) }
     if ($Cfg.PSObject.Properties['RdpPassword']) { $Cfg.RdpPassword = $null }
     Write-TcLog ('RDP-Anmeldung: {0}' -f (Get-TcRdpLoginText $Cfg))
+    if (Test-TcFlag $Cfg 'RdpCertIgnore') { Write-TcLog 'RDP-Server-Zertifikat wird NICHT geprueft (ausdruecklich gewaehlt) - nur im geschuetzten Netz verwenden.' 'WARN' }
     # Cisco optional: ohne Haken kommen weder Paket noch Profil noch VPN-Adresse auf den Stick
     $cisco = Test-TcCiscoEnabled $Cfg
     $vpnAddr = if ($cisco) { $Cfg.VpnAddress } else { '' }
@@ -939,6 +942,7 @@ Cisco VPN:     $(if ($cisco) { "ja - $ciscoFile / $ciscoProf" } else { 'nicht ge
 VPN-Adresse:   $(if ($cisco) { $vpnAddr } else { '-' })
 RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)
 RDP-Anmeldung: $(Get-TcRdpLoginText $Cfg)
+Zertifikat:    $(if (Test-TcFlag $Cfg 'RdpCertIgnore') { 'WIRD NICHT GEPRUEFT - ein fremdes Geraet koennte sich als Firmen-PC ausgeben' } else { 'beim ersten Verbinden gemerkt, Aenderung muss bestaetigt werden' })
 Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS
 Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)
 Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })
@@ -1121,7 +1125,11 @@ function Show-TcGui {
     $y += 30
     Add-Label 'RDP-Benutzername:' 20 $y | Out-Null; $tbRdpUser = Add-TextBox 200 $y 220
     Add-Label 'Passwort:' 440 $y 90 | Out-Null; $tbRdpPw = Add-TextBox 535 $y 220 -Password
-    $y += 38
+    $y += 28
+    $chkCertIgnore = New-Object Windows.Forms.CheckBox; $chkCertIgnore.Checked = $false
+    $chkCertIgnore.Text = 'Zertifikat des RDP-Servers nicht prüfen (UNSICHER, nur im geschützten Firmennetz)'
+    $chkCertIgnore.Location = New-Object Drawing.Point(20, $y); $chkCertIgnore.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkCertIgnore)
+    $y += 32
 
     # --- Passwoerter ---
     Add-Header '3. Passwörter (mind. 8 Zeichen; werden nur als SHA-512-Hash gespeichert)' $y; $y += 26
@@ -1193,6 +1201,15 @@ function Show-TcGui {
         }
     }
     $cbLogin.Add_SelectedIndexChanged($loginToggle); $cbClient.Add_SelectedIndexChanged($loginToggle); & $loginToggle
+    # Zertifikat nicht pruefen: beim Anhaken einmal deutlich warnen
+    $chkCertIgnore.Add_CheckedChanged({
+        if ($chkCertIgnore.Checked) {
+            [void][Windows.Forms.MessageBox]::Show(("Ohne Zertifikatsprüfung merkt der Thin Client nicht, wenn sich ein anderes Gerät " +
+                    "als Firmen-PC ausgibt (Man-in-the-Middle). Anmeldedaten und Bildschirminhalt könnten dann mitgelesen werden.`n`n" +
+                    "Nur verwenden, wenn Thin Client und Firmen-PC in einem geschützten Netz stehen (oder über das Cisco-VPN verbinden) " +
+                    "und die Frage nach einem geänderten Zertifikat stört."), 'Achtung: keine Zertifikatsprüfung', 'OK', 'Warning')
+        }
+    })
     & $refresh
     if ($VhdxPath) { $cbDisk.Items.Clear(); [void]$cbDisk.Items.Add("TESTMODUS: VHDX $VhdxPath ($VhdxSizeGB GB) - kein USB-Stick"); $cbDisk.SelectedIndex = 0; $cbDisk.Enabled = $false; $btnRefresh.Enabled = $false; $chkExt.Enabled = $false }
 
@@ -1217,6 +1234,7 @@ function Show-TcGui {
             RdpLogin = @('manual', 'remember', 'fixed', 'auto')[$cbLogin.SelectedIndex]
             RdpUser = $(if ($cbLogin.SelectedIndex -in 2, 3) { $tbRdpUser.Text.Trim() } else { '' })
             RdpPassword = $(if ($cbLogin.SelectedIndex -eq 3) { $tbRdpPw.Text } else { '' })
+            RdpCertIgnore = $chkCertIgnore.Checked
             AdminPassword = $tbA1.Text; UserPassword = $tbU1.Text
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
@@ -1293,7 +1311,7 @@ if ($VhdxPath) { $VhdxPath = [IO.Path]::GetFullPath($VhdxPath); if ($VhdxPath -n
 if ($NoGui) {
     if (-not $ConfigFile) { throw '-NoGui benoetigt -ConfigFile <json>.' }
     $cfg = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
-    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'RdpLogin', 'RdpUser', 'RdpPassword', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled', 'LockTerminal',
+    foreach ($p in 'AdminPassword', 'UserPassword', 'AdminPasswordHash', 'UserPasswordHash', 'RdpDomain', 'RdpLogin', 'RdpUser', 'RdpPassword', 'RdpCertIgnore', 'DiskSizeBytes', 'DiskNumber', 'ProtectInstalled', 'LockTerminal',
                    'VpnAddress', 'RdpServer', 'RdpClient', 'CiscoPackage', 'CiscoProfile', 'CiscoEnabled') {
         if (-not $cfg.PSObject.Properties[$p]) { $cfg | Add-Member -NotePropertyName $p -NotePropertyValue $null }
     }

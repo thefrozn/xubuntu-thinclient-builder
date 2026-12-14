@@ -237,6 +237,11 @@ get_credentials() {
 
 # Gespeichertes Server-Zertifikat von FreeRDP 3 (/cert:tofu): ~/.config/freerdp/server/<host>_<port>.pem,
 # Name klein, ":" -> ".", "/" und "\" -> "_" (FreeRDP 3.33.1 certificate_data.c, certificate_store.c)
+# Zertifikat pruefen (tofu: beim ersten Verbinden merken, Aenderung -> cert_changed) oder - nur wenn
+# beim Stick-Bau bzw. mit "sudo thinclient-rdpcert ignore" gewaehlt - gar nicht pruefen (ignore).
+cert_ignored() { [ "${TC_RDP_CERT_IGNORE:-false}" = true ]; }
+cert_mode() { if cert_ignored; then echo ignore; else echo tofu; fi; }
+
 cert_file() {
     local h
     h="$(rdp_host | tr '[:upper:]' '[:lower:]' | tr ':/\\' '.__')"
@@ -281,7 +286,7 @@ rdp_freerdp() {
         return 1
     fi
 
-    local args=("/v:${TC_RDP_SERVER}" "/u:${u}" "/p:${p}" "/f" "/multimon" "/cert:tofu" "+clipboard" "/sound")
+    local args=("/v:${TC_RDP_SERVER}" "/u:${u}" "/p:${p}" "/f" "/multimon" "/cert:$(cert_mode)" "+clipboard" "/sound")
     # Domaene nur setzen, wenn der Benutzer sie nicht selbst angegeben hat (DOM\user oder user@dom)
     if [ -n "${TC_RDP_DOMAIN:-}" ] && [[ "$u" != *\\* ]] && [[ "$u" != *@* ]]; then
         args+=("/d:${TC_RDP_DOMAIN}")
@@ -365,7 +370,7 @@ multimon=1
 resolution_mode=2
 colordepth=99
 sound=local
-cert_ignore=0
+cert_ignore=$(if cert_ignored; then echo 1; else echo 0; fi)
 disableautoreconnect=0
 EOF
     chmod 600 "$prof"
@@ -391,7 +396,7 @@ run_rdp() {
 # ---------------------------------------------------------------------------
 # Hauptablauf
 # ---------------------------------------------------------------------------
-log "Start (Benutzer $(id -un), Cisco: $(cisco_enabled && echo ja || echo nein))"
+log "Start (Benutzer $(id -un), Cisco: $(cisco_enabled && echo ja || echo nein), Zertifikat: $(cert_ignored && echo 'NICHT geprueft' || echo geprueft))"
 [ "$MODE" = "--loop" ] && setup_session
 trap hide_wait EXIT
 

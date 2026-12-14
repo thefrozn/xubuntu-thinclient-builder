@@ -303,6 +303,39 @@ run_kiosk p1 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_CMDLINE="$W/cmdline-ro"
 has   "Nur-Lesen: thinclient-persist aufgerufen" "sudo -n /usr/local/sbin/thinclient-persist" "$CALLS"
 run_kiosk p2 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_CMDLINE="$W/cmdline-rw"
 hasnt "normal: kein sudo"                       "sudo" "$CALLS"
+has   "Standard: Zertifikat pruefen (/cert:tofu)" "/cert:tofu" "$CALLS"
+
+echo "--- Zertifikat NICHT pruefen (TC_RDP_CERT_IGNORE=true) ---"
+KCONF_EXTRA="TC_RDP_CERT_IGNORE=true"
+run_kiosk i1 false "127.0.0.1:$PORT" --once 30
+has   "FreeRDP: /cert:ignore"                   "/cert:ignore" "$CALLS"
+hasnt "FreeRDP: kein /cert:tofu"                "/cert:tofu" "$CALLS"
+has   "Log: Zertifikat NICHT geprueft"          "Zertifikat: NICHT geprueft" "$LOG"
+KCONF_EXTRA="TC_RDP_CLIENT=remmina
+TC_RDP_CERT_IGNORE=true"
+run_kiosk i2 false "127.0.0.1:$PORT" --once 30
+has   "Remmina-Profil: cert_ignore=1"           "cert_ignore=1" "$HOME/.local/share/remmina/firmen-pc.remmina"
+KCONF_EXTRA="TC_RDP_CLIENT=remmina"
+run_kiosk i3 false "127.0.0.1:$PORT" --once 30
+has   "Remmina-Profil Standard: cert_ignore=0"  "cert_ignore=0" "$HOME/.local/share/remmina/firmen-pc.remmina"
+unset KCONF_EXTRA
+
+echo "--- thinclient-rdpcert (Umschalter am Geraet) ---"
+RC_SH="$ROOT/src/payload/scripts/thinclient-rdpcert.sh"
+printf "TC_RDP_SERVER=x\nTC_RDP_CERT_IGNORE=false\n" > "$W/rc.conf"
+echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$W/rc-cmdline"
+rcrun() { TC_RDPCERT_CONF="$W/rc.conf" TC_RDPCERT_CMDLINE="$W/rc-cmdline" TC_RDPCERT_BASE="$W/gibtsnicht" bash "$RC_SH" "$@" > "$W/rc.out" 2>&1; }
+rcrun status; has "status: wird geprueft"         "wird geprueft" "$W/rc.out"
+rcrun ignore; has "ignore: Wert true"             "TC_RDP_CERT_IGNORE=true" "$W/rc.conf"
+has   "ignore: Warnung"                         "ACHTUNG" "$W/rc.out"
+has   "ignore: andere Werte bleiben"            "TC_RDP_SERVER=x" "$W/rc.conf"
+n=$(grep -c '^TC_RDP_CERT_IGNORE=' "$W/rc.conf"); [ "$n" = 1 ] && ok "ignore: Schalter genau einmal" || bad "Schalter $n mal"
+rcrun status; has "status: NICHT geprueft"        "NICHT geprueft" "$W/rc.out"
+( set -a; . "$W/rc.conf"; [ "$TC_RDP_CERT_IGNORE" = true ] ) && ok "Datei bleibt per Bash lesbar" || bad "Datei nicht lesbar"
+rcrun check;  has "check: Wert false"             "TC_RDP_CERT_IGNORE=false" "$W/rc.conf"
+printf "TC_RDP_SERVER=x\n" > "$W/rc.conf"; rcrun ignore
+has   "fehlender Schalter wird ergaenzt"        "TC_RDP_CERT_IGNORE=true" "$W/rc.conf"
+rcrun falsch; [ $? = 2 ] && ok "falscher Aufruf -> Code 2" || bad "falscher Aufruf nicht abgelehnt"
 
 echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
 run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"
