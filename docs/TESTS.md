@@ -170,6 +170,9 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
   Dateien, startet das Skript, zeigt bei Fehler den Hinweis auf die Doku).
 - `tests/test-late-sim.sh`, `test-install-end.sh`, `test-diag-logs.sh`, `test-hostname.sh`:
   Installationsskripte mit nachgebildetem System (UEFI und BIOS, Nur-Lesen, Terminal-Sperre, Fehlerfälle).
+- `tests/test-helpers.sh`: Auswahl der Zielplatte (welche Platte gelöscht wird), die Umschalter
+  am Gerät (Nur-Lesen, Terminal-Sperre, Speichern im Nur-Lesen-Modus), die Cisco-Installation
+  (Paketformate, nur VPN-Modul) und die Monitor-Anordnung.
 - `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert).
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.
 

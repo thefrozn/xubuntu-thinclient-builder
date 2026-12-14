@@ -245,6 +245,44 @@ Check 'md5sum.txt: grub.cfg-Zeile entfernt' ($md5out -notmatch 'grub\.cfg\s*(\n|
 Check 'md5sum.txt: andere Zeilen bleiben (auch grub.cfg.bak)' ($md5out -match '\./casper/vmlinuz' -and $md5out -match 'grub\.cfg\.bak')
 Check 'md5sum.txt: LF-Zeilenenden' ($md5out -notmatch "`r")
 
+# 4a. Stick-Auswahl im Fenster: nie System-/Bootplatte, nie interne Platte; externe Festplatte nur auf Wunsch
+#     (Get-Disk/Get-CimInstance sind hier Attrappen; Funktionen haben Vorrang vor Cmdlets)
+function Get-Disk {
+    @([pscustomobject]@{ Number = 0; BusType = 'NVMe'; IsBoot = $true;  IsSystem = $true;  FriendlyName = 'Interne SSD'; Size = 512GB },
+      [pscustomobject]@{ Number = 1; BusType = 'SATA'; IsBoot = $false; IsSystem = $false; FriendlyName = 'Daten HDD';   Size = 2TB },
+      [pscustomobject]@{ Number = 2; BusType = 'USB';  IsBoot = $false; IsSystem = $false; FriendlyName = '  Stick   32 '; Size = 32GB },
+      [pscustomobject]@{ Number = 3; BusType = 'USB';  IsBoot = $false; IsSystem = $false; FriendlyName = 'USB HDD';     Size = 1TB },
+      [pscustomobject]@{ Number = 4; BusType = 'USB';  IsBoot = $true;  IsSystem = $false; FriendlyName = 'Windows To Go'; Size = 64GB },
+      [pscustomobject]@{ Number = 5; BusType = 'USB';  IsBoot = $false; IsSystem = $true;  FriendlyName = 'USB System';  Size = 64GB })
+}
+function Get-CimInstance {
+    @([pscustomobject]@{ Index = 2; MediaType = 'Removable Media' }, [pscustomobject]@{ Index = 3; MediaType = 'External hard disk media' },
+      [pscustomobject]@{ Index = 4; MediaType = 'Removable Media' }, [pscustomobject]@{ Index = 5; MediaType = 'Removable Media' })
+}
+$ud = @(Get-TcUsbDisks)
+Check 'Stick-Auswahl: nur der USB-Stick' ($ud.Count -eq 1 -and $ud[0].Number -eq 2) (($ud | ForEach-Object Number) -join ',')
+Check 'Stick-Auswahl: Name bereinigt, Groesse' ($ud[0].Model -eq 'Stick 32' -and $ud[0].SizeBytes -eq 32GB -and $ud[0].Removable) $ud[0].Display
+$ud = @(Get-TcUsbDisks -IncludeExternalHdd)
+Check 'Stick-Auswahl mit externer HDD: Stick + HDD, nie System/Boot/intern' ((($ud | ForEach-Object Number) -join ',') -eq '2,3') (($ud | ForEach-Object Number) -join ',')
+Check 'Stick-Auswahl: externe HDD deutlich markiert' (($ud | Where-Object Number -eq 3).Display -match 'externe Festplatte!')
+Remove-Item Function:\Get-Disk, Function:\Get-CimInstance
+$src0 = [IO.File]::ReadAllText($script)
+Check 'Bau prueft die Platte erneut (USB, nicht Boot/System)' ($src0.Contains('$disk.BusType -ne ''USB'' -or $disk.IsBoot -or $disk.IsSystem'))
+
+# 4a2. Textdateien fuer den Stick: CRLF -> LF, UTF-8 ohne BOM
+$lt = Join-Path ([IO.Path]::GetTempPath()) "tc-lf-$PID"
+[IO.File]::WriteAllText("$lt.in", "a`r`nb`r`n", (New-Object Text.UTF8Encoding($true)))
+Copy-TcLfFile -Source "$lt.in" -Destination "$lt\sub\out.sh"
+$lb = [IO.File]::ReadAllBytes("$lt\sub\out.sh")
+Check 'Copy-TcLfFile: LF, ohne BOM, Ordner angelegt' ((($lb | ForEach-Object { $_ }) -join ',') -eq '97,10,98,10') (($lb | ForEach-Object { $_ }) -join ',')
+Remove-Item -LiteralPath "$lt.in" -Force; Remove-Item -LiteralPath $lt -Recurse -Force
+
+# 4a3. Jedes Hilfsprogramm aus src/payload/scripts wird von late.sh installiert (sonst fehlt es am Geraet)
+$late = [IO.File]::ReadAllText((Join-Path $root 'src\payload\scripts\late.sh'))
+foreach ($f in Get-ChildItem (Join-Path $root 'src\payload\scripts') -Filter 'thinclient-*.sh') {
+    Check "late.sh installiert $($f.BaseName)" ($late -match [regex]::Escape("`$SCRIPTS/$($f.Name)"))
+}
+
 # 4b. Benutzername mit Umlaut: %TEMP% ist dann ein 8.3-Kurzpfad (C:\Users\GNTER~1\...), an dem
 #     Remove-Item scheitert ("Objekt nicht vorhanden"). Das Skript muss Temp-Dateien ueber den
 #     langen Pfad anlegen und per .NET loeschen.

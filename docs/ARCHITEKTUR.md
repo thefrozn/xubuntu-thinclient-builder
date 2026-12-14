@@ -15,7 +15,7 @@ src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh
 src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
 src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
 tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, test-diag-logs.sh,
-                                 test-hostname.sh, test-install-end.sh, test-kiosk.sh,
+                                 test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
                                  Fehlerbehebung, Sicherheit, VM-Test

@@ -458,3 +458,13 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   nicht getestet (kein admin-Zugang ohne SSH-Schlüssel vom Stick), nur automatisch. VMs aus, Windows-Ziel zurückgesetzt,
   Test-Konfiguration zurück auf v0.3.7-Stand (FreeRDP, Nur-Lesen, ohne RdpCertIgnore).
 - **v0.3.8 veröffentlicht (2026-12-14):** Commit 159e638, Release v0.3.8 (Vorabversion, ZIP 56 Dateien, SHA-256 laut API = lokal), Release-Text-Prüfung `-Online` OK, Schnellstart nimmt das neueste Release. Offen: Feldgerät des Nutzers (Fotos status.txt/report.txt, lightdm.log).
+- **Testlücken-Prüfung (2026-12-14, Wunsch des Nutzers „teste alles nochmal im Detail … Test-Lücken“):** alle
+  bestehenden Tests grün (late-sim 440, kiosk 104, diag-logs 76, install-end 49, hostname 16 OK; PS-Tests,
+  SelfTest, PrivateData -History). Lücken gefunden und geschlossen mit neuem `tests/test-helpers.sh` (141 OK):
+  Zielplatten-Auswahl aus early.sh (USB/Boot-Stick/SD/eMMC-Boot/<16 GB/ro/removable/versteckt/größte), Logik von
+  thinclient-readonly, -terminal, -persist, install-cisco.sh (Formate, nur vpn+core, Version, Fehler) und
+  displays.sh. Test-BuildFunctions: Stick-Auswahl im Fenster (Get-TcUsbDisks mit Attrappen), Copy-TcLfFile,
+  „late.sh installiert jedes thinclient-*.sh“. Fehlerproben (absichtlich eingebaute Fehler) werden erkannt.
+  Restlücken: Symlink-Schutz von thinclient-persist nur unter Linux prüfbar (Git Bash: SKIP); GUI-Bedienung,
+  echte Platten-/Downloadfunktionen nur im VM-Test. Hinweis: thinclient-readonly prüft das Schreiben des
+  GRUB-Snippets nicht (in der Praxis existiert /etc/grub.d immer) – nicht geändert. Committet und gepusht (Freigabe „Ok“).
