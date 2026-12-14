@@ -419,3 +419,26 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   README-Badge/Lizenzzeile, Version 0.3.6. Veröffentlichen erst nach ausdrücklicher Freigabe.
 - **v0.3.6 veröffentlicht (2026-12-13, Freigabe des Nutzers):** Branch nach main (fast-forward), Push, Release
   v0.3.6 (Vorabversion, ZIP). Datenschutzprüfung `-History -Online` OK; Schnellstart-Weg lädt v0.3.6, SHA-256 passt.
+- **Code-Prüfung RDP-Strecke (2026-12-13, noch nicht behoben):** (1) LightDM ohne
+  `logind-check-graphical=true` – möglicher Grund für Anmeldemaske statt Autologin auf echter Hardware
+  (unbewiesen, lightdm.log vom Gerät fehlt); (2) Autologin wird nach dem Schreiben nicht geprüft, Report
+  sagt trotzdem „Autologin“; (3) FreeRDP `/cert:tofu` + `/args-from:stdin`: neues Server-Zertifikat →
+  Rückfrage liest EOF → jede Verbindung scheitert, Auto-Modus meldet fälschlich „Passwort geändert?“;
+  (4) Remmina + fester Benutzer `FIRMA\max`: Backslash in .remmina nicht maskiert (GKeyFile);
+  (5) `RdpClient: "Remmina"` (Großschreibung, JSON) → Remmina installiert, Kiosk ruft xfreerdp3;
+  (6) Cisco gewählt, Paket fehlt → Kiosk wartet endlos auf VPN; (7) Nur-Lesen + „Benutzername merken“
+  merkt nichts über Neustart; (8) Nur-Lesen setzt TOFU-Zertifikat bei jedem Start zurück.
+  Verdacht Feldgerät außerdem: halb gebauter v0.3.2-Stick (grub.cfg geschrieben, autoinstall.yaml/TCDATA fehlen).
+- **v0.3.7 in Arbeit (2026-12-14, Freigabe des Nutzers „Ok“ für Beheben + VM-Test + Release):**
+  Prüfpunkt (1) war falsch: `logind-check-graphical` ist in lightdm 1.32 standardmäßig an (src/lightdm.c),
+  nichts geändert. Behoben: (2) LightDM-Kontrolle per `lightdm --show-config` + Abbruch ohne Sitzung;
+  (3) geändertes Zertifikat → Dialog „Neues Zertifikat annehmen“; (4) Remmina `FIRMA\max` → domain/username;
+  (5) RdpClient klein; (6) Cisco fehlt → Kiosk ohne VPN; (7)+(8) neues `thinclient-persist` (sudo nur für
+  user, ohne Argumente) speichert im Nur-Lesen-Modus Name + Zertifikat auf die Platte.
+  VM-Test 1 (Nur-Lesen, Benutzername merken, Windows-Ziel): Installation ERFOLGREICH ohne Warnung,
+  LightDM-Kontrolle ok, visudo ok, Autologin + Kiosk ok, Name nach Neustart noch da. Zertifikatswechsel:
+  Kiosk HING – FreeRDP schließt stdin nach `/args-from:stdin` (fclose in args_from_fp), Rückfrage pollt
+  fremden fd. Fix: `/args-from:fd:3` + stdin `/dev/null`. VM-Test 2 läuft.
+  VM-Test 2 (neu installiert, fd:3): Installation ohne Warnung, Verbindung ok, Name nach Neustart da,
+  Zertifikatswechsel → Dialog erscheint (altes Zertifikat hat Neustart im Nur-Lesen-Modus überstanden),
+  „Annehmen“ → verbunden. Alle Shell- und PowerShell-Tests grün. VMs aus, Windows-Ziel auf „clean“.

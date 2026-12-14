@@ -56,7 +56,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.6' }
+function Get-TcVersion { '0.3.7' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -622,7 +622,9 @@ function New-TcConfText {
         "TC_VPN_ADDRESS=$(& $q $(if ($cisco) { $Cfg.VpnAddress } else { '' }))",
         "TC_RDP_SERVER=$(& $q $Cfg.RdpServer)",
         "TC_RDP_DOMAIN=$(& $q $Cfg.RdpDomain)",
-        "TC_RDP_CLIENT=$(& $q $Cfg.RdpClient)",
+        # Kleinschreibung: PowerShell vergleicht ohne Gross/Klein, kiosk.sh (case) nicht -> "Remmina" aus
+        # einer JSON-Datei installierte Remmina, der Kiosk rief aber xfreerdp3 auf (Pruefung 2026-12-13)
+        "TC_RDP_CLIENT=$(& $q ([string]$Cfg.RdpClient).ToLower())",
         "TC_RDP_LOGIN=$(& $q (Get-TcRdpLogin $Cfg))",
         "TC_RDP_USER=$(& $q $(if ((Get-TcRdpLogin $Cfg) -in 'fixed', 'auto') { Get-TcCfgValue $Cfg 'RdpUser' } else { '' }))",
         "TC_USER_HASH=$(& $q $UserHash)",

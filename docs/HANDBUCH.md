@@ -76,8 +76,9 @@ nächsten Start:
 2. `sudo apt update && sudo apt full-upgrade`
 3. `sudo thinclient-readonly on`, dann `sudo reboot`
 
-Auch weg nach jedem Neustart: WLAN-Zugänge, Monitor-Einstellungen und das gemerkte Zertifikat des
-RDP-Servers. Firefox und andere Snap-Programme stehen in diesem Modus nicht zur Verfügung.
+Auch weg nach jedem Neustart: WLAN-Zugänge und Monitor-Einstellungen. Erhalten bleiben (ab v0.3.7) der
+gemerkte RDP-Benutzername und das Zertifikat des RDP-Servers: Nach jeder erfolgreichen Anmeldung
+schreibt das Hilfsprogramm `thinclient-persist` beides auf die Platte. Firefox und andere Snap-Programme stehen in diesem Modus nicht zur Verfügung.
 
 ## Neu installieren
 

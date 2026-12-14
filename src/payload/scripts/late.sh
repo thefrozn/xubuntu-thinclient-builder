@@ -218,7 +218,9 @@ for f in "$KIOSK_SRC"/*; do
 done
 # Nur nicht-geheime Werte ins Zielsystem (keine Passwort-Hashes).
 # TC_CISCO_ENABLED steuert den Kiosk: true = erst VPN, dann RDP; false = direkt RDP.
-if [ "$CISCO_ACTION" = "skip" ]; then KIOSK_CISCO=false; KIOSK_VPN=""; else KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_ADDRESS:-}"; fi
+# Cisco gewaehlt, aber Paket/Profil fehlen (missing): Kiosk OHNE VPN starten - sonst wartete er endlos
+# auf ein VPN, das nie installiert wird (Pruefung 2026-12-13). Der Report warnt deutlich.
+if [ "$CISCO_ACTION" = "install" ]; then KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_ADDRESS:-}"; else KIOSK_CISCO=false; KIOSK_VPN=""; fi
 {
     echo "# xubuntu-thinclient-builder - erzeugt $(date '+%Y-%m-%d %H:%M:%S')"
     printf 'TC_CISCO_ENABLED=%q\n' "$KIOSK_CISCO"
@@ -257,8 +259,10 @@ SESSION=""
 for s in xubuntu xfce; do
     [ -f "$T/usr/share/xsessions/$s.desktop" ] && { SESSION="$s"; break; }
 done
-[ -n "$SESSION" ] || { SESSION=xubuntu; warn "Keine Xfce-X11-Sitzung in /usr/share/xsessions gefunden"; }
-[ -d "$T/etc/lightdm" ] || warn "LightDM-Verzeichnis fehlt - Autologin evtl. wirkungslos"
+# Ohne Sitzung oder LightDM gaebe es keine automatische Anmeldung und damit keinen Kiosk -> Abbruch
+# statt "ERFOLGREICH" (Pruefung 2026-12-13: vorher nur Warnung, Report meldete trotzdem Autologin)
+[ -n "$SESSION" ] || die "Keine Xfce-X11-Sitzung in /usr/share/xsessions - automatische Anmeldung unmoeglich."
+[ -d "$T/etc/lightdm" ] || die "LightDM fehlt im Zielsystem - automatische Anmeldung unmoeglich."
 write_file /etc/lightdm/lightdm.conf.d/50-thinclient.conf 0644 <<EOF
 # xubuntu-thinclient-builder: automatische Anmeldung, kein Bildschirm-Abschalten im X-Server
 [Seat:*]
@@ -268,6 +272,20 @@ autologin-session=$SESSION
 user-session=$SESSION
 xserver-command=X -s 0 -dpms
 EOF
+# Kontrolle: Was gilt nach ALLEN LightDM-Dateien wirklich? (/etc/lightdm/lightdm.conf und spaetere
+# conf.d-Dateien koennten unsere Werte ueberschreiben.) "lightdm --show-config" liest nur die
+# Dateien (Quelle: lightdm 1.32, src/lightdm.c) und schreibt nach stderr.
+LDM_CFG="$(in_target lightdm --show-config 2>&1)"; LDM_RC=$?
+printf '%s\n' "$LDM_CFG" >> "$TC_LOG"
+if [ "$LDM_RC" -ne 0 ] || ! printf '%s\n' "$LDM_CFG" | grep -q '\[Seat:\*\]'; then
+    warn "LightDM-Konfiguration konnte nicht geprueft werden (lightdm --show-config, Code $LDM_RC)"
+else
+    printf '%s\n' "$LDM_CFG" | grep -qE "^[A-Z0-9]+ +autologin-user=user\$" \
+        || die "LightDM: autologin-user=user wird von einer anderen Datei ueberschrieben (siehe late.log)."
+    printf '%s\n' "$LDM_CFG" | grep -qE "^[A-Z0-9]+ +autologin-session=$SESSION\$" \
+        || die "LightDM: autologin-session=$SESSION wird von einer anderen Datei ueberschrieben (siehe late.log)."
+    log "LightDM-Kontrolle ok: autologin-user=user, autologin-session=$SESSION"
+fi
 
 # =============================================================================
 # 6. Bildschirmschoner, Sperre, Energiesparen AUS
@@ -350,7 +368,7 @@ skip)
 missing)
     # Gewuenscht, aber Dateien fehlen: deutlich melden, Installation laeuft weiter
     CISCO_STATUS=error; CISCO_ERR="$CISCO_REASON"
-    warn "CISCO GEWAEHLT, ABER NICHT INSTALLIERT: $CISCO_REASON"
+    warn "CISCO GEWAEHLT, ABER NICHT INSTALLIERT: $CISCO_REASON - der Kiosk verbindet RDP ohne VPN"
     ;;
 install)
     CISCO_DIR=/var/lib/thinclient/cisco
@@ -416,6 +434,21 @@ fi
 step "Nur-Lesen-Modus"
 RO_CMD=/usr/local/sbin/thinclient-readonly
 install -D -m 0755 "$SCRIPTS/thinclient-readonly.sh" "$T$RO_CMD" || warn "thinclient-readonly konnte nicht installiert werden"
+# Helfer fuer den Kiosk: im Nur-Lesen-Modus gemerkten Benutzernamen und Server-Zertifikat auf die
+# Platte uebernehmen. Immer einrichten (der Modus laesst sich spaeter einschalten). sudo nur fuer
+# "user", nur dieses Programm, nur ohne Argumente ("").
+PERSIST_CMD=/usr/local/sbin/thinclient-persist
+if install -D -m 0755 "$SCRIPTS/thinclient-persist.sh" "$T$PERSIST_CMD"; then
+    printf '# xubuntu-thinclient-builder: Kiosk speichert im Nur-Lesen-Modus Name/Zertifikat\nuser ALL=(root) NOPASSWD: %s ""\n' "$PERSIST_CMD" \
+        | write_file /etc/sudoers.d/thinclient-persist 0600
+    chmod 0440 "$T/etc/sudoers.d/thinclient-persist"
+    if ! try in_target visudo -cf /etc/sudoers.d/thinclient-persist; then
+        rm -f "$T/etc/sudoers.d/thinclient-persist"     # fehlerhafte sudoers-Datei sperrt sudo ganz
+        warn "sudo-Freigabe fuer thinclient-persist fehlerhaft und entfernt - im Nur-Lesen-Modus wird nichts gemerkt"
+    fi
+else
+    warn "thinclient-persist konnte nicht installiert werden"
+fi
 RO_TEXT="aus (einschalten: sudo thinclient-readonly on)"
 if [ "${TC_READONLY:-false}" = true ]; then
     if [ "$CISCO_STATUS" = error ]; then

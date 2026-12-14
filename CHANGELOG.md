@@ -2,6 +2,25 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.7 (2026-12-13)
+
+Korrekturen aus einer Prüfung der RDP-Strecke:
+- **Geändertes Server-Zertifikat (FreeRDP):** Erneuert Windows sein RDP-Zertifikat, schlug bisher jede
+  Verbindung fehl, mit der falschen Meldung „Benutzername/Passwort prüfen“; die automatische Anmeldung
+  schaltete sich ab. Jetzt fragt der Thin Client, ob das neue Zertifikat angenommen werden soll.
+- **Automatische Anmeldung am Thin Client wird geprüft:** Fehlt die Xfce-Sitzung oder überschreibt eine
+  andere LightDM-Datei die Einstellung, bricht die Installation mit klarer Meldung ab, statt
+  „ERFOLGREICH“ zu melden.
+- **Nur-Lesen-Modus:** Gemerkter RDP-Benutzername und angenommenes Server-Zertifikat bleiben jetzt über
+  einen Neustart erhalten (neues Hilfsprogramm `thinclient-persist`). Vorher waren beide nach jedem
+  Start weg, und das erste Verbinden vertraute jedem Zertifikat.
+- **Remmina mit festem Benutzer `FIRMA\max`:** Der Benutzer wurde nicht vorbelegt (Backslash im Profil).
+  Jetzt werden Domäne und Benutzer getrennt eingetragen.
+- **Cisco gewählt, Paket fehlt auf dem Stick:** Der Kiosk wartete endlos auf das VPN. Jetzt verbindet er
+  RDP ohne VPN; der Report warnt deutlich.
+- **`"RdpClient": "Remmina"` in einer Konfigurationsdatei** (Großschreibung): Der Kiosk rief FreeRDP auf,
+  das nicht installiert war. Der Wert wird jetzt klein geschrieben.
+
 ## v0.3.6 (2026-12-13)
 
 - **Neue Lizenz:** Ab dieser Version gilt die PolyForm Internal Use License 1.0.0 mit zusätzlicher Erlaubnis

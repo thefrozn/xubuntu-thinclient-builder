@@ -240,7 +240,12 @@ siehe STATUS.md.
   Direkt vor dem Start wird der Server noch einmal per TCP geprüft. Ist er weg, startet `xfreerdp3`
   gar nicht erst (sonst bis zu ~1 min ohne Rückmeldung): In der Schleife kommt sofort wieder
   „Warte auf Firmen-PC“, mit Cisco oder über das Desktop-Symbol eine Meldung. Die Argumente gehen
-  per `/args-from:stdin` an `xfreerdp3`, damit das Passwort nicht in der Prozessliste steht.
+  per `/args-from:fd:3` (Pipe) an `xfreerdp3`, damit das Passwort nicht in der Prozessliste steht;
+  stdin ist `/dev/null`. Nicht `/args-from:stdin`: FreeRDP schließt den Strom danach, und die
+  Rückfrage bei geändertem Zertifikat hing endlos (VM-Test 2026-12-14). Mit `/dev/null` liest sie
+  sofort EOF und lehnt ab; `kiosk.sh` erkennt „Certificate for … has changed“ in der Ausgabe und
+  fragt per Dialog, ob das neue Zertifikat angenommen wird (dann wird
+  `~/.config/freerdp/server/<host>_<port>.pem` gelöscht und neu verbunden).
   Optionen `/multimon /f /cert:tofu`.
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
 - Desktop-Verknüpfung „Firmen-PC“: wird beim Login in `$(xdg-user-dir DESKTOP)` angelegt
@@ -258,6 +263,11 @@ siehe STATUS.md.
   `~/.local/share/applications` ausgeblendet.
 - Kontrolle: `runuser -u user -- test -x <programm>` muss scheitern, sonst Warnung im Report.
 ## Nur-Lesen-Modus (optional, Standard aus)
+- `src/payload/scripts/thinclient-persist.sh` → `/usr/local/sbin/thinclient-persist` (immer installiert,
+  sudoers: `user` darf es nur ohne Argumente starten, Datei mit `visudo -cf` geprüft). `kiosk.sh` ruft es
+  nach erfolgreicher RDP-Anmeldung auf, wenn `rd.overlay` aktiv ist. Es hängt `/run/rootfsbase` kurz
+  beschreibbar ein (wie `thinclient-readonly` für grubenv) und kopiert **als `user`** nur
+  `~/.config/thinclient/rdp-benutzer` und `~/.config/freerdp/server/*.pem` auf die Platte.
 - `src/payload/scripts/thinclient-readonly.sh` liegt auf jedem Gerät als
   `/usr/local/sbin/thinclient-readonly`. Erst `on` ändert etwas am System; `late.sh` ruft es nur bei
   `TC_READONLY=true` auf. Scheitert es oder gab es einen Cisco-Fehler (Nachinstallation braucht ein

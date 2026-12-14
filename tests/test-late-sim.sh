@@ -38,6 +38,8 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_BOOT=uefi-sb (Standard) | uefi | bios   Bootmodus (Attrappe /sys/firmware/efi)
 #   SIM_LOGIN=remember|fixed|auto  RDP-Anmeldung; SIM_RDPUSER=<name>; SIM_RDPPW=<passwort> (auto)
 #   SIM_BOOTLOADER=missing   Bootloader-Paket fehlt im Zielsystem
+#   SIM_LDM=override|fail    lightdm --show-config: Autologin ueberschrieben | Befehl fehlt
+#   SIM_NOSESSION=1          keine Xfce-Sitzung in /usr/share/xsessions
 sim() {
     local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
     unset "${!SIM_@}"
@@ -52,7 +54,7 @@ sim() {
     case "${SIM_TCSETUP:-now}" in
         now) touch "$ST/tcsetup" ;; renamed) touch "$ST/admin" ;; both) touch "$ST/tcsetup" "$ST/admin" ;;
     esac
-    touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin" "$T/usr/share/zoneinfo/Europe" "$T/etc/default"
+    [ -n "${SIM_NOSESSION:-}" ] || touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin" "$T/usr/share/zoneinfo/Europe" "$T/etc/default"
     touch "$T/usr/share/zoneinfo/Europe/Berlin"
     printf '#!/bin/sh\n' > "$T/usr/sbin/sshd"; touch "$T/usr/bin/unattended-upgrade"
     chmod +x "$T/usr/sbin/sshd"
@@ -134,6 +136,12 @@ case "\$1 \${2:-}" in
   "/usr/local/sbin/thinclient-terminal lock") [ -z "\${SIM_TERM_FAIL:-}" ]; exit ;;
   "/usr/local/sbin/thinclient-readonly on") [ -z "\${SIM_RO_FAIL:-}" ]; exit ;;
   "ssh-keygen -lf") echo "256 SHA256:test (ED25519)" ;;
+  "lightdm --show-config")   # Format wie lightdm 1.32 (stderr): Gruppe, dann "<Quelle>  key=value"
+      [ "\${SIM_LDM:-}" = fail ] && { echo "lightdm: command not found" >&2; exit 127; }
+      { echo "   [Seat:*]"
+        sed -n 's/^\([a-z-]*=.*\)/A  \1/p' "$T/etc/lightdm/lightdm.conf.d/50-thinclient.conf" \
+          | { if [ "\${SIM_LDM:-}" = override ]; then sed 's/^A  autologin-user=.*/B  autologin-user=/'; else cat; fi; }
+      } >&2 ;;
   "dpkg-query -W")
       [ "\${SIM_BOOTLOADER:-}" = missing ] && exit 1
       case "\$4" in
@@ -313,6 +321,8 @@ has   "Report: Fehler, Dateien fehlen"   "Cisco VPN         : Fehler (Paket csc.
 has   "Report-Warnung deutlich"          "CISCO GEWAEHLT, ABER NICHT INSTALLIERT" "$REP"
 has   "Log: deutlich"                    "CISCO GEWAEHLT, ABER NICHT INSTALLIERT" "$LOG"
 missing "kein Wiederholungsdienst (nichts zu installieren)" "$T/etc/systemd/system/thinclient-cisco-retry.service"
+has   "Kiosk ohne VPN (sonst endlose VPN-Warteschleife)" "TC_CISCO_ENABLED=false" "$T/etc/thinclient/thinclient.conf"
+has   "Report: Hinweis RDP ohne VPN"     "der Kiosk verbindet RDP ohne VPN" "$REP"
 has   "Installation trotzdem fertig"     "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
 order_ok
 
@@ -460,6 +470,21 @@ sim_abort "Endkontrolle: admin ist nicht in der Gruppe sudo"
 
 sim "Sprache nicht gesetzt" false none 0 SIM_LOCALE_BROKEN=1
 sim_abort "Sprache de_DE.UTF-8 nicht in /etc/default/locale eingetragen"
+
+# ============================ LightDM-Kontrolle ==============================
+sim "LightDM: autologin-user wird ueberschrieben" false none 0 SIM_LDM=override
+sim_abort "LightDM: autologin-user=user wird von einer anderen Datei ueberschrieben (siehe late.log)."
+sim "LightDM: --show-config nicht nutzbar" false none 0 SIM_LDM=fail
+sim_ok
+has   "Warnung: nicht geprueft"          "LightDM-Konfiguration konnte nicht geprueft werden" "$REP"
+sim "LightDM: keine Xfce-Sitzung" false none 0 SIM_NOSESSION=1
+sim_abort "Keine Xfce-X11-Sitzung in /usr/share/xsessions - automatische Anmeldung unmoeglich."
+sim "LightDM: normal" false none 0
+sim_ok
+exists "thinclient-persist im Ziel"      "$T/usr/local/sbin/thinclient-persist"
+has   "sudo nur dieses Programm ohne Argumente" 'user ALL=(root) NOPASSWD: /usr/local/sbin/thinclient-persist ""' "$T/etc/sudoers.d/thinclient-persist"
+has   "sudoers-Datei geprueft"           "visudo -cf /etc/sudoers.d/thinclient-persist" "$CALLS"
+has   "Log: Kontrolle ok"                "LightDM-Kontrolle ok: autologin-user=user, autologin-session=xubuntu" "$LOG"
 
 # ================================== SSH ======================================
 sim "sshd -t schlaegt fehl" false none 0 SIM_SSHD_FAIL=1

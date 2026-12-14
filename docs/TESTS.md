@@ -126,6 +126,20 @@ ist v0.3.2 noch nicht getestet.
 - `user` bekommt beim Terminal „Keine Berechtigung“, `admin` darf Terminals starten.
 - Kein fehlgeschlagener Systemdienst.
 
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA · Nur-Lesen-Modus · Zertifikatswechsel (v0.3.7)
+
+- Installation ohne Warnung; neue Kontrolle der automatischen Anmeldung (LightDM) und der sudo-Freigabe
+  für `thinclient-persist` bestanden.
+- Erststart: automatische Anmeldung, Kiosk, Verbindung über den neuen Weg (`/args-from:fd:3`).
+- „Benutzername merken“ im Nur-Lesen-Modus: Name nach Neustart noch da.
+- Windows erzeugt ein neues RDP-Zertifikat, Thin Client neu gestartet: Die Frage „Sicherheitszertifikat
+  hat sich geändert“ erscheint (das alte Zertifikat hat den Neustart überstanden). Nach „Annehmen“
+  verbindet er wieder.
+- Erster Lauf mit `/args-from:stdin` hing an dieser Stelle ohne Meldung; danach behoben und erneut
+  installiert.
+
+![Frage nach geändertem Server-Zertifikat](bilder/test-zertifikat-geaendert.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.

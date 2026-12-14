@@ -235,6 +235,31 @@ get_credentials() {
     return 0
 }
 
+# Gespeichertes Server-Zertifikat von FreeRDP 3 (/cert:tofu): ~/.config/freerdp/server/<host>_<port>.pem,
+# Name klein, ":" -> ".", "/" und "\" -> "_" (FreeRDP 3.33.1 certificate_data.c, certificate_store.c)
+cert_file() {
+    local h
+    h="$(rdp_host | tr '[:upper:]' '[:lower:]' | tr ':/\\' '.__')"
+    echo "${XDG_CONFIG_HOME:-$HOME/.config}/freerdp/server/${h}_$(rdp_port).pem"
+}
+
+# Server-Zertifikat hat sich geaendert. Windows erneuert sein selbst ausgestelltes RDP-Zertifikat
+# regelmaessig; es kann aber auch ein Angriff sein -> der Benutzer entscheidet, nicht der Kiosk.
+# Ohne das schlug jede Verbindung fehl und die Meldung sprach von Passwort (Pruefung 2026-12-13).
+cert_changed() {
+    log "Server-Zertifikat von $(rdp_host):$(rdp_port) hat sich geaendert"
+    if zenity --question --width=480 --title="Firmen-PC: $(rdp_host)" \
+        --text="Das Sicherheitszertifikat des Firmen-PCs hat sich geändert.\n\nDas ist normal, wenn Windows es erneuert hat. Es kann aber auch bedeuten,\ndass sich ein anderes Gerät als Firmen-PC ausgibt.\n\nIm Zweifel zuerst die IT fragen." \
+        --ok-label="Neues Zertifikat annehmen" --cancel-label="Abbrechen" 2>/dev/null; then
+        rm -f "$(cert_file)"
+        log "Neues Zertifikat angenommen (altes geloescht) - verbinde erneut"
+    else
+        log "Neues Zertifikat abgelehnt"
+        # Automatische Anmeldung nicht sofort wiederholen (sonst kaeme die Frage endlos)
+        [ "$AUTO" = 1 ] && touch "$AUTO_PAUSE"
+    fi
+}
+
 rdp_freerdp() {
     local u p rc start
     get_credentials || { P=""; log "Anmeldung abgebrochen"; return 2; }
@@ -263,11 +288,23 @@ rdp_freerdp() {
     fi
     log "Starte xfreerdp3 zu $TC_RDP_SERVER als $u$([ "$AUTO" = 1 ] && echo ' (automatische Anmeldung)')"
     start=$(date +%s)
-    # Argumente per stdin (ein Argument pro Zeile) -> Passwort nicht in der Prozessliste sichtbar
-    printf '%s\n' "${args[@]}" | xfreerdp3 /args-from:stdin >> "$LOGF" 2>&1
+    # Argumente ueber Dateideskriptor 3 (ein Argument pro Zeile, Pipe) -> Passwort nicht in der
+    # Prozessliste sichtbar. NICHT ueber stdin: FreeRDP schliesst den gelesenen Strom (fclose in
+    # args_from_fp, cmdline.c 3.33.1); die Rueckfrage bei GEAENDERTEM Zertifikat wartete dann auf
+    # einen fremden Deskriptor und hing endlos (VM-Test 2026-12-14). stdin = /dev/null: die Rueckfrage
+    # liest sofort EOF und lehnt ab (client_cli_accept_certificate). Das erkennen wir unten.
+    local out="${XDG_RUNTIME_DIR:-/tmp}/thinclient-rdp.out"
+    xfreerdp3 /args-from:fd:3 3< <(printf '%s\n' "${args[@]}") < /dev/null > "$out" 2>&1
     rc=$?
     unset p args
+    cat "$out" >> "$LOGF"
     log "xfreerdp3 beendet (Code $rc)"
+    if grep -q 'Certificate for .* has changed' "$out" 2>/dev/null; then
+        rm -f "$out"
+        cert_changed
+        return 0
+    fi
+    rm -f "$out"
     if [ "$rc" -ne 0 ] && [ $(( $(date +%s) - start )) -lt 20 ]; then
         if [ "$AUTO" = 1 ]; then
             # Nicht wiederholen: ein falsches gespeichertes Passwort koennte das Konto sperren
@@ -285,8 +322,21 @@ rdp_freerdp() {
     if [ "$(rdp_login_mode)" = remember ]; then
         mkdir -p "$(dirname "$LAST_USER")" && printf '%s\n' "$u" > "$LAST_USER" && chmod 600 "$LAST_USER"
     fi
+    persist_if_readonly
     [ "$AUTO" = 1 ] && touch "$AUTO_PAUSE"
     return 0
+}
+
+# Nur-Lesen-Modus: Gemerkten Benutzernamen und angenommenes Server-Zertifikat auf die Platte
+# uebernehmen, sonst sind beide nach jedem Neustart weg (Pruefung 2026-12-13). Das erledigt
+# thinclient-persist (root, ohne Argumente, per sudoers nur fuer "user" freigegeben).
+persist_if_readonly() {
+    grep -qE '(^| )rd\.overlay(=| |$)' "${TC_KIOSK_CMDLINE:-/proc/cmdline}" 2>/dev/null || return 0
+    if sudo -n /usr/local/sbin/thinclient-persist >> "$LOGF" 2>&1; then
+        log "Nur-Lesen-Modus: Benutzername/Zertifikat dauerhaft gespeichert"
+    else
+        log "Nur-Lesen-Modus: dauerhaftes Speichern fehlgeschlagen"
+    fi
 }
 
 rdp_remmina() {
@@ -294,15 +344,20 @@ rdp_remmina() {
     mkdir -p "$(dirname "$prof")" "$HOME/.config/remmina"
     # Passwort leer -> Remmina fragt selbst danach. Benutzer nur bei "fest" vorbelegt
     # (Merken und automatische Anmeldung gibt es nur mit FreeRDP).
-    local ruser=""
+    local ruser="" rdom="${TC_RDP_DOMAIN:-}"
     [ "$(rdp_login_mode)" = fixed ] && ruser="${TC_RDP_USER:-}"
+    # "FIRMA\max" (so schlaegt es das Stick-Fenster vor) in Domaene und Benutzer teilen, wie bei FreeRDP
+    # gilt dann die Domaene des Benutzers. Ein Backslash im .remmina-Profil (GLib-Schluesseldatei)
+    # waere sonst eine ungueltige Escape-Sequenz und der Benutzer fehlte (Pruefung 2026-12-13).
+    if [[ "$ruser" == *\\* ]]; then rdom="${ruser%%\\*}"; ruser="${ruser#*\\}"; fi
+    ruser="${ruser//\\/\\\\}"; rdom="${rdom//\\/\\\\}"
     cat > "$prof" <<EOF
 [remmina]
 name=Firmen-PC
 group=
 protocol=RDP
 server=${TC_RDP_SERVER}
-domain=${TC_RDP_DOMAIN:-}
+domain=${rdom}
 username=${ruser}
 password=
 viewmode=4

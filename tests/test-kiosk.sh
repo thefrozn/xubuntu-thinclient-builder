@@ -34,15 +34,17 @@ case "$*" in
                    empty)  echo "" ;;
                    *)      echo "nur-pw!" ;;
                  esac ;;
+  *--question*) [ -e "'"$W"'/zno" ] && exit 1 ;;
   *--progress*) cat >/dev/null ;;           # bleibt offen, bis kiosk.sh es beendet
 esac
 exit 0'
 # Exit-Code von xfreerdp3 aus $W/rdp-rc (Standard 0)
-stub xfreerdp3 'echo "xfreerdp3 $* stdin:$(tr "\n" " ")" >> "'"$CALLS"'"; exit "$(cat "'"$W"'/rdp-rc" 2>/dev/null || echo 0)"'
+stub xfreerdp3 'echo "xfreerdp3 $* stdin:$(tr "\n" " " <&3)stdinleer:$([ -z "$(cat)" ] && echo ja)" >> "'"$CALLS"'"; if [ -e "'"$W"'/cert-changed" ]; then echo "!!!Certificate for 127.0.0.1:53389 (RDP-Server) has changed!!!"; exit 143; fi; exit "$(cat "'"$W"'/rdp-rc" 2>/dev/null || echo 0)"'
 stub remmina   'echo "remmina $*" >> "'"$CALLS"'"; exit 0'
 # Netzwerk "steht", sobald $W/net existiert
 stub ip 'if [ -e "'"$W"'/net" ]; then echo "default via 10.0.0.1 dev eth0"; fi'
 stub flock 'exit 0'
+stub sudo  'echo "sudo $*" >> "'"$CALLS"'"'
 stub xset  'exit 0'
 stub gio   'echo "gio $*" >> "'"$CALLS"'"'
 stub xdg-user-dir 'echo "$HOME/Schreibtisch"'
@@ -121,7 +123,8 @@ touch "$W/net"
 
 echo "--- OHNE Cisco: Server erreichbar ---"
 run_kiosk a false "127.0.0.1:$PORT" --once 30 TC_KIOSK_CISCO_BASE="$CB"
-has   "RDP gestartet mit Server und Port"      "xfreerdp3 /args-from:stdin stdin:/v:127.0.0.1:$PORT" "$CALLS"
+has   "RDP gestartet mit Server und Port"      "xfreerdp3 /args-from:fd:3 stdin:/v:127.0.0.1:$PORT" "$CALLS"
+has   "stdin leer (/dev/null): Zertifikats-Rueckfrage haengt nicht" "stdinleer:ja" "$CALLS"
 has   "Vollbild ueber alle Monitore"            "/f /multimon" "$CALLS"
 has   "Domaene gesetzt"                         "/d:FIRMA" "$CALLS"
 hasnt "Passwort NICHT in der Kommandozeile"     "xfreerdp3 /p:" "$CALLS"
@@ -261,7 +264,45 @@ TC_RDP_USER=max"
 run_kiosk r1 false "127.0.0.1:$PORT" --once 30
 has   "Remmina-Profil: Benutzer vorbelegt"      "username=max" "$HOME/.local/share/remmina/firmen-pc.remmina"
 has   "Remmina-Profil: Passwort leer"           "password=" "$HOME/.local/share/remmina/firmen-pc.remmina"
+KCONF_EXTRA="TC_RDP_CLIENT=remmina
+TC_RDP_LOGIN=fixed
+TC_RDP_USER='FIRMA\\max'"
+run_kiosk r2 false "127.0.0.1:$PORT" --once 30
+has   "Remmina-Profil: FIRMA\\max -> Benutzer"  "username=max" "$HOME/.local/share/remmina/firmen-pc.remmina"
+has   "Remmina-Profil: FIRMA\\max -> Domaene"   "domain=FIRMA" "$HOME/.local/share/remmina/firmen-pc.remmina"
+hasnt "Remmina-Profil: kein roher Backslash"    'FIRMA\' "$HOME/.local/share/remmina/firmen-pc.remmina"
 unset KCONF_EXTRA
+
+echo "--- FreeRDP: Server-Zertifikat geaendert ---"
+PEM_REL=".config/freerdp/server/127.0.0.1_$PORT.pem"
+mkdir -p "$W/home-c1/$(dirname "$PEM_REL")"; echo alt > "$W/home-c1/$PEM_REL"
+touch "$W/cert-changed"
+run_kiosk c1 false "127.0.0.1:$PORT" --once 30
+has   "Frage nach neuem Zertifikat"             "Sicherheitszertifikat des Firmen-PCs hat sich geändert" "$CALLS"
+hasnt "keine falsche Passwort-Meldung"          "Benutzername/Passwort prüfen" "$CALLS"
+missing_file() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
+missing_file "angenommen -> altes Zertifikat geloescht" "$W/home-c1/$PEM_REL"
+has   "Log: angenommen"                         "Neues Zertifikat angenommen" "$LOG"
+mkdir -p "$W/home-c2/$(dirname "$PEM_REL")"; echo alt > "$W/home-c2/$PEM_REL"; touch "$W/zno"
+run_kiosk c2 false "127.0.0.1:$PORT" --once 30
+[ -e "$W/home-c2/$PEM_REL" ] && ok "abgelehnt -> Zertifikat bleibt" || bad "abgelehnt, aber Zertifikat geloescht"
+has   "Log: abgelehnt"                          "Neues Zertifikat abgelehnt" "$LOG"
+echo 'pw' | base64 > "$W/pwfile2"
+KCONF_EXTRA="TC_RDP_LOGIN=auto
+TC_RDP_USER=max"
+run_kiosk c3 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile2"
+missing_file "auto: nach Zertifikatswechsel nicht abgeschaltet" "$XDG_RUNTIME_DIR/thinclient-auto-aus"
+hasnt "auto: keine Passwort-Meldung"            "Wurde das Windows-Passwort geändert" "$CALLS"
+unset KCONF_EXTRA
+rm -f "$W/cert-changed" "$W/zno" "$XDG_RUNTIME_DIR/thinclient-auto-pause"
+
+echo "--- Nur-Lesen-Modus: nach erfolgreicher Anmeldung dauerhaft speichern ---"
+echo "BOOT_IMAGE=/vmlinuz root=UUID=x ro rd.overlay=tmpfs:size=50%" > "$W/cmdline-ro"
+echo "BOOT_IMAGE=/vmlinuz root=UUID=x ro quiet splash" > "$W/cmdline-rw"
+run_kiosk p1 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_CMDLINE="$W/cmdline-ro"
+has   "Nur-Lesen: thinclient-persist aufgerufen" "sudo -n /usr/local/sbin/thinclient-persist" "$CALLS"
+run_kiosk p2 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_CMDLINE="$W/cmdline-rw"
+hasnt "normal: kein sudo"                       "sudo" "$CALLS"
 
 echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
 run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"
@@ -271,7 +312,7 @@ has   "Meldung mit VPN-Hinweis"                 "Bitte VPN-Verbindung prüfen" "
 echo "--- MIT Cisco: VPN verbunden -> RDP ---"
 run_kiosk g true "127.0.0.1:$PORT" --once 30 TC_KIOSK_CISCO_BASE="$CB"
 has   "VPN-Status abgefragt"                    "vpn state" "$CALLS"
-has   "RDP gestartet (ohne TCP-Wartefenster)"   "xfreerdp3 /args-from:stdin" "$CALLS"
+has   "RDP gestartet (ohne TCP-Wartefenster)"   "xfreerdp3 /args-from:fd:3" "$CALLS"
 hasnt "kein TCP-Warten mit Cisco"               "Warte auf Firmen-PC" "$CALLS"
 
 echo "--- MIT Cisco: Loop legt Cisco-Einstellungen an ---"
