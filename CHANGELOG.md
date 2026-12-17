@@ -2,6 +2,19 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.4.4 (2026-12-17)
+
+Korrekturen an der Fernwartung, gefunden beim Gerätetest von v0.4.3:
+
+- **Fehler behoben:** Der Viewer stellte die Bildschirmauflösung des Thin Clients um (z. B. auf
+  800x600), und sie blieb auch nach der Sitzung so. Jetzt bleibt sie unverändert.
+- **Fehler behoben:** Der Hinweis „Fernwartung aktiv“ erschien nicht. Jetzt steht während der ganzen
+  Sitzung oben rechts eine Meldung, auch über der RDP-Sitzung im Vollbild.
+- **Fehler behoben:** Nach dem Schließen des Viewers öffnete er sich sofort wieder, die Sitzung lief
+  weiter. Jetzt endet sie wenige Sekunden nach dem Schließen.
+- Wirkt, sobald die Übersicht von einem aktualisierten Stick läuft (sie bringt `thinclient-vnc` mit);
+  ein Neuinstallieren der Geräte ist nicht nötig.
+
 ## v0.4.3 (2026-12-17)
 
 - **Neu: Fernwartung.** Über den Knopf **Bildschirm** der Übersicht siehst und bedienst du den

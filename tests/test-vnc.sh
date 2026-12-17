@@ -23,12 +23,15 @@ case "$*" in
   *--question*) exit "$(cat "'"$W"'/zq" 2>/dev/null || echo 0)" ;;
   *--notification*) trap "echo hinweis-beendet >> '"$CALLS"'; exit 0" TERM; sleep 30 & wait ;;
 esac'
+# Meldung: notify-send gibt eine ID aus, gdbus schliesst sie
+stub notify-send 'echo "notify-send $* BUS=$DBUS_SESSION_BUS_ADDRESS" >> "'"$CALLS"'"; echo 7'
+stub gdbus 'echo "gdbus $*" >> "'"$CALLS"'"'
 stub xset 'exit "$(cat "'"$W"'/xq" 2>/dev/null || echo 0)"'
 stub FakeVnc 'echo "server $*" >> "'"$CALLS"'"; trap "echo server-beendet >> '"$CALLS"'; exit 0" TERM; sleep 30 & wait'
 export PATH="$B:$PATH"
 
 conf() { printf "TC_RDP_SERVER=x\n%s" "$1" > "$W/tc.conf"; }
-vrun() { TC_VNC_TEST=1 TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="${VBASE:-$W/gibtsnicht}" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
+vrun() { TC_VNC_TEST=1 TC_VNC_BUS="unix:path=$W/bus" TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="${VBASE:-$W/gibtsnicht}" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
          TC_VNC_SERVER="${VSERVER:-FakeVnc}" TC_VNC_WAIT=3 bash "$SH" "$@" > "$W/out" 2>&1; }
 val() { ( set -a; . "$W/tc.conf"; eval "printf '%s' \"\$$1\"" ); }
 echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$W/cmdline"
@@ -87,17 +90,20 @@ echo 5 > "$W/zq"; vrun session; check "keine Antwort -> Code 3" 3 $?
 has "keine Antwort: Meldung"                 "Keine Antwort" "$W/out"
 
 echo 0 > "$W/zq"; : > "$CALLS"
-( sleep 2; echo ) | { TC_VNC_TEST=1 TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
+( sleep 2; echo ) | { TC_VNC_TEST=1 TC_VNC_BUS="unix:path=$W/bus" TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
     TC_VNC_SERVER=FakeVnc TC_VNC_WAIT=3 bash "$SH" session 5900 > "$W/out" 2>&1; }
 check "zugestimmt, Enter -> Code 0" 0 $?
 has "bereit-Zeile fuer die Uebersicht"       "VNC-BEREIT 127.0.0.1:5900" "$W/out"
 has "Server nur auf localhost"               "server -display :0 -localhost -interface 127.0.0.1 -rfbport 5900" "$CALLS"
 has "Server ohne VNC-Passwort (nur Tunnel)"  "-SecurityTypes None" "$CALLS"
 has "Server endet ohne Viewer"               "-MaxDisconnectionTime 60" "$CALLS"
+has "Viewer darf Aufloesung nicht aendern"   "-AcceptSetDesktopSize=0" "$CALLS"
 has "Hinweis am Bildschirm"                  "Fernwartung aktiv" "$CALLS"
 sleep 1
 has "Server nach Enter beendet"              "server-beendet" "$CALLS"
-has "Hinweis nach Enter beendet"             "hinweis-beendet" "$CALLS"
+has "Hinweis nach Enter geschlossen"          "org.freedesktop.Notifications.CloseNotification 7" "$CALLS"
+has "Hinweis dauerhaft (kritisch)"            "notify-send -p -u critical" "$CALLS"
+has "Hinweis auf dem Session-Bus von user"    "BUS=unix:path=$W/bus" "$CALLS"
 has "Ende gemeldet"                          "Fernwartung beendet" "$W/out"
 has "Protokoll: gestartet"                   "Fernwartung gestartet (127.0.0.1:5900)" "$W/tc.conf.log"
 
@@ -106,7 +112,7 @@ conf "TC_VNC=true
 TC_VNC_CONSENT=false
 "
 : > "$CALLS"
-( sleep 2; echo ) | { TC_VNC_TEST=1 TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
+( sleep 2; echo ) | { TC_VNC_TEST=1 TC_VNC_BUS="unix:path=$W/bus" TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
     TC_VNC_SERVER=FakeVnc TC_VNC_WAIT=3 bash "$SH" session 5911 > "$W/out" 2>&1; }
 check "ohne Zustimmung: Code 0" 0 $?
 hasnt "ohne Zustimmung: keine Rueckfrage"    "--question" "$CALLS"
@@ -117,10 +123,23 @@ sleep 1
 echo "--- Server endet von selbst (Viewer geschlossen) ---"
 stub FakeVnc2 'echo "server $*" >> "'"$CALLS"'"; sleep 1'
 : > "$CALLS"
-sleep 20 | { TC_VNC_TEST=1 TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
+sleep 20 | { TC_VNC_TEST=1 TC_VNC_BUS="unix:path=$W/bus" TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
     TC_VNC_SERVER=FakeVnc2 TC_VNC_WAIT=3 timeout 15 bash "$SH" session > "$W/out" 2>&1; }
 check "Sitzung endet mit dem Server (ohne Enter)" 0 $?
 has "Ende gemeldet"                          "Fernwartung beendet" "$W/out"
+
+echo "--- Viewer geschlossen -> Sitzung endet ohne Enter ---"
+# Kurze Pruefverbindung (eine Pruefung) zaehlt nicht; Viewer 3 Pruefungen da, dann weg -> Ende
+echo 0 > "$W/clients"
+( sleep 2; echo 1 > "$W/clients"; sleep 1.5; echo 0 > "$W/clients"; sleep 3; echo 1 > "$W/clients"; sleep 6; echo 0 > "$W/clients" ) &
+: > "$CALLS"
+sleep 40 | { TC_VNC_TEST=1 TC_VNC_BUS="unix:path=$W/bus" TC_VNC_CLIENTS="$W/clients" TC_VNC_CONF="$W/tc.conf" TC_VNC_BASE="$W/gibtsnicht" TC_VNC_CMDLINE="$W/cmdline" TC_VNC_HOME="$W/home" \
+    TC_VNC_SERVER=FakeVnc TC_VNC_WAIT=3 timeout 35 bash "$SH" session > "$W/out" 2>&1; }
+check "Viewer zu: Code 0 (nicht Zeitlimit)" 0 $?
+has "Viewer zu: Meldung"                      "Viewer geschlossen." "$W/out"
+has "Viewer zu: Hinweis geschlossen"          "CloseNotification 7" "$CALLS"
+sleep 1
+has "Viewer zu: Server beendet"               "server-beendet" "$CALLS"
 
 echo "--- Kein Passwort, kein set -x ---"
 if grep -qE '^[^#]*set -x' "$SH"; then bad "set -x im Skript"; else ok "kein set -x"; fi

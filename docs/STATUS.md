@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-17 (v0.4.3 Fernwartung)
+Letzte Aktualisierung: 2026-12-17 (v0.4.4 Fernwartung am Gerät getestet)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -614,3 +614,14 @@ Letzte Aktualisierung: 2026-12-17 (v0.4.3 Fernwartung)
   (58396D99…FAD9, Authenticode gültig). Tests: test-vnc.sh 53, late-sim (4 Fälle), StickVerwalten, Uebersicht.
   **Am Gerät noch nicht getestet** (nachreichen): Zustimmungsfenster und Hinweis über Vollbild-FreeRDP,
   Viewer-Verbindung, Ende beim Schließen, Nachinstallation auf v0.4.2-Gerät.
+- **Fernwartung am Gerät getestet (2026-12-17), drei Fehler → v0.4.4:** Stick (Test-Admin-Passwort) mit v0.4.3,
+  Test-VM frisch installiert, Windows-Sitzung im Vollbild, Knopf Bildschirm per Testtreiber (knopf-test.ps1 -Action
+  screen, gleiche Skripte/Tunnel/Wächter). OK: Viewer-Download mit SHA-256, Zustimmungsfenster über Vollbild-RDP,
+  Tunnel (eine Verbindung von 127.0.0.1, Server nur localhost), Ablehnen, z/e im Menü, Journal-Einträge.
+  Behoben: (1) Viewer stellte Auflösung auf 800x600 (X0tigervnc nimmt SetDesktopSize an) → Server
+  -AcceptSetDesktopSize=0, Viewer -RemoteResize=0. (2) zenity --notification endet sofort, kein Hinweis →
+  notify-send -p -u critical auf dem Session-Bus von user, Ende per gdbus CloseNotification. (3) Viewer schließen
+  → Wächter startete ihn neu, Sitzung lief weiter (Prüfverbindungen setzten auch MaxDisconnectionTime zurück) →
+  thinclient-vnc erkennt geschlossenen Viewer (ss, 2 Prüfungen da / 3 weg), Wächter pausiert 12 s. Alles danach am
+  Gerät bestätigt. Bilder test-vnc-zustimmung.jpg / test-vnc-aktiv.jpg (Ausschnitt ohne Leisten = ohne IP/Wetter).
+  Nicht am Gerät: ohne Zustimmung, Nachinstallation auf älterem Gerät. Viewer kommt unter Windows evtl. nicht nach vorn.

@@ -333,7 +333,7 @@ siehe STATUS.md.
   im Nur-Lesen-Modus auch auf der Platte (wie `thinclient-rdp`).
 - Kein Dienst: `thinclient-vnc session` startet den Server nur für eine Sitzung, als `user` mit dessen
   `.Xauthority`, nur auf `127.0.0.1`, ohne VNC-Passwort (`-SecurityTypes None`), mit
-  `-MaxDisconnectionTime 60`. Zustimmung per zenity (60 s), Hinweis per zenity-Benachrichtigung,
+  `-MaxDisconnectionTime 60` und `-AcceptSetDesktopSize=0` (sonst stellt der Viewer die Auflösung des Thin Clients auf seine Fenstergröße um und sie bleibt so; am Gerät gesehen, der Viewer startet zusätzlich mit `-RemoteResize=0`). Zustimmung per zenity (60 s), Hinweis als kritische Desktop-Meldung (`notify-send -u critical` auf dem Session-Bus von `user`, läuft nicht ab, ist über Vollbild-FreeRDP sichtbar; am Ende per `gdbus` CloseNotification geschlossen; `zenity --notification` endet sofort und zeigte nichts),
   Protokoll per `logger -t thinclient-vnc`. Enter, Ende von SSH oder Ende des Servers beendet alles.
 - Windows: Knopf **Bildschirm** → `ssh -L <freier Port>:127.0.0.1:5900` mit eingebettetem
   `thinclient-vnc`. Ein unsichtbarer Wächter wartet auf die VNC-Begrüßung (`RFB `) am lokalen Port und

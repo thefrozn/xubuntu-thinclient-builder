@@ -253,7 +253,7 @@ try {
     $sl5 = Get-Content $dry -Raw
     Check 'Bildschirm: Tunnel nur zu 127.0.0.1:5900, freier lokaler Port, Waechter' ($sl5 -match '\| -L \| (\d+):127\.0\.0\.1:5900 \|' -and $sl5 -match "WATCH port=$($Matches[1])") $sl5
     Check 'Bildschirm: Host-Schluessel geprueft, ssh-Meldungen der Versuche unterdrueckt, Abbruch bei belegtem Port' ($sl5 -match 'StrictHostKeyChecking=yes' -and $sl5 -match 'LogLevel=FATAL' -and $sl5 -match 'ExitOnForwardFailure=yes' -and $sl5 -match '\| -t \| admin@127\.0\.0\.1 \|')
-    Check 'Bildschirm: Waechter-Skript startet Viewer nur nach RFB-Antwort, endet mit dem Fenster' ($script:VncWatch -match "'RFB '" -and $script:VncWatch -match 'Get-Process -Id @@PARENT@@' -and $script:VncWatch -match "127\.0\.0\.1::@@PORT@@")
+    Check 'Bildschirm: Waechter-Skript startet Viewer nur nach RFB-Antwort, endet mit dem Fenster' ($script:VncWatch -match "'RFB '" -and $script:VncWatch -match 'Get-Process -Id @@PARENT@@' -and $script:VncWatch -match "127\.0\.0\.1::@@PORT@@" -and $script:VncWatch -match 'RemoteResize=0')
     $wp = Get-TcFreePort; Check 'Freier Port ist ein lokaler Port' ($wp -gt 1024 -and $wp -lt 65536)
     # Viewer: Pruefsumme (ohne Download: Datei liegt schon im Cache)
     $vd = Join-Path $w 'viewer'; New-Item -ItemType Directory $vd -Force | Out-Null

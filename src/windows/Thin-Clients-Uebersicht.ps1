@@ -249,7 +249,9 @@ function Get-TcVncViewer {
 }
 
 # Laeuft unsichtbar neben dem SSH-Fenster: wartet, bis am Tunnel ein VNC-Server antwortet ("RFB ..."),
-# startet dann den Viewer; nach dem Schliessen des Viewers wartet er erneut. Endet mit dem SSH-Fenster.
+# startet dann den Viewer (ohne Fernaendern der Aufloesung). Nach dem Schliessen des Viewers beendet thinclient-vnc die
+# Sitzung nach wenigen Sekunden; der Waechter prueft solange nicht (jede Pruefung ist eine Verbindung) und wartet dann auf
+# die naechste Sitzung. Endet mit dem SSH-Fenster.
 $script:VncWatch = @'
 $ErrorActionPreference = 'SilentlyContinue'
 while (Get-Process -Id @@PARENT@@) {
@@ -259,7 +261,7 @@ while (Get-Process -Id @@PARENT@@) {
         $b = New-Object byte[] 12; $n = $c.GetStream().Read($b, 0, 12); $c.Close()
         $ok = $n -ge 4 -and [Text.Encoding]::ASCII.GetString($b, 0, 4) -eq 'RFB '
     } catch { }
-    if ($ok) { $v = Start-Process -FilePath '@@VIEWER@@' -ArgumentList '127.0.0.1::@@PORT@@' -PassThru; while ((Get-Process -Id @@PARENT@@) -and -not $v.HasExited) { Start-Sleep -Seconds 1 } }
+    if ($ok) { $v = Start-Process -FilePath '@@VIEWER@@' -ArgumentList '-RemoteResize=0 127.0.0.1::@@PORT@@' -PassThru; while ((Get-Process -Id @@PARENT@@) -and -not $v.HasExited) { Start-Sleep -Seconds 1 }; Start-Sleep -Seconds 12 }
     Start-Sleep -Seconds 2
 }
 '@

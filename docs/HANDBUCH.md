@@ -229,8 +229,10 @@ So geht es:
 
 1. In der [Übersicht](#übersicht-aller-thin-clients) beim Gerät auf **Bildschirm** klicken.
 2. Im Fenster das Passwort von `admin` eingeben (für sudo), dann Enter.
-3. Der Benutzer stimmt zu. Der Viewer (TigerVNC) öffnet sich von selbst.
-4. Fertig: Viewer schließen oder im Fenster Enter drücken. Danach `0` beendet das Menü.
+3. Der Benutzer stimmt zu. Der Viewer (TigerVNC) öffnet sich von selbst. Liegt er hinter anderen
+   Fenstern, in der Taskleiste anklicken.
+4. Fertig: Viewer schließen (die Sitzung endet wenige Sekunden später) oder im Fenster Enter drücken.
+   Danach `0` beendet das Menü.
 
 Solange jemand zuschaut, zeigt der Thin Client einen Hinweis „Fernwartung aktiv“. Die Verbindung läuft
 nur durch den SSH-Tunnel: Der VNC-Server lauscht nur auf dem Gerät selbst (`127.0.0.1`) und läuft nur

@@ -237,6 +237,36 @@ ist v0.3.2 noch nicht getestet.
 
 ![Verbindung 3 nach dem Neustart im Nur-Lesen-Modus: nur noch das Passwort (Adresse und Benutzer durch Platzhalter ersetzt)](bilder/test-nurlesen-gemerkt.png)
 
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA · Fernwartung mit Zustimmung (v0.4.3/v0.4.4)
+
+- Stick mit v0.4.3 frisch installiert (ca. 13 min). Report: „Fernwartung (VNC) : an, Benutzer muss
+  jedes Mal zustimmen“, keine Warnung, VNC-Server installiert.
+- Am Thin Client läuft eine Windows-Sitzung im Vollbild. Knopf **Bildschirm** (Testtreiber mit demselben
+  Skript, Tunnel und Wächter wie die Übersicht):
+  - Beim ersten Mal lädt die Übersicht den Viewer; die Prüfsumme passt.
+  - Das Fenster „Fernwartung – Erlauben?“ erscheint **über** der Vollbild-Sitzung.
+  - Nach „Erlauben“ öffnet sich der Viewer. Am Gerät besteht genau eine Verbindung von `127.0.0.1`.
+    Der Server lauscht nur auf localhost.
+  - „Ablehnen“ beendet ohne Server; das Systemlog nennt Zustimmung, Start, Ende und Ablehnung.
+- Menü: `z` (mit Warnung und Rückfrage) schaltet die Zustimmung ab und wieder an. `e` schaltet die
+  Fernwartung aus; dann lehnt „Bildschirm“ ab und bietet das Einschalten an.
+- **Dabei gefunden und in v0.4.4 behoben:**
+  - Der Viewer stellte die Auflösung des Thin Clients auf 800x600, und sie blieb so. Jetzt lehnt der
+    Server Größenänderungen ab, und der Viewer verlangt keine. Danach am Gerät geprüft: Die Auflösung
+    bleibt bei 1280x800.
+  - Der Hinweis „Fernwartung aktiv“ erschien nicht, weil `zenity --notification` sich sofort beendet.
+    Jetzt ist er eine Meldung, die nicht abläuft. Am Gerät geprüft: Sie ist über der Vollbild-Sitzung
+    sichtbar und verschwindet mit dem Ende der Sitzung.
+  - Schließen des Viewers beendete die Sitzung nicht: Der Viewer kam sofort wieder. Jetzt endet die
+    Sitzung wenige Sekunden nach dem Schließen. Am Gerät geprüft: Kein neuer Viewer, Hinweis weg.
+- Nicht am Gerät geprüft (nur simuliert): Fernwartung ohne Zustimmung und das Nachinstallieren des
+  VNC-Servers auf einem älteren Gerät. Der Viewer erscheint unter Windows nicht immer im Vordergrund,
+  dann in der Taskleiste anklicken.
+
+![Rückfrage „Fernwartung – Erlauben?“ über der Windows-Sitzung im Vollbild](bilder/test-vnc-zustimmung.jpg)
+
+![Während der Fernwartung: Hinweis „Fernwartung aktiv“ oben rechts](bilder/test-vnc-aktiv.jpg)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.

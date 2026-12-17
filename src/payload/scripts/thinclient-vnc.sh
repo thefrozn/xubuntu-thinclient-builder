@@ -28,6 +28,8 @@ VUSER=user
 VHOME="${TC_VNC_HOME:-/home/user}"
 SERVER="${TC_VNC_SERVER:-X0tigervnc}"
 WAIT="${TC_VNC_WAIT:-60}"                        # Sekunden fuer die Zustimmung
+# Session-Bus von user (fuer die Meldung "Fernwartung aktiv")
+VBUS="${TC_VNC_BUS:-unix:path=/run/user/$(id -u "$VUSER" 2>/dev/null)/bus}"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 is_mounted() { if [ -n "$TESTMODE" ]; then [ -d "$BASE" ]; else mountpoint -q "$BASE"; fi; }
@@ -59,13 +61,18 @@ set_flag() {   # set_flag KEY true|false
 }
 # Als "user" auf dessen Bildschirm ausfuehren
 as_user() {
-    if [ -n "$TESTMODE" ]; then env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" "$@"
-    else runuser -u "$VUSER" -- env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" "$@"; fi
+    if [ -n "$TESTMODE" ]; then env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" DBUS_SESSION_BUS_ADDRESS="$VBUS" "$@"
+    else runuser -u "$VUSER" -- env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" DBUS_SESSION_BUS_ADDRESS="$VBUS" "$@"; fi
 }
 # Fuer Hintergrundprozesse (... &): exec, damit $! der Prozess selbst ist und kill ihn trifft
 as_user_exec() {
     if [ -n "$TESTMODE" ]; then exec env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" "$@"
     else exec runuser -u "$VUSER" -- env DISPLAY=:0 XAUTHORITY="$VHOME/.Xauthority" "$@"; fi
+}
+# Anzahl verbundener Viewer (ueber den Tunnel kommen sie von 127.0.0.1); Tests: Zahl aus Datei
+clients() {
+    if [ -n "$TESTMODE" ]; then cat "${TC_VNC_CLIENTS:-/dev/null}" 2>/dev/null || echo 0; return; fi
+    ss -Htn state established "( sport = :$1 )" 2>/dev/null | wc -l
 }
 log() { if [ -n "$TESTMODE" ]; then echo "LOG: $*" >> "$CONF.log"; else logger -t thinclient-vnc -- "$*"; fi; }
 
@@ -76,7 +83,7 @@ status() {
 }
 
 session() {
-    local port="${1:-5900}" rc spid npid i
+    local port="${1:-5900}" rc spid nid i n seen=0 had=0 gone=0
     [[ "$port" =~ ^[0-9]{4,5}$ ]] || fail "Port ungueltig: $port"
     flag TC_VNC || { echo "Fernwartung ist auf diesem Geraet ausgeschaltet (einschalten: sudo thinclient-vnc on)." >&2; exit 4; }
     command -v "$SERVER" >/dev/null 2>&1 || { echo "VNC-Server fehlt (Geraet vor v0.4.3 installiert). Installieren: sudo apt-get install tigervnc-scraping-server" >&2; exit 5; }
@@ -96,12 +103,15 @@ session() {
     fi
     if command -v ss >/dev/null 2>&1 && [ -n "$(ss -Hltn "sport = :$port" 2>/dev/null)" ]; then fail "Port $port ist schon belegt."; fi
     as_user_exec "$SERVER" -display :0 -localhost -interface 127.0.0.1 -rfbport "$port" -SecurityTypes None \
-        -AlwaysShared -MaxDisconnectionTime 60 >/dev/null 2>&1 &
+        -AlwaysShared -MaxDisconnectionTime 60 -AcceptSetDesktopSize=0 >/dev/null 2>&1 &   # Viewer darf die Aufloesung nicht aendern
     spid=$!
-    as_user_exec zenity --notification --text="Fernwartung aktiv: Der Administrator sieht Ihren Bildschirm." 2>/dev/null &
-    npid=$!
+    # Dauerhafte Meldung (kritisch = laeuft nicht ab), auch ueber Vollbild-RDP sichtbar (am Geraet geprueft).
+    # zenity --notification taugt nicht: endet sofort und zeigt ohne Session-Bus nichts.
+    nid="$(as_user notify-send -p -u critical -i dialog-warning -a Fernwartung "Fernwartung aktiv" \
+        "Der Administrator sieht und bedient gerade Ihren Bildschirm." 2>/dev/null | tr -dc 0-9)"
+    [ -n "$nid" ] || nid=0
     # Werte jetzt einsetzen: beim Beenden gibt es die lokalen Variablen nicht mehr (set -u)
-    trap "kill $spid $npid 2>/dev/null; pkill -u $VUSER -f '$SERVER -display :0 -localhost -interface 127.0.0.1 -rfbport $port ' 2>/dev/null; pkill -u $VUSER -f 'zenity --notification --text=Fernwartung aktiv' 2>/dev/null; log 'Fernwartung beendet'; echo 'Fernwartung beendet.'" EXIT
+    trap "kill $spid 2>/dev/null; pkill -u $VUSER -f '$SERVER -display :0 -localhost -interface 127.0.0.1 -rfbport $port ' 2>/dev/null; [ $nid = 0 ] || as_user gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.CloseNotification $nid >/dev/null 2>&1; log 'Fernwartung beendet'; echo 'Fernwartung beendet.'" EXIT
     log "Fernwartung gestartet (127.0.0.1:$port)"
     for (( i = 0; i < 20; i++ )); do
         if [ -n "$TESTMODE" ] || { command -v ss >/dev/null 2>&1 && [ -n "$(ss -Hltn "sport = :$port" 2>/dev/null)" ]; }; then break; fi
@@ -110,8 +120,14 @@ session() {
     done
     echo "VNC-BEREIT 127.0.0.1:$port"
     echo "Der Bildschirm wird uebertragen. Enter beendet die Fernwartung (sie endet auch, wenn der Viewer geschlossen wird)."
+    # Ende: Enter, Server weg, oder Viewer geschlossen (Verbindung war mind. 2 Pruefungen da, ist 3 Pruefungen weg;
+    # kurze Pruefverbindungen der Uebersicht zaehlen so nicht)
     while kill -0 "$spid" 2>/dev/null; do
         if read -r -t 2 _; then break; fi
+        n="$(clients "$port" | tr -dc 0-9)"
+        if [ "${n:-0}" -gt 0 ]; then seen=$((seen + 1)); gone=0; [ "$seen" -ge 2 ] && had=1
+        else seen=0; [ "$had" = 1 ] && gone=$((gone + 1)); fi
+        if [ "$gone" -ge 3 ]; then echo "Viewer geschlossen."; break; fi
     done
 }
 
