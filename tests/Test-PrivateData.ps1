@@ -70,8 +70,9 @@ if ($History) {
     $old = @()
     if ($words.Count) {
         foreach ($c in @(git rev-list --all)) {
-            $null = git grep -I -q -i -F -f $tmp $c -- . $self 2>$null
-            if ($LASTEXITCODE -eq 0) { $old += $c.Substring(0, 7) }
+            # Ausgabe: <commit>:<datei>:<zeile>:<text>; woertlich erlaubte Zeilen (lokale Liste) zaehlen nicht
+            $found = @(git -c core.quotepath=off grep -I -n -i -F -f $tmp $c -- . $self 2>$null | Where-Object { $allowed -notcontains (($_ -split ':', 4)[3]).Trim() })
+            if ($found.Count) { $old += $c.Substring(0, 7) }
         }
     }
     Check 'Alle Commits ohne verbotene Woerter' ($old.Count -eq 0) (($old | Select-Object -Unique) -join ', ')
