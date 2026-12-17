@@ -37,6 +37,8 @@ shown only to illustrate the connection.
 | FreeRDP | Ubuntu-Paketquellen / Ubuntu archive | Apache-2.0 | Thin Client |
 | Remmina | Ubuntu-Paketquellen / Ubuntu archive | GPL-2.0-or-later | Thin Client |
 | zenity | Ubuntu-Paketquellen / Ubuntu archive | LGPL-2.1-or-later | Thin Client |
+| TigerVNC-Server (`tigervnc-scraping-server`) | Ubuntu-Paketquellen / Ubuntu archive | GPL-2.0-or-later | Thin Client (Fernwartung / remote support) |
+| TigerVNC-Viewer 1.16.2 (`vncviewer64-1.16.2.exe`) | sourceforge.net/projects/tigervnc (TigerVNC-Projekt), SHA-256 fest hinterlegt / pinned | GPL-2.0-or-later | Windows, erst beim ersten Klick auf **Bildschirm** in `%LOCALAPPDATA%\xubuntu-thinclient-builder\cache` geladen, unverändert / downloaded on first use, unchanged |
 | Cisco Secure Client (optional) | stellt der Nutzer bereit / provided by the user (Cisco) | proprietär, Cisco-Lizenz / proprietary | Thin Client; nie im Repository / never in the repository |
 
 ## Marken / Trademarks

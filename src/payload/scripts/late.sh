@@ -257,6 +257,9 @@ case "$RDP_COUNT" in [1-9]) ;; *) warn "TC_RDP_COUNT ungueltig ($RDP_COUNT) - nu
         for k in NAME SERVER DOMAIN LOGIN USER; do v="TC_RDP${n}_$k"; printf 'TC_RDP%s_%s=%q\n' "$n" "$k" "${!v:-}"; done
         v="TC_RDP${n}_CERT_IGNORE"; if [ "${!v:-false}" = true ]; then echo "TC_RDP${n}_CERT_IGNORE=true"; else echo "TC_RDP${n}_CERT_IGNORE=false"; fi
     done
+    # Fernwartung per VNC (ab v0.4.3; fehlt bei alten Sticks -> an, mit Zustimmung). Spaeter: sudo thinclient-vnc
+    if [ "${TC_VNC:-true}" = false ]; then echo "TC_VNC=false"; else echo "TC_VNC=true"; fi
+    if [ "${TC_VNC_CONSENT:-true}" = false ]; then echo "TC_VNC_CONSENT=false"; else echo "TC_VNC_CONSENT=true"; fi
 } | write_file /etc/thinclient/thinclient.conf 0644
 
 write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
@@ -482,6 +485,20 @@ fi
 # Umschalter fuer die Pruefung des RDP-Server-Zertifikats (wirkt auf thinclient.conf)
 install -D -m 0755 "$SCRIPTS/thinclient-rdpcert.sh" "$T/usr/local/sbin/thinclient-rdpcert" || warn "thinclient-rdpcert konnte nicht installiert werden"
 install -D -m 0755 "$SCRIPTS/thinclient-rdp.sh" "$T/usr/local/sbin/thinclient-rdp" || warn "thinclient-rdp konnte nicht installiert werden"
+# Fernwartung (Bildschirm per VNC ueber SSH-Tunnel). Paket wird immer installiert, damit sie sich spaeter
+# einschalten laesst; ob sie erlaubt ist, steht in thinclient.conf (TC_VNC).
+install -D -m 0755 "$SCRIPTS/thinclient-vnc.sh" "$T/usr/local/sbin/thinclient-vnc" || warn "thinclient-vnc konnte nicht installiert werden"
+if [ "${TC_VNC:-true}" = false ]; then
+    VNC_TEXT="AUS (einschalten: sudo thinclient-vnc on)"
+elif [ "${TC_VNC_CONSENT:-true}" = false ]; then
+    VNC_TEXT="an, OHNE Rueckfrage beim Benutzer (Rueckfrage: sudo thinclient-vnc consent on)"
+else
+    VNC_TEXT="an, Benutzer muss jedes Mal zustimmen (ausschalten: sudo thinclient-vnc off)"
+fi
+if [ "${TC_VNC:-true}" != false ] && [ ! -x "$T/usr/bin/X0tigervnc" ]; then
+    VNC_TEXT="$VNC_TEXT - VNC-Server FEHLT"
+    warn "VNC-Server (tigervnc-scraping-server) nicht installiert - Fernwartung geht erst nach: sudo apt-get install tigervnc-scraping-server"
+fi
 RO_TEXT="aus (einschalten: sudo thinclient-readonly on)"
 if [ "${TC_READONLY:-false}" = true ]; then
     if [ "$CISCO_STATUS" = error ]; then
@@ -578,6 +595,7 @@ if [ "$RDP_COUNT" -gt 1 ]; then
 fi
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
+echo "Fernwartung (VNC) : $VNC_TEXT"
 echo "Updates           : $UPD_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then

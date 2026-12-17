@@ -25,6 +25,8 @@ Neue Begriffe kommen zuerst hierher.
   Bildschirm.
 - **Fortschrittsanzeige:** Bildschirm „THIN CLIENT WIRD INSTALLIERT“ während der Installation, mit
   Schritt 1 bis 6, Laufzeit und Gerätename. Danach kommt der Report.
+- **Fernwartung:** Ab v0.4.3 lässt sich der Bildschirm eines Thin Clients von Windows aus ansehen und
+  bedienen (Knopf **Bildschirm** der Übersicht). Standard: an, der Benutzer muss jedes Mal zustimmen.
 - **FreeRDP / Remmina:** Zwei RDP-Programme unter Linux. Standard ist FreeRDP.
 - **GRUB:** Der Bootloader, der Linux startet. Auf dem Stick liegt für Legacy-BIOS GNU GRUB 2.12.
 - **Kiosk:** Der Thin Client zeigt nach dem Start nur die Anmeldung am Firmen-PC, sonst nichts.
@@ -54,5 +56,7 @@ Neue Begriffe kommen zuerst hierher.
 - **Übersichtsseite:** `Thin-Clients-Uebersicht.cmd` auf dem Stick. Zeigt alle installierten Geräte im
   Browser, mit Verbinden, Log und Updates per Klick. Läuft nur auf dem eigenen PC.
 - **UEFI:** Die moderne Firmware von PCs, Nachfolger des BIOS.
+- **VNC:** Verfahren, einen Bildschirm über das Netz zu übertragen und fernzubedienen. Hier nur über
+  einen SSH-Tunnel genutzt (Server TigerVNC am Thin Client, Viewer TigerVNC unter Windows).
 - **Xubuntu:** Eine Ubuntu-Variante mit der schlanken Oberfläche Xfce. Wird auf dem Thin Client
   installiert.

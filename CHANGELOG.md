@@ -2,7 +2,15 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
-## v0.4.2 (2026-12-17)
+## v0.4.3 (2026-12-17)
+
+- **Neu: Fernwartung.** Über den Knopf **Bildschirm** der Übersicht siehst und bedienst du den
+  Bildschirm eines Thin Clients (VNC, nur durch den SSH-Tunnel, ohne offenen Port im Netz).
+  Standardmäßig an; der Benutzer muss jedes Mal zustimmen. Beides ist beim Stick-Bau wählbar und
+  später änderbar (Stick verwalten, Menü des Knopfs, `sudo thinclient-vnc`). Der Viewer (TigerVNC)
+  wird beim ersten Gebrauch geladen und per SHA-256 geprüft. Für schon installierte Geräte bietet das
+  Menü an, den VNC-Server nachzuinstallieren.
+
 
 - **Fehler behoben:** Der Knopf **RDP** der Übersichtsseite startete in v0.4.1 nicht. Das Fenster ging
   auf, aber die Verbindung kam nicht zustande, weil die Befehlszeile für Windows zu lang war. Die

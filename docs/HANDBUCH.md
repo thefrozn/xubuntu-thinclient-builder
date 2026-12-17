@@ -58,6 +58,7 @@ aller Geräte, für die unter `reports\` ein Login liegt:
 | **Updates** | SSH-Fenster, das alle Updates einspielt und danach einen Neustart anbietet. Fragt nach dem Passwort von `admin`. Ist der Nur-Lesen-Modus an, bietet es zuerst an, ihn auszuschalten und neu zu starten (siehe unten). |
 | **Nur-Lesen** | SSH-Fenster: zeigt den Modus jetzt und beim nächsten Start, `e` schaltet ein, `a` aus. **Wirkt erst nach einem Neustart**, den das Fenster danach anbietet. |
 | **RDP** | SSH-Fenster mit Menü: RDP-Server, Domäne, Anmeldeart, Benutzername, Passwort für die automatische Anmeldung speichern oder löschen, Zertifikat prüfen, Programm (FreeRDP/Remmina). Wirkt nach einem Neustart. Im Nur-Lesen-Modus wird direkt auf die Platte geschrieben; Nur-Lesen bleibt an. |
+| **Bildschirm** | Fernwartung: SSH-Fenster mit Tunnel; nach Zustimmung des Benutzers öffnet sich der Viewer mit dem Bildschirm des Thin Clients. Im Menü auch Fernwartung und Zustimmung ein/aus. Siehe [Fernwartung](#fernwartung-bildschirm-ansehen). |
 
 - Die Seite läuft nur auf deinem PC, nicht im Netz. Das schwarze Fenster offen lassen; Schließen
   beendet die Übersicht.
@@ -216,6 +217,38 @@ Bequemer geht beides über die [Übersicht](#übersicht-aller-thin-clients) (Kn�
 Auch weg nach jedem Neustart: WLAN-Zugänge und Monitor-Einstellungen. Erhalten bleiben (ab v0.3.7) der
 gemerkte RDP-Benutzername und das Zertifikat des RDP-Servers: Nach jeder erfolgreichen Anmeldung
 schreibt das Hilfsprogramm `thinclient-persist` beides auf die Platte. Firefox und andere Snap-Programme stehen in diesem Modus nicht zur Verfügung.
+
+## Fernwartung (Bildschirm ansehen)
+
+Ab v0.4.3 kannst du von Windows aus den Bildschirm eines Thin Clients sehen und bedienen, z. B. um
+einem Benutzer zu helfen. Das ist standardmäßig **an**. Der Benutzer am Thin Client muss jedes Mal
+**zustimmen** (Fenster „Erlauben / Ablehnen“, nach 60 Sekunden ohne Antwort gilt Ablehnen). Beides
+wählst du beim Stick-Bau und kannst es später ändern.
+
+So geht es:
+
+1. In der [Übersicht](#übersicht-aller-thin-clients) beim Gerät auf **Bildschirm** klicken.
+2. Im Fenster das Passwort von `admin` eingeben (für sudo), dann Enter.
+3. Der Benutzer stimmt zu. Der Viewer (TigerVNC) öffnet sich von selbst.
+4. Fertig: Viewer schließen oder im Fenster Enter drücken. Danach `0` beendet das Menü.
+
+Solange jemand zuschaut, zeigt der Thin Client einen Hinweis „Fernwartung aktiv“. Die Verbindung läuft
+nur durch den SSH-Tunnel: Der VNC-Server lauscht nur auf dem Gerät selbst (`127.0.0.1`) und läuft nur
+während einer Sitzung. Den Viewer lädt die Übersicht beim ersten Mal von SourceForge (ca. 24 MB) und
+startet ihn nur, wenn die SHA-256-Prüfsumme stimmt.
+
+Im selben Menü schaltest du die Fernwartung ein oder aus (`e`) und die Zustimmung (`z`). Am Gerät
+geht es als `admin`:
+
+| Befehl | Wirkung |
+|---|---|
+| `sudo thinclient-vnc status` | zeigt, ob Fernwartung und Zustimmung an sind |
+| `sudo thinclient-vnc on` / `off` | Fernwartung erlauben / verbieten |
+| `sudo thinclient-vnc consent on` / `off` | Zustimmung verlangen / nicht verlangen |
+
+Über **Stick verwalten** änderst du die Vorgabe für künftige Installationen. Auf Geräten, die mit
+einer älteren Version installiert wurden, fehlt der VNC-Server (Paket `tigervnc-scraping-server`);
+das Menü bietet dann an, ihn zu installieren (nicht im Nur-Lesen-Modus).
 
 ## Neu installieren
 

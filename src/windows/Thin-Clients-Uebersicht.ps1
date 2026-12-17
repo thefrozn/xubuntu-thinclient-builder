@@ -18,14 +18,14 @@
 
     Aufruf (sonst nur intern):
       Thin-Clients-Uebersicht.ps1 [-Reports <ordner>] [-NoBrowser] [-Port <n>]
-      Thin-Clients-Uebersicht.ps1 -Run connect|update|readonly|rdp -Dir <reports\name> -Addr <ip|name>
+      Thin-Clients-Uebersicht.ps1 -Run connect|update|readonly|rdp|screen -Dir <reports\name> -Addr <ip|name>
     Windows PowerShell 5.1, nur Bordmittel, keine Adminrechte. Datei nur ASCII.
 #>
 param(
     [string]$Reports = '',
     [switch]$NoBrowser,
     [int]$Port = 0,
-    [ValidateSet('', 'connect', 'update', 'readonly', 'rdp')][string]$Run = '',
+    [ValidateSet('', 'connect', 'update', 'readonly', 'rdp', 'screen')][string]$Run = '',
     [string]$Dir = '',
     [string]$Addr = ''
 )
@@ -174,17 +174,123 @@ read -r b; b="${b%$'\r'}"
 case "$b" in j|J|ja|Ja|JA) sudo systemctl reboot ;; *) echo "Kein Neustart - wirkt beim naechsten Start (oder user ab- und wieder anmelden)." ;; esac
 '@
 
-function Get-TcRdpScript {
-    <# RDP-Skript mit eingebettetem thinclient-rdp (falls auf dem Stick vorhanden). #>
-    param([string]$Dir = $PSScriptRoot)
+# Fernwartung (Knopf "Bildschirm", ab v0.4.3): Menue auf dem Thin Client; thinclient-vnc ist eingebettet
+$script:VncScript = @'
+#!/bin/bash
+echo "=== Fernwartung (Bildschirm) von $(hostname) ==="
+TOOL="$(mktemp)"; trap 'rm -f "$TOOL"' EXIT
+echo '@@TOOL@@' | base64 -d > "$TOOL" 2>/dev/null
+if [ ! -s "$TOOL" ]; then
+    TOOL=/usr/local/sbin/thinclient-vnc
+    [ -x "$TOOL" ] || { echo "thinclient-vnc fehlt auf diesem Geraet und auf dem Stick - Stick aktualisieren."; exit 4; }
+fi
+echo "sudo fragt nach dem Passwort von admin."
+sudo bash "$TOOL" status || exit 1
+ask() { printf '%s' "$1"; IFS= read -r v; v="${v%$'\r'}"; }
+yes_no() { case "$1" in j|J|ja|Ja|JA) return 0 ;; *) return 1 ;; esac; }
+while true; do
+    echo
+    echo "  Enter = Bildschirm ansehen   e = Fernwartung ein/aus   z = Zustimmung ein/aus   0 = Ende"
+    ask 'Auswahl: '
+    case "$v" in
+        ''|b|B)
+            echo "Der Viewer oeffnet sich von selbst, sobald der Bildschirm bereitsteht."
+            sudo bash "$TOOL" session 5900; rc=$?
+            if [ "$rc" = 4 ]; then
+                ask 'Fernwartung einschalten? [j/N] '; yes_no "$v" && sudo bash "$TOOL" on
+            elif [ "$rc" = 5 ]; then
+                if grep -qE '(^| )rd\.overlay(=| |$)' /proc/cmdline 2>/dev/null; then
+                    echo "Der Nur-Lesen-Modus ist an: erst ausschalten (Knopf Nur-Lesen), neu starten, dann installieren."
+                else
+                    ask 'VNC-Server jetzt installieren (braucht Internet)? [j/N] '
+                    yes_no "$v" && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y tigervnc-scraping-server
+                fi
+            fi ;;
+        e|E) if sudo bash "$TOOL" status | grep -q '^Fernwartung   : erlaubt'; then sudo bash "$TOOL" off; else sudo bash "$TOOL" on; fi ;;
+        z|Z) if sudo bash "$TOOL" status | grep -q 'jedes Mal zustimmen'; then
+                 echo "ACHTUNG: Ohne Zustimmung sieht der Benutzer nur einen Hinweis, wenn jemand zuschaut."
+                 ask 'Zustimmung wirklich abschalten? [j/N] '; yes_no "$v" && sudo bash "$TOOL" consent off
+             else
+                 sudo bash "$TOOL" consent on
+             fi ;;
+        0) break ;;
+        *) echo "Bitte Enter, e, z oder 0." ;;
+    esac
+done
+'@
+
+# TigerVNC-Viewer fuer Windows: wird beim ersten Gebrauch geladen und per SHA-256 geprueft (geprueft
+# 2026-12-17: MD5 wie auf SourceForge, Authenticode gueltig, signiert von TigerVNC-Entwickler B. Hinz)
+$script:VncViewer = @{
+    Name   = 'vncviewer64-1.16.2.exe'
+    Url    = 'https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/vncviewer64-1.16.2.exe/download'
+    Sha256 = '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9'
+}
+
+function Get-TcVncViewer {
+    <# Pfad zum geprueften Viewer; laedt ihn bei Bedarf in den Cache. Falsche Pruefsumme -> Datei weg, Fehler. #>
+    param([string]$CacheDir = $(if ($env:TC_VNC_VIEWER_DIR) { $env:TC_VNC_VIEWER_DIR } else { Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\cache' }),
+          [string]$Url = $script:VncViewer.Url, [string]$Sha256 = $script:VncViewer.Sha256)
+    $vp = Join-Path $CacheDir $script:VncViewer.Name
+    if (-not (Test-Path -LiteralPath $vp)) {
+        New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
+        Write-Host "Lade den VNC-Viewer (TigerVNC, ca. 24 MB) ..."
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $part = "$vp.part"
+        Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -UserAgent 'Wget' -MaximumRedirection 10
+        Move-Item -LiteralPath $part -Destination $vp -Force
+    }
+    $h = (Get-FileHash -LiteralPath $vp -Algorithm SHA256).Hash
+    if ($h -ne $Sha256) {
+        [IO.File]::Delete($vp)
+        throw "VNC-Viewer: Pruefsumme falsch ($h) - Datei geloescht. Nicht starten."
+    }
+    return $vp
+}
+
+# Laeuft unsichtbar neben dem SSH-Fenster: wartet, bis am Tunnel ein VNC-Server antwortet ("RFB ..."),
+# startet dann den Viewer; nach dem Schliessen des Viewers wartet er erneut. Endet mit dem SSH-Fenster.
+$script:VncWatch = @'
+$ErrorActionPreference = 'SilentlyContinue'
+while (Get-Process -Id @@PARENT@@) {
+    $ok = $false
+    try {
+        $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = 1500; $c.Connect('127.0.0.1', @@PORT@@)
+        $b = New-Object byte[] 12; $n = $c.GetStream().Read($b, 0, 12); $c.Close()
+        $ok = $n -ge 4 -and [Text.Encoding]::ASCII.GetString($b, 0, 4) -eq 'RFB '
+    } catch { }
+    if ($ok) { $v = Start-Process -FilePath '@@VIEWER@@' -ArgumentList '127.0.0.1::@@PORT@@' -PassThru; while ((Get-Process -Id @@PARENT@@) -and -not $v.HasExited) { Start-Sleep -Seconds 1 } }
+    Start-Sleep -Seconds 2
+}
+'@
+
+function Get-TcFreePort {
+    $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start(); $lp = $l.LocalEndpoint.Port; $l.Stop(); return $lp
+}
+
+function Get-TcToolScript {
+    <# Menue-Skript mit eingebettetem Werkzeug (falls neben der Uebersicht oder in payload\scripts vorhanden). #>
+    param([Parameter(Mandatory)][string]$Template, [Parameter(Mandatory)][string]$ToolName, [string]$Dir = $PSScriptRoot)
     $tool = ''
-    foreach ($p in (Join-Path $Dir 'thinclient-rdp.sh'), (Join-Path (Split-Path -Parent $Dir) 'scripts\thinclient-rdp.sh')) {
-        if (Test-Path -LiteralPath $p) {
-            $raw = [IO.File]::ReadAllBytes($p); $tool = [Convert]::ToBase64String([byte[]]@($raw | Where-Object { $_ -ne 13 }))
+    foreach ($tp in (Join-Path $Dir $ToolName), (Join-Path (Split-Path -Parent $Dir) "scripts\$ToolName")) {
+        if (Test-Path -LiteralPath $tp) {
+            $raw = [IO.File]::ReadAllBytes($tp); $tool = [Convert]::ToBase64String([byte[]]@($raw | Where-Object { $_ -ne 13 }))
             break
         }
     }
-    return $script:RdpScript.Replace('@@TOOL@@', $tool)
+    return $Template.Replace('@@TOOL@@', $tool)
+}
+
+function Get-TcRdpScript {
+    <# RDP-Skript mit eingebettetem thinclient-rdp (falls auf dem Stick vorhanden). #>
+    param([string]$Dir = $PSScriptRoot)
+    return (Get-TcToolScript -Template $script:RdpScript -ToolName 'thinclient-rdp.sh' -Dir $Dir)
+}
+
+function Get-TcVncScript {
+    <# Fernwartungs-Menue mit eingebettetem thinclient-vnc. #>
+    param([string]$Dir = $PSScriptRoot)
+    return (Get-TcToolScript -Template $script:VncScript -ToolName 'thinclient-vnc.sh' -Dir $Dir)
 }
 
 function Get-TcField([string]$Text, [string]$Name) {
@@ -293,7 +399,7 @@ function Get-TcIndexHtml {
             $ver = if ($c.Version) { 'v' + (ConvertTo-TcHtmlText $c.Version) } else { '&ndash;' }
             $ip = if ($c.Ip) { ConvertTo-TcHtmlText $c.Ip } else { '&ndash;' }
             $ro = if ($c.ReadOnly) { 'ein' } else { 'aus' }
-            $upd = "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort; im Nur-Lesen-Modus wird zuerst das Ausschalten angeboten)"">Updates</button>" + "<button data-a=""readonly"" data-id=""$id"" title=""Nur-Lesen-Modus ein- oder ausschalten (wirkt erst nach einem Neustart)"">Nur-Lesen</button>" + "<button data-a=""rdp"" data-id=""$id"" title=""RDP-Einstellungen aendern: Server, Domaene, Anmeldung, Zertifikat (auch im Nur-Lesen-Modus)"">RDP</button>"
+            $upd = "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort; im Nur-Lesen-Modus wird zuerst das Ausschalten angeboten)"">Updates</button>" + "<button data-a=""readonly"" data-id=""$id"" title=""Nur-Lesen-Modus ein- oder ausschalten (wirkt erst nach einem Neustart)"">Nur-Lesen</button>" + "<button data-a=""rdp"" data-id=""$id"" title=""RDP-Einstellungen aendern: Server, Domaene, Anmeldung, Zertifikat (auch im Nur-Lesen-Modus)"">RDP</button>" + "<button data-a=""screen"" data-id=""$id"" title=""Fernwartung: Bildschirm ansehen und bedienen (VNC ueber SSH; der Benutzer muss zustimmen, falls eingestellt)"">Bildschirm</button>"
             [void]$sb.Append("<tr data-id=""$id""><td><span class=""name"">$(ConvertTo-TcHtmlText $c.Id)</span><span class=""m"">$(ConvertTo-TcHtmlText $c.Model)</span></td>")
             [void]$sb.Append("<td class=""s-$($c.State)""><span class=""dot""></span>$stateLabel<span class=""m"">$date</span></td><td>$ver</td><td class=""ip"">$ip</td><td class=""ro"">$ro</td>")
             [void]$sb.Append("<td class=""reach r-wait"">&hellip;</td><td style=""white-space:nowrap""><button class=""primary"" data-a=""connect"" data-id=""$id"" title=""SSH-Fenster als admin"">Verbinden</button><a class=""btn"" href=""/log?id=$id&amp;t=$t"" target=""_blank"">Log</a>$upd</td></tr>")
@@ -422,7 +528,7 @@ function Invoke-TcRun {
     <# Laeuft im eigenen Fenster: Schluessel in einen geschuetzten Temp-Ordner, ssh, aufraeumen. #>
     param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address)
     $name = Split-Path -Leaf $Dir
-    $host.UI.RawUI.WindowTitle = "$name - $(@{ update = 'Updates'; readonly = 'Nur-Lesen-Modus'; rdp = 'RDP-Einstellungen'; connect = 'SSH als admin' }[$Action])"
+    $host.UI.RawUI.WindowTitle = "$name - $(@{ update = 'Updates'; readonly = 'Nur-Lesen-Modus'; rdp = 'RDP-Einstellungen'; screen = 'Fernwartung (Bildschirm)'; connect = 'SSH als admin' }[$Action])"
     if ($Address -notmatch '^[A-Za-z0-9.-]+$' -or $name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Adresse oder Geraetename ungueltig' }
     $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
     if (-not $ssh -and -not $script:DryRun) { throw 'OpenSSH-Client fehlt (Windows-Einstellungen > Optionale Features > OpenSSH-Client).' }
@@ -437,7 +543,17 @@ function Invoke-TcRun {
         if ($LASTEXITCODE) { & icacls.exe $key /grant:r "$($env:USERNAME):R" | Out-Null }
         # Host-Schluessel immer gegen den Eintrag mit dem Geraetenamen pruefen (auch bei neuer IP)
         $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$kh", '-o', "HostKeyAlias=$name", '-o', 'StrictHostKeyChecking=yes')
-        if ($Action -in 'update', 'readonly', 'rdp') {
+        if ($Action -eq 'screen') {
+            # Viewer zuerst (laden + Pruefsumme), dann Tunnel: lokaler freier Port -> 127.0.0.1:5900 am Thin Client.
+            # LogLevel=FATAL: sonst meldet ssh jeden Verbindungsversuch des Waechters, solange der Server noch nicht laeuft.
+            $lp = Get-TcFreePort
+            if ($script:DryRun) { $viewer = 'VIEWER' } else { $viewer = Get-TcVncViewer }
+            $watch = $script:VncWatch.Replace('@@PARENT@@', [string]$PID).Replace('@@PORT@@', [string]$lp).Replace('@@VIEWER@@', $viewer.Replace("'", "''"))
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($watch))
+            if ($script:DryRun) { Add-Content -LiteralPath $script:DryRun -Value "WATCH port=$lp" }
+            else { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -WindowStyle Hidden -EncodedCommand $enc" -WindowStyle Hidden | Out-Null }
+            $sshArgs += @('-o', 'LogLevel=FATAL', '-o', 'ExitOnForwardFailure=yes', '-L', "$($lp):127.0.0.1:5900", '-t', "admin@$Address", (New-TcRemoteCommand (Get-TcVncScript)))
+        } elseif ($Action -in 'update', 'readonly', 'rdp') {
             $scr = switch ($Action) { 'update' { $script:UpdateScript } 'readonly' { $script:ReadOnlyScript } default { Get-TcRdpScript } }
             $sshArgs += @('-t', "admin@$Address", (New-TcRemoteCommand $scr))
         } else {
@@ -519,12 +635,12 @@ function Invoke-TcRequest {
             if (-not $isPost) { return (& $r 405 $txt 'Nur POST') }
             if (-not $cl -or -not $cl.Login) { return (& $r 404 $txt 'Unbekanntes Geraet oder kein Login') }
             $a = $query['a']
-            if ($a -notin 'connect', 'update', 'readonly', 'rdp') { return (& $r 400 $txt 'Unbekannte Aktion') }
+            if ($a -notin 'connect', 'update', 'readonly', 'rdp', 'screen') { return (& $r 400 $txt 'Unbekannte Aktion') }
             $addr = $cl.Ip
             if ($State.Reach -and $State.Reach.ContainsKey($cl.Id) -and $State.Reach[$cl.Id].ok) { $addr = $State.Reach[$cl.Id].addr }
             if (-not $addr) { $addr = $cl.Id }
             Start-TcRunner -Action $a -Client $cl -Address $addr
-            $what = @{ update = 'Fenster fuer Updates geoeffnet'; readonly = 'Fenster fuer den Nur-Lesen-Modus geoeffnet (Umstellung wirkt erst nach einem Neustart)'; rdp = 'Fenster fuer die RDP-Einstellungen geoeffnet'; connect = 'SSH-Fenster geoeffnet' }[$a]
+            $what = @{ update = 'Fenster fuer Updates geoeffnet'; readonly = 'Fenster fuer den Nur-Lesen-Modus geoeffnet (Umstellung wirkt erst nach einem Neustart)'; rdp = 'Fenster fuer die RDP-Einstellungen geoeffnet'; screen = 'Fenster fuer die Fernwartung geoeffnet (der Viewer startet, sobald der Bildschirm bereitsteht)'; connect = 'SSH-Fenster geoeffnet' }[$a]
             return (& $r 200 $txt "$what (admin@$addr).")
         }
         default { return (& $r 404 $txt 'Nicht gefunden') }

@@ -60,6 +60,8 @@ sim() {
     [ -n "${SIM_NOSESSION:-}" ] || touch "$T/usr/share/xsessions/xubuntu.desktop"; mkdir -p "$T/usr/bin" "$T/usr/share/zoneinfo/Europe" "$T/etc/default"
     touch "$T/usr/share/zoneinfo/Europe/Berlin"
     printf '#!/bin/sh\n' > "$T/usr/sbin/sshd"; touch "$T/usr/bin/unattended-upgrade"
+    # VNC-Server (Paket tigervnc-scraping-server), SIM_NOVNC = Paket fehlt
+    [ -n "${SIM_NOVNC:-}" ] || { printf '#!/bin/sh\n' > "$T/usr/bin/X0tigervnc"; chmod +x "$T/usr/bin/X0tigervnc"; }
     chmod +x "$T/usr/sbin/sshd"
     echo 'PRETTY_NAME="Ubuntu 26.04.1 LTS"' > "$T/etc/os-release"
     echo "ssh-ed25519 AAAAC3NzaHOSTKEY root@x" > "$T/etc/ssh/ssh_host_ed25519_key.pub"
@@ -83,6 +85,8 @@ TC_RDP_CERT_IGNORE='${SIM_CERTIGN:-false}'
 TC_READONLY='${SIM_RO:-false}'
 TC_LOCK_TERMINAL='${SIM_TERM:-true}'
 TC_INSTALL_UPDATES='${SIM_UPD:-true}'
+$([ -n "${SIM_VNC:-}" ] && echo "TC_VNC='$SIM_VNC'")
+$([ -n "${SIM_VNCASK:-}" ] && echo "TC_VNC_CONSENT='$SIM_VNCASK'")
 TC_USER_HASH='\$6\$x\$y'
 TC_ADMIN_HASH='\$6\$x\$z'
 TC_CISCO_FILE='$([ "$cisco" = true ] && echo csc.tar.gz)'
@@ -387,7 +391,32 @@ has   "Report: Zertifikat geprueft"      "RDP-Zertifikat    : wird geprueft" "$R
 exists "thinclient-rdpcert im Ziel"      "$T/usr/local/sbin/thinclient-rdpcert"
 exists "thinclient-rdp im Ziel"          "$T/usr/local/sbin/thinclient-rdp"
 
+# ============================ Fernwartung (VNC, ab v0.4.3) ====================
+sim "Fernwartung: alter Stick ohne Schluessel -> an, mit Zustimmung" false none 0
+sim_ok
+TCC="$T/etc/thinclient/thinclient.conf"
+has   "Ziel-Konfig: TC_VNC=true"         "TC_VNC=true" "$TCC"
+has   "Ziel-Konfig: Zustimmung an"       "TC_VNC_CONSENT=true" "$TCC"
+exists "thinclient-vnc im Ziel"          "$T/usr/local/sbin/thinclient-vnc"
+has   "Report: an mit Zustimmung"        "Fernwartung (VNC) : an, Benutzer muss jedes Mal zustimmen" "$REP"
+hasnt "keine VNC-Warnung"                "VNC-Server (tigervnc" "$REP"
+
+sim "Fernwartung: aus" false none 0 SIM_VNC=false SIM_VNCASK=true
+sim_ok
+has   "Ziel-Konfig: TC_VNC=false"        "TC_VNC=false" "$T/etc/thinclient/thinclient.conf"
+has   "Report: AUS"                      "Fernwartung (VNC) : AUS (einschalten: sudo thinclient-vnc on)" "$REP"
+exists "Werkzeug trotzdem im Ziel"       "$T/usr/local/sbin/thinclient-vnc"
+
+sim "Fernwartung: ohne Zustimmung" false none 0 SIM_VNC=true SIM_VNCASK=false
+sim_ok
+has   "Ziel-Konfig: Zustimmung aus"      "TC_VNC_CONSENT=false" "$T/etc/thinclient/thinclient.conf"
+has   "Report: OHNE Rueckfrage"          "Fernwartung (VNC) : an, OHNE Rueckfrage" "$REP"
+
+sim "Fernwartung: VNC-Server fehlt" false none 0 SIM_NOVNC=1
+has   "Report: Server fehlt"             "VNC-Server FEHLT" "$REP"
+has   "Warnung mit Befehl"               "sudo apt-get install tigervnc-scraping-server" "$REP"
 sim "RDP: Zertifikat nicht pruefen" false none 0 SIM_CERTIGN=true
+
 sim_ok
 has   "Ziel-Konfig: Zertifikat ignorieren" "TC_RDP_CERT_IGNORE=true" "$T/etc/thinclient/thinclient.conf"
 has   "Report: NICHT geprueft"           "RDP-Zertifikat    : wird NICHT geprueft" "$REP"

@@ -29,6 +29,8 @@
     Mehrere RDP-Verbindungen (ab v0.4.1, Auswahlliste am Thin Client): RdpName (Name von Verbindung 1)
     und RdpExtra = Liste mit bis zu 8 weiteren Verbindungen, je RdpName, RdpServer, RdpDomain, RdpLogin,
     RdpUser, RdpPassword (nur auto), RdpCertIgnore. RdpClient gilt fuer alle.
+    Fernwartung (ab v0.4.3): VncEnabled (true/false, Standard true: Bildschirm ueber die Uebersichtsseite
+    per VNC, nur ueber SSH) und VncConsent (true/false, Standard true: Benutzer muss jedes Mal zustimmen).
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
     einen Hyper-V-Test. Es wird KEIN physischer Datentraeger angefasst.
@@ -71,7 +73,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.4.2' }
+function Get-TcVersion { '0.4.3' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -650,7 +652,9 @@ function New-TcConfText {
         "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))",
         "TC_LOCK_TERMINAL=$(& $q $(if (Test-TcFlag $Cfg 'LockTerminal') { 'true' } else { 'false' }))",
         "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))",
-        "TC_INSTALL_UPDATES=$(& $q $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'true' } else { 'false' }))"
+        "TC_INSTALL_UPDATES=$(& $q $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'true' } else { 'false' }))",
+        "TC_VNC=$(& $q $(if (Test-TcFlagOn $Cfg 'VncEnabled') { 'true' } else { 'false' }))",
+        "TC_VNC_CONSENT=$(& $q $(if (Test-TcFlagOn $Cfg 'VncConsent') { 'true' } else { 'false' }))"
     )
     $lines = $lines + @(New-TcRdpConnLines $Cfg)
     $lines -join "`n"
@@ -1000,7 +1004,8 @@ function Get-TcSettingsText {
         "Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })",
         "Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })",
         "Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })",
-        "Updates:       $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'bei der Installation einspielen (ca. 7 Minuten laenger)' } else { 'NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)' })"
+        "Updates:       $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'bei der Installation einspielen (ca. 7 Minuten laenger)' } else { 'NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)' })",
+        "Fernwartung:   $(Get-TcVncText $Cfg)"
     ) | Where-Object { $_ }) -join "`n"
 }
 
@@ -1030,7 +1035,7 @@ function Write-TcBootFiles {
     if (Test-Path -LiteralPath $md5Path) {
         Write-TcLfFile -Path $md5Path -Text (Remove-TcMd5Entry -Text ([IO.File]::ReadAllText($md5Path)) -RelPath './boot/grub/grub.cfg')
     }
-    $pkgs = @('openssh-server', 'unattended-upgrades', 'zenity', 'x11-xserver-utils')
+    $pkgs = @('openssh-server', 'unattended-upgrades', 'zenity', 'x11-xserver-utils', 'tigervnc-scraping-server')   # VNC immer (spaeter einschaltbar)
     if ($Cfg.RdpClient -eq 'remmina') { $pkgs += 'remmina', 'remmina-plugin-rdp' } else { $pkgs += 'freerdp3-x11' }
     $ai = (Get-Content -LiteralPath (Join-Path $SrcDir 'autoinstall\autoinstall.yaml') -Raw).
         Replace('@@SOURCE_ID@@', $SourceId).
@@ -1118,6 +1123,7 @@ function Write-TcDataFiles {
     Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Thin-Clients-Uebersicht.ps1') -Destination $wd -Force
     # Werkzeug fuer den Knopf RDP (die Uebersicht schickt es mit, auch an aeltere Geraete); LF wie alle Linux-Dateien
     Copy-TcLfFile -Source (Join-Path $SrcDir 'payload\scripts\thinclient-rdp.sh') -Destination (Join-Path $wd 'thinclient-rdp.sh')
+    Copy-TcLfFile -Source (Join-Path $SrcDir 'payload\scripts\thinclient-vnc.sh') -Destination (Join-Path $wd 'thinclient-vnc.sh')   # Knopf Bildschirm
     Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Thin-Clients-Uebersicht.cmd') -Destination $DataRoot -Force
     Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Stick-verwalten.cmd') -Destination $DataRoot -Force
     New-Item -ItemType Directory -Path (Join-Path $DataRoot 'reports') -Force | Out-Null
@@ -1222,6 +1228,7 @@ function Read-TcStickSettings {
         LockTerminal = & $bool 'TC_LOCK_TERMINAL' $true
         ReadOnlyMode = & $bool 'TC_READONLY' $false
         InstallUpdates = & $bool 'TC_INSTALL_UPDATES' $true   # Sticks vor v0.4.0 haben immer aktualisiert
+        VncEnabled = & $bool 'TC_VNC' $true; VncConsent = & $bool 'TC_VNC_CONSENT' $true   # fehlt (vor v0.4.3) -> an
         BuildId = $buildId; BuildDate = & $get 'TC_BUILD_DATE' ''
         BuilderVersion = & $get 'TC_BUILDER_VERSION' '?'; XubuntuVersion = & $get 'TC_XUBUNTU_VERSION' '?'
     }
@@ -1330,7 +1337,7 @@ function Dismount-TcBootPartition {
 }
 
 function Get-TcRequiredSrc {
-    @('autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh', 'payload\scripts\progress.sh', 'payload\scripts\thinclient-rdp.sh',
+    @('autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh', 'payload\scripts\progress.sh', 'payload\scripts\thinclient-rdp.sh', 'payload\scripts\thinclient-vnc.sh',
       'windows\Thin-Clients-Uebersicht.ps1', 'windows\Thin-Clients-Uebersicht.cmd', 'windows\Stick-verwalten.cmd')
 }
 
@@ -1829,6 +1836,21 @@ function Get-TcRdpConnText {
     "$($Conn.Nr) $(Get-TcRdpConnLabel $Conn): $($Conn.Server)  Domaene: $(if ($Conn.Domain) { $Conn.Domain } else { '(keine)' })  Anmeldung: $l  Zertifikat: $(if ($Conn.CertIgnore) { 'NICHT geprueft' } else { 'geprueft' })"
 }
 
+function Test-TcFlagOn {
+    <# Wie Test-TcFlag, aber Standard AN: fehlt der Schalter oder ist er leer, gilt $true (Fernwartung, v0.4.3). #>
+    param($Cfg, [string]$Name)
+    $prop = $Cfg.PSObject.Properties[$Name]
+    if (-not $prop -or $null -eq $prop.Value -or ($prop.Value -is [string] -and $prop.Value -eq '')) { return $true }
+    return (Test-TcFlag $Cfg $Name)
+}
+
+function Get-TcVncText {
+    param($Cfg)
+    if (-not (Test-TcFlagOn $Cfg 'VncEnabled')) { return 'AUS' }
+    if (Test-TcFlagOn $Cfg 'VncConsent') { return 'an - Bildschirm per VNC ueber SSH, Benutzer muss jedes Mal zustimmen' }
+    return 'an - OHNE Rueckfrage beim Benutzer (nur ein Hinweis am Bildschirm)'
+}
+
 function Test-TcFlag {
     <# $true nur, wenn der Schalter $Name ausdruecklich gesetzt ist (Standard: aus). #>
     param($Cfg, [string]$Name)
@@ -2013,7 +2035,13 @@ function Show-TcGui {
     $chkUpd.Location = New-Object Drawing.Point(20, $y); $chkUpd.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkUpd); $y += 24
     $chkReadOnly = New-Object Windows.Forms.CheckBox; $chkReadOnly.Checked = $false
     $chkReadOnly.Text = 'Nur-Lesen-Modus: Änderungen am Thin Client sind nach jedem Neustart weg (keine automatischen Updates!)'
-    $chkReadOnly.Location = New-Object Drawing.Point(20, $y); $chkReadOnly.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkReadOnly); $y += 32
+    $chkReadOnly.Location = New-Object Drawing.Point(20, $y); $chkReadOnly.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkReadOnly); $y += 24
+    $chkVnc = New-Object Windows.Forms.CheckBox; $chkVnc.Checked = $true
+    $chkVnc.Text = 'Fernwartung: Bildschirm über die Übersichtsseite ansehen und bedienen (VNC, nur über SSH)'
+    $chkVnc.Location = New-Object Drawing.Point(20, $y); $chkVnc.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkVnc); $y += 24
+    $chkVncAsk = New-Object Windows.Forms.CheckBox; $chkVncAsk.Checked = $true
+    $chkVncAsk.Text = 'Benutzer am Thin Client muss jedes Mal zustimmen (empfohlen)'
+    $chkVncAsk.Location = New-Object Drawing.Point(40, $y); $chkVncAsk.Size = New-Object Drawing.Size(740, 22); $form.Controls.Add($chkVncAsk); $y += 32
 
     # --- Fortschritt + Log ---
     $btnBuild = New-Object Windows.Forms.Button; $btnBuild.Text = 'Stick erstellen'; $btnBuild.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
@@ -2103,6 +2131,7 @@ function Show-TcGui {
         $script:TcConnIdx = 0; & $loadConn; & $connItems
         $chkCisco.Checked = [bool]$s.CiscoEnabled; $tbVpn.Text = $s.VpnAddress; $tbPkg.Text = $s.CiscoPackage; $tbProf.Text = $s.CiscoProfile
         $chkProtect.Checked = [bool]$s.ProtectInstalled; $chkTerm.Checked = [bool]$s.LockTerminal; $chkReadOnly.Checked = [bool]$s.ReadOnlyMode; $chkUpd.Checked = [bool]$s.InstallUpdates
+        $script:TcVncQuiet = $true; $chkVnc.Checked = Test-TcFlagOn $s 'VncEnabled'; $chkVncAsk.Checked = Test-TcFlagOn $s 'VncConsent'; $script:TcVncQuiet = $false
         $lblPwHdr.Text = '3. Passwörter (leer lassen = bisheriges Passwort bleibt; neu: mind. 8 Zeichen)'
     }
     if ($Stick) { & $prefill $Stick.Settings } else { & $connItems }
@@ -2122,6 +2151,15 @@ function Show-TcGui {
     }
     $cbLogin.Add_SelectedIndexChanged($loginToggle); $cbClient.Add_SelectedIndexChanged($loginToggle); & $loginToggle
     # Zertifikat nicht pruefen: beim Anhaken einmal deutlich warnen
+    $script:TcVncQuiet = $false
+    $chkVnc.Add_CheckedChanged({ $chkVncAsk.Enabled = $chkVnc.Checked }); $chkVncAsk.Enabled = $chkVnc.Checked   # auch nach dem Vorbelegen
+    $chkVncAsk.Add_CheckedChanged({
+        if (-not $chkVncAsk.Checked -and -not $script:TcVncQuiet) {
+            [void][Windows.Forms.MessageBox]::Show(("Ohne Zustimmung kann jeder mit dem SSH-Schlüssel und dem Passwort von admin den Bildschirm " +
+                    "ansehen und bedienen, ohne dass der Benutzer gefragt wird. Am Thin Client erscheint nur ein Hinweis.`n`n" +
+                    "Nur verwenden, wenn die Benutzer darüber informiert sind (Datenschutz, ggf. Betriebsrat)."), 'Achtung: Fernwartung ohne Zustimmung', 'OK', 'Warning')
+        }
+    })
     $chkCertIgnore.Add_CheckedChanged({
         if ($chkCertIgnore.Checked -and -not $script:TcCertQuiet) {
             [void][Windows.Forms.MessageBox]::Show(("Ohne Zertifikatsprüfung merkt der Thin Client nicht, wenn sich ein anderes Gerät " +
@@ -2193,6 +2231,7 @@ function Show-TcGui {
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
             ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked; InstallUpdates = $chkUpd.Checked
+            VncEnabled = $chkVnc.Checked; VncConsent = $chkVncAsk.Checked
         }
         Merge-TcKeptSecrets -Cfg $cfg -Keep $script:TcKeep
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }
@@ -2317,8 +2356,8 @@ function Show-TcManageGui {
         if (-not $s) { $lblInfo.Text = 'Kein Thin-Client-Stick gefunden. Stick einstecken und "Neu suchen" klicken.'; return }
         $c = $s.Settings
         $lblInfo.Text = ("Stick-Build {0} vom {1}: Xubuntu {2}, geschrieben mit Version v{3} (dieses Programm: v{4})`n" +
-            "RDP-Server {5} ({6}) - {7}`nCisco VPN: {8}; Nur-Lesen: {9}; Geräte in reports: {10}") -f $c.BuildId, $c.BuildDate, $c.XubuntuVersion, $c.BuilderVersion, (Get-TcVersion),
-            ($c.RdpServer + $(if (@(Get-TcRdpExtra $c).Count) { " und $(@(Get-TcRdpExtra $c).Count) weitere Verbindung(en)" })), $c.RdpClient, (Get-TcRdpLoginText $c), $(if ($c.CiscoEnabled) { 'ja' } else { 'nein' }), $(if ($c.ReadOnlyMode) { 'EIN' } else { 'aus' }), $s.Reports
+            "RDP-Server {5} ({6}) - {7}`nCisco VPN: {8}; Nur-Lesen: {9}; Fernwartung: {11}; Geräte in reports: {10}") -f $c.BuildId, $c.BuildDate, $c.XubuntuVersion, $c.BuilderVersion, (Get-TcVersion),
+            ($c.RdpServer + $(if (@(Get-TcRdpExtra $c).Count) { " und $(@(Get-TcRdpExtra $c).Count) weitere Verbindung(en)" })), $c.RdpClient, (Get-TcRdpLoginText $c), $(if ($c.CiscoEnabled) { 'ja' } else { 'nein' }), $(if ($c.ReadOnlyMode) { 'EIN' } else { 'aus' }), $s.Reports, $(if (-not (Test-TcFlagOn $c 'VncEnabled')) { 'aus' } elseif (Test-TcFlagOn $c 'VncConsent') { 'an, mit Zustimmung' } else { 'an, OHNE Zustimmung' })
     }
     $load = {
         $keepRoot = $(if (& $cur) { (& $cur).DataRoot } elseif ($DataRoot) { ConvertTo-TcDataRoot $DataRoot } else { '' })

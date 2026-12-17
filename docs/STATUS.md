@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seite, Hauptbild)
+Letzte Aktualisierung: 2026-12-17 (v0.4.3 Fernwartung)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -603,3 +603,14 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Am Gerät nach der Korrektur bestätigt. Bild docs/bilder/test-nurlesen-gemerkt.png (IP/Benutzer ersetzt).
   Test-Stick zurückgesetzt (Original-Admin-Hash geprüft, 1 Verbindung, Nur-Lesen aus), Testpasswort gelöscht,
   VMs gestoppt. Nächster Schritt: VNC.
+- **Fernwartung (VNC) umgesetzt, v0.4.3 (2026-12-17):** Auftraggeber: „VNC standardmäßig an und Nutzer muss
+  zustimmen auch standardmäßig an aber alles wählbar und im Nachhinein änderbar über die Verwaltung“.
+  Neu: src/payload/scripts/thinclient-vnc.sh (status/on/off/consent/session; X0tigervnc aus
+  tigervnc-scraping-server nur auf 127.0.0.1, ohne VNC-Passwort, nur je Sitzung; Zustimmung per zenity 60 s,
+  Hinweis per zenity-Benachrichtigung, Protokoll logger -t thinclient-vnc). conf TC_VNC/TC_VNC_CONSENT (fehlt =
+  an), Builder-GUI zwei Haken, Stick verwalten, Paket immer installiert, late.sh installiert Werkzeug + Report-Zeile.
+  Übersicht: Knopf „Bildschirm“ (Aktion screen): ssh -L <freier Port>:127.0.0.1:5900, Wächter startet den
+  TigerVNC-Viewer 1.16.2 sobald „RFB “ antwortet; Viewer wird von SourceForge geladen, SHA-256 fest
+  (58396D99…FAD9, Authenticode gültig). Tests: test-vnc.sh 53, late-sim (4 Fälle), StickVerwalten, Uebersicht.
+  **Am Gerät noch nicht getestet** (nachreichen): Zustimmungsfenster und Hinweis über Vollbild-FreeRDP,
+  Viewer-Verbindung, Ende beim Schließen, Nachinstallation auf v0.4.2-Gerät.

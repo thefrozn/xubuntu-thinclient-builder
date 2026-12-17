@@ -19,7 +19,7 @@ src/windows/                     Thin-Clients-Uebersicht.cmd/.ps1 (Übersichtsse
                                  .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII),
                                  Stick-verwalten.cmd (→ TCDATA, startet TCDATA\builder\ mit -Manage)
 tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-StickVerwalten.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
-                                 test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh,
+                                 test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh, test-vnc.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
                                  Fehlerbehebung, Sicherheit, VM-Test
@@ -323,6 +323,24 @@ siehe STATUS.md.
   `/etc/grub.d` genauso wie GRUB unter UEFI; `boot-efi.mount` gibt es dort nicht, der Drop-in dafür
   wird von systemd ignoriert. Die Terminal-Sperre hängt nicht vom Bootmodus ab.
 - Die Maschinen-ID wird vorab fest erzeugt, sonst wäre jeder Start ein „erster Start“.
+
+## Fernwartung (VNC, ab v0.4.3, Standard an mit Zustimmung)
+- Paket `tigervnc-scraping-server` (universe) wird immer installiert, damit sich die Fernwartung später
+  ohne Internet einschalten lässt. `X0tigervnc` überträgt die vorhandene X-Sitzung `:0` (Kiosk läuft
+  unter X11), es startet keinen eigenen Desktop.
+- Schalter `TC_VNC` / `TC_VNC_CONSENT` in `thinclient.conf` (fehlen sie, gilt beides als an).
+  `thinclient-vnc` (`src/payload/scripts/thinclient-vnc.sh` → `/usr/local/sbin/thinclient-vnc`) setzt sie,
+  im Nur-Lesen-Modus auch auf der Platte (wie `thinclient-rdp`).
+- Kein Dienst: `thinclient-vnc session` startet den Server nur für eine Sitzung, als `user` mit dessen
+  `.Xauthority`, nur auf `127.0.0.1`, ohne VNC-Passwort (`-SecurityTypes None`), mit
+  `-MaxDisconnectionTime 60`. Zustimmung per zenity (60 s), Hinweis per zenity-Benachrichtigung,
+  Protokoll per `logger -t thinclient-vnc`. Enter, Ende von SSH oder Ende des Servers beendet alles.
+- Windows: Knopf **Bildschirm** → `ssh -L <freier Port>:127.0.0.1:5900` mit eingebettetem
+  `thinclient-vnc`. Ein unsichtbarer Wächter wartet auf die VNC-Begrüßung (`RFB `) am lokalen Port und
+  startet dann den TigerVNC-Viewer. Der Viewer liegt nicht im Repository und nicht auf dem Stick
+  (Lizenz/Größe); er wird beim ersten Gebrauch geladen und gegen eine feste SHA-256 geprüft.
+- Verworfen: x11vnc (älter, weniger gepflegt), VNC-Passwort (wäre ein weiteres Geheimnis auf Stick und
+  Gerät, ohne Mehrwert gegenüber dem SSH-Tunnel), dauerhaft laufender Dienst.
 
 ## Sicherheitsentscheidungen
 - `known_hosts` mit dem echten Host-Key wird in den Report-Ordner geschrieben. `connect.cmd` nutzt

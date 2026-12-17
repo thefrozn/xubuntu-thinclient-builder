@@ -234,6 +234,35 @@ try {
         $o7 = & $runMulti "x`n0`n" $kf
         Check 'RDP-Mehrere: letzte Verbindung nicht loeschbar' ($o7 -match 'letzte Verbindung kann nicht') $o7
     }
+    # --- Fernwartung (Knopf Bildschirm, ab v0.4.3) ---
+    Copy-Item (Join-Path $root 'src\payload\scripts\thinclient-vnc.sh') (Join-Path $sd 'scripts\thinclient-vnc.sh')
+    $vsc = Get-TcVncScript -Dir (Join-Path $sd 'windows')
+    $vemb = [regex]::Match($vsc, "echo '([A-Za-z0-9+/=]*)' \| base64 -d").Groups[1].Value
+    Check 'VNC-Skript: thinclient-vnc eingebettet (LF, unveraendert)' ($vemb -and [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($vemb)) -eq (([IO.File]::ReadAllText((Join-Path $root 'src\payload\scripts\thinclient-vnc.sh'))) -replace "`r", ''))
+    Check 'VNC-Skript: Menue mit Bildschirm, ein/aus, Zustimmung; Warnung vor Abschalten der Zustimmung' ($vsc -match 'session 5900' -and $vsc -match '" on' -and $vsc -match 'consent off' -and $vsc -match 'ACHTUNG: Ohne Zustimmung')
+    Check 'VNC-Skript: fehlender Server -> Installation nur ohne Nur-Lesen' ($vsc -match 'tigervnc-scraping-server' -and $vsc -match 'Nur-Lesen-Modus ist an: erst ausschalten')
+    $vcmd = New-TcRemoteCommand $vsc
+    Check 'VNC-Skript: ssh-Befehl kurz genug und entpackbar' ($vcmd.Length -lt 20000 -and (& $unz $vcmd) -eq ($vsc -replace "`r`n", "`n")) "$($vcmd.Length) Zeichen"
+    if ($bash) {
+        $tf4 = Join-Path $w 'vnc.sh'; [IO.File]::WriteAllText($tf4, ($vsc -replace "`r`n", "`n"))
+        & $bash -n ($tf4 -replace '\\', '/') 2>&1 | Out-Null
+        Check 'VNC-Skript: bash -n ohne Fehler' ($LASTEXITCODE -eq 0)
+    }
+    Remove-Item $dry -ErrorAction SilentlyContinue
+    Invoke-TcRun -Action screen -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address '127.0.0.1' *> $null
+    $sl5 = Get-Content $dry -Raw
+    Check 'Bildschirm: Tunnel nur zu 127.0.0.1:5900, freier lokaler Port, Waechter' ($sl5 -match '\| -L \| (\d+):127\.0\.0\.1:5900 \|' -and $sl5 -match "WATCH port=$($Matches[1])") $sl5
+    Check 'Bildschirm: Host-Schluessel geprueft, ssh-Meldungen der Versuche unterdrueckt, Abbruch bei belegtem Port' ($sl5 -match 'StrictHostKeyChecking=yes' -and $sl5 -match 'LogLevel=FATAL' -and $sl5 -match 'ExitOnForwardFailure=yes' -and $sl5 -match '\| -t \| admin@127\.0\.0\.1 \|')
+    Check 'Bildschirm: Waechter-Skript startet Viewer nur nach RFB-Antwort, endet mit dem Fenster' ($script:VncWatch -match "'RFB '" -and $script:VncWatch -match 'Get-Process -Id @@PARENT@@' -and $script:VncWatch -match "127\.0\.0\.1::@@PORT@@")
+    $wp = Get-TcFreePort; Check 'Freier Port ist ein lokaler Port' ($wp -gt 1024 -and $wp -lt 65536)
+    # Viewer: Pruefsumme (ohne Download: Datei liegt schon im Cache)
+    $vd = Join-Path $w 'viewer'; New-Item -ItemType Directory $vd -Force | Out-Null
+    $vf = Join-Path $vd $script:VncViewer.Name; [IO.File]::WriteAllText($vf, 'kein echter viewer')
+    $good = (Get-FileHash $vf -Algorithm SHA256).Hash
+    Check 'Viewer: passende Pruefsumme -> Pfad' ((Get-TcVncViewer -CacheDir $vd -Url 'http://127.0.0.1:1/x' -Sha256 $good) -eq $vf)
+    $vbad = $false; try { Get-TcVncViewer -CacheDir $vd -Url 'http://127.0.0.1:1/x' -Sha256 ('0' * 64) | Out-Null } catch { $vbad = $_.Exception.Message -like '*Pruefsumme falsch*' }
+    Check 'Viewer: falsche Pruefsumme -> Fehler und Datei geloescht' ($vbad -and -not (Test-Path $vf))
+    Check 'Viewer: feste Version mit SHA-256 und Download von SourceForge (https)' ($script:VncViewer.Sha256 -match '^[0-9A-F]{64}$' -and $script:VncViewer.Url -like 'https://sourceforge.net/projects/tigervnc/files/stable/*' -and $script:VncViewer.Name -like 'vncviewer64-*.exe')
     $bad = $false; try { Invoke-TcRun -Action connect -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address 'x;rm -rf /' *> $null } catch { $bad = $true }
     Check 'SSH: Adresse mit Sonderzeichen abgelehnt' $bad
 

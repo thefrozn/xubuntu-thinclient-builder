@@ -262,6 +262,8 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
 - `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert) und die
   RDP-Werkzeuge am Gerät (`thinclient-rdpcert`, `thinclient-rdp`, auch im Nur-Lesen-Modus),
   dazu mehrere Verbindungen mit Auswahlliste.
+- `tests/test-vnc.sh`: Fernwartung am Gerät (`thinclient-vnc`: Schalter, Zustimmung, Server nur auf
+  127.0.0.1, Ende der Sitzung), mit Attrappen für zenity und den VNC-Server.
 - `tests/Test-StickVerwalten.ps1`: Stick verwalten (Einstellungen lesen und schreiben, Passwörter
   behalten, Sicherung verschlüsseln und prüfen, Aktualisieren nur mit Prüfsumme).
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.

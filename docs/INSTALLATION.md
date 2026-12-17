@@ -82,6 +82,8 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen. |
    | **Updates schon bei der Installation einspielen** | ohne Haken (Standard) geht die Installation ca. 7 Minuten schneller; die Updates kommen danach über die Übersicht (Knopf „Updates“), bei Geräten ohne Nur-Lesen-Modus die Sicherheitsupdates auch von selbst. **Mit Nur-Lesen-Modus** anhaken oder direkt nach der Installation „Updates“ klicken, sonst fehlen Sicherheitsupdates. |
    | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Ausgangszustand herstellen soll. **Dann gibt es keine automatischen Updates.** Siehe [Handbuch](HANDBUCH.md#nur-lesen-modus). |
+   | **Fernwartung** | angehakt (Standard): Du kannst über die Übersicht (Knopf „Bildschirm“) den Bildschirm des Thin Clients ansehen und bedienen. Siehe [Handbuch](HANDBUCH.md#fernwartung-bildschirm-ansehen). |
+   | **Benutzer muss jedes Mal zustimmen** | angehakt lassen (Standard). Ohne Haken kann der Bildschirm ohne Rückfrage angesehen werden; der Benutzer sieht dann nur einen Hinweis. |
 
 6. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
    BIOS-Geräte (ca. 12 MB) herunter und prüft beide Dateien. Am Ende erscheint die **„Zusammenfassung“**.

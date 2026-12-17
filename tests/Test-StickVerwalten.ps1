@@ -112,6 +112,22 @@ try {
     Check 'Mehrere: vom Stick gelesen (rdp-autologin-2)' ((@(Get-TcRdpExtra (Read-TcStickSettings $md)))[0].RdpPasswordB64 -eq 'QUJD')
     Check 'Mehrere: Zusammenfassung nennt 3 Verbindungen und Verbindung 2' ((Get-TcSettingsText $c) -match 'Verbindungen:  3' -and (Get-TcSettingsText $c) -match '2 Lager Halle 3: 192\.0\.2\.20:3390')
     Check 'Eine Verbindung: Zusammenfassung ohne Zeile Verbindungen' ((Get-TcSettingsText (New-Cfg @{})) -notmatch 'Verbindungen:')
+
+    # --- 3c. Fernwartung (VNC, ab v0.4.3): Standard an, mit Zustimmung; alles umschaltbar ---------
+    $vt = { param($o) New-TcConfText -Cfg (New-Cfg $o) -BuildId 'b' -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 }
+    $v0 = & $vt @{}
+    Check 'VNC: ohne Angabe an, mit Zustimmung (conf)' ($v0 -match "(?m)^TC_VNC='true'$" -and $v0 -match "(?m)^TC_VNC_CONSENT='true'$")
+    $v1 = & $vt @{ VncEnabled = $false; VncConsent = $false }
+    Check 'VNC: aus und ohne Zustimmung (conf)' ($v1 -match "(?m)^TC_VNC='false'$" -and $v1 -match "(?m)^TC_VNC_CONSENT='false'$")
+    Check 'VNC: Text "false" aus JSON gilt als aus' ((& $vt @{ VncEnabled = 'false' }) -match "(?m)^TC_VNC='false'$")
+    $sv = Read-TcStickSettings -DataRoot $work -ConfText $v1 -RdpB64 ''
+    Check 'VNC: Einstellungen hin und zurueck (aus/ohne Zustimmung)' ((-not $sv.VncEnabled) -and (-not $sv.VncConsent))
+    $so = Read-TcStickSettings -DataRoot $work -ConfText $old -RdpB64 ''
+    Check 'VNC: alter Stick ohne Schluessel -> an, mit Zustimmung' ($so.VncEnabled -and $so.VncConsent)
+    Check 'VNC: Zusammenfassung Standard' ((Get-TcSettingsText (New-Cfg @{})) -match 'Fernwartung:   an - .*jedes Mal zustimmen')
+    Check 'VNC: Zusammenfassung aus' ((Get-TcSettingsText (New-Cfg @{ VncEnabled = $false })) -match 'Fernwartung:   AUS')
+    Check 'VNC: Zusammenfassung ohne Zustimmung warnt' ((Get-TcSettingsText (New-Cfg @{ VncConsent = $false })) -match 'OHNE Rueckfrage')
+    Check 'VNC: Test-TcFlagOn leer/fehlend -> an' ((Test-TcFlagOn ([pscustomobject]@{ X = '' }) 'X') -and (Test-TcFlagOn ([pscustomobject]@{}) 'VncEnabled') -and -not (Test-TcFlagOn ([pscustomobject]@{ X = $false }) 'X'))
     $bad = { param($o) $x = [pscustomobject]@{ RdpName = ''; RdpServer = '192.0.2.20'; RdpDomain = ''; RdpLogin = 'manual'; RdpUser = ''; RdpPassword = ''; RdpPasswordB64 = ''; RdpCertIgnore = $false }; foreach ($k in $o.Keys) { $x.$k = $o[$k] }; (Test-TcConfig (New-Cfg @{ RdpExtra = @($x) })) -join '; ' }
     Check 'Mehrere: Server 2 ungueltig -> Meldung mit Nummer' ((& $bad @{ RdpServer = 'x;y' }) -like '*Verbindung 2: RDP-Server ungueltig*')
     Check 'Mehrere: Name mit | -> Meldung' ((& $bad @{ RdpName = 'a|b' }) -like '*Verbindung 2: Name ungueltig*')
@@ -147,6 +163,7 @@ try {
     Check 'Boot: md5sum.txt ohne grub.cfg, Rest bleibt' ($md5 -notmatch 'grub\.cfg' -and $md5 -match 'casper/vmlinuz')
     Check 'Boot: tcbios\grub\grub.cfg neu geschrieben' ([IO.File]::ReadAllText((Join-Path $boot 'tcbios\grub\grub.cfg')) -eq ([IO.File]::ReadAllText((Join-Path $root 'src\grub\grub-bios.cfg')) -replace "`r`n", "`n"))
     $null = Write-TcBootFiles -BootRoot $boot -SrcDir (Join-Path $root 'src') -Cfg (New-Cfg @{}) -BuildId '20261217-101010-abcdef' -SourceId 'xubuntu-desktop' -AdminHash $h1
+    Check 'Boot: VNC-Server immer in der Paketliste (auch mit Remmina)' ($ai -match '(?m)^\s+- tigervnc-scraping-server$')
     Check 'Boot: zweiter Lauf FreeRDP + Schutz 1' ([IO.File]::ReadAllText((Join-Path $boot 'autoinstall.yaml')) -match 'freerdp3-x11' -and [IO.File]::ReadAllText((Join-Path $boot 'boot\grub\grub.cfg')) -match 'set tc_protect=1')
 
     # --- 5. Daten-Partition schreiben (alter Stick mit Altlasten) ----------------------------
@@ -161,6 +178,7 @@ try {
     $cfgC = New-Cfg @{ CiscoEnabled = $true; VpnAddress = 'vpn.example.com'; CiscoPackage = (Join-Path $ext 'paket-1.tar.gz'); CiscoProfile = (Join-Path $ext 'profil.xml') }
     Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $cfgC -BuildId '20261217-101010-abcdef' -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 $null -AutoinstallText $ai
     Check 'Daten: veraltetes Skript entfernt, late.sh da (LF)' (-not (Test-Path (Join-Path $data 'payload\scripts\thinclient-veraltet.sh')) -and (Test-Path (Join-Path $data 'payload\scripts\late.sh')) -and [IO.File]::ReadAllText((Join-Path $data 'payload\scripts\late.sh')) -notmatch "`r")
+    Check 'Daten: thinclient-vnc.sh neben der Uebersicht (LF, fuer den Knopf Bildschirm)' ((Test-Path (Join-Path $data 'payload\windows\thinclient-vnc.sh')) -and [IO.File]::ReadAllText((Join-Path $data 'payload\windows\thinclient-vnc.sh')) -notmatch "`r")
     Check 'Daten: reports\ unberuehrt (Schluessel + Log)' ((Get-Content (Join-Path $data 'reports\geraet-1\admin_ed25519')) -eq 'SCHLUESSEL' -and (Test-Path (Join-Path $data 'reports\geraet-1\logs\install.log')))
     Check 'Daten: rdp-autologin geloescht (keine Auto-Anmeldung mehr)' (-not (Test-Path (Join-Path $data 'autoinstall\rdp-autologin')))
     Check 'Daten: Cisco-Dateien kopiert' ((Test-Path (Join-Path $data 'payload\cisco\paket-1.tar.gz')) -and (Test-Path (Join-Path $data 'payload\cisco\profil.xml')))
