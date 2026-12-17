@@ -588,4 +588,4 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Verbindung 2 ohne Dialog in Windows, nach Abmelden Liste wieder, Verbindung 1 Anmeldedialog mit Namen im
   Titel, Abbrechen → Liste. Screenshot docs/bilder/test-auswahlliste.png (IP ersetzt). VMs gestoppt.
   Nicht am Gerät getestet: Nur-Lesen mit mehreren Verbindungen, Knopf RDP mit w/n/x.
-  **Hinweis:** Test-Stick steht jetzt auf 2 Verbindungen (inkl. rdp-autologin-2 mit Testpasswort).
+  Test-Stick danach wieder auf 1 Verbindung (Benutzername merken), rdp-autologin-2 gelöscht.
