@@ -345,7 +345,7 @@ RD_SH="$ROOT/src/payload/scripts/thinclient-rdp.sh"
 RD="$W/rd"; mkdir -p "$RD/base/etc/thinclient" "$RD/etc"
 printf "TC_CISCO_ENABLED=false\nTC_RDP_SERVER=alt.firma.local\nTC_RDP_DOMAIN=FIRMA\nTC_RDP_CLIENT=freerdp\nTC_RDP_LOGIN=remember\nTC_RDP_USER=''\nTC_RDP_CERT_IGNORE=false\n" > "$RD/tc.conf"
 echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$RD/cmdline"
-rdrun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
+rdrun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
 rdval() { ( set -a; . "$RD/tc.conf"; eval "printf '%s' \"\$$1\"" ); }
 rdrun status; has "status: Server"                 "RDP-Server    : alt.firma.local" "$RD/out"
 has   "status: gemerkt"                          "Benutzername wird gemerkt" "$RD/out"
@@ -361,14 +361,14 @@ has   "auto: Warnung"                            "ACHTUNG: Mit automatischer Anm
 has   "auto ohne Passwort: Hinweis"              "kein Passwort" "$RD/out"
 rdrun set client remmina; check "Remmina bei auto abgelehnt" 1 $?
 rdrun set login falsch; check "falsche Anmeldeart abgelehnt" 1 $?
-printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1
+printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1
 check "Passwort gespeichert (Base64)" "GeheimesPw1" "$(base64 -d "$RD/pw")"
 hasnt "Passwort nicht in der Ausgabe"            "GeheimesPw1" "$RD/out"
 hasnt "Passwort nicht in der conf"               "GeheimesPw1" "$RD/tc.conf"
 has   "status: Passwort gespeichert"             "Passwort      : gespeichert" "$RD/out"
-printf 'GeheimesPw1\nAnderesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "verschiedene Eingaben -> Exit 1" 1 $?
+printf 'GeheimesPw1\nAnderesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "verschiedene Eingaben -> Exit 1" 1 $?
 check "altes Passwort bleibt" "GeheimesPw1" "$(base64 -d "$RD/pw")"
-printf 'kurz\nkurz\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "zu kurz -> Exit 1" 1 $?
+printf 'kurz\nkurz\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "zu kurz -> Exit 1" 1 $?
 rdrun set cert ignore; check "Zertifikat nicht pruefen" true "$(rdval TC_RDP_CERT_IGNORE)"
 has   "cert ignore: Warnung"                     "Man-in-the-Middle" "$RD/out"
 rdrun password-remove; [ ! -e "$RD/pw" ] && ok "Passwort geloescht" || bad "Passwortdatei noch da"
@@ -380,13 +380,13 @@ bash "$RD_SH" set server x > "$RD/out" 2>&1; [ $? = 1 ] && grep -q "sudo" "$RD/o
 # Nur-Lesen-Modus: echte Platte (BASE) wird mit geaendert
 echo "BOOT_IMAGE=/vmlinuz ro rd.overlay=tmpfs:size=50%" > "$RD/cmdline"
 mkdir -p "$(dirname "$RD/base$RD/tc.conf")"; cp "$RD/tc.conf" "$RD/base$RD/tc.conf"
-rorun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
+rorun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
 rorun set server ro.firma.local; check "Nur-Lesen: Exit 0" 0 $?
 check "Nur-Lesen: laufendes System geaendert" "ro.firma.local" "$(rdval TC_RDP_SERVER)"
 has   "Nur-Lesen: echte Platte geaendert"        "TC_RDP_SERVER=ro.firma.local" "$RD/base$RD/tc.conf"
 check "Nur-Lesen: Platte rw und wieder ro" "remount,rw remount,ro" "$(tr '\n' ' ' < "$RD/base.mounts" | sed 's/ $//')"
 has   "Nur-Lesen: Hinweis"                       "bleibt nach dem Neustart" "$RD/out"
-printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" password > "$RD/out" 2>&1
+printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" password > "$RD/out" 2>&1
 check "Nur-Lesen: Passwort auch auf der Platte" "GeheimesPw1" "$(base64 -d "$RD/base$RD/pw" 2>/dev/null)"
 rorun password-remove
 [ ! -e "$RD/base$RD/pw" ] && [ ! -e "$RD/pw" ] && ok "Nur-Lesen: Passwort beidseitig geloescht" || bad "Passwort noch vorhanden"
@@ -407,7 +407,7 @@ rdrun list; has "list: Verbindung 2" "2  Lager  (192.0.2.20)" "$RD/out"
 rdrun -n 2 set domain LAGER; check "-n 2 set domain" LAGER "$(rdval TC_RDP2_DOMAIN)"
 check "Verbindung 1 unveraendert" FIRMA "$(rdval TC_RDP_DOMAIN)"
 rdrun -n 2 set user max2; rdrun -n 2 set login auto; check "-n 2 login auto" auto "$(rdval TC_RDP2_LOGIN)"
-printf 'ZweitesPw22\nZweitesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" -n 2 password > "$RD/out" 2>&1
+printf 'ZweitesPw22\nZweitesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_USERFILE="$RD/ub" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" -n 2 password > "$RD/out" 2>&1
 check "-n 2 password -> pw-2" "ZweitesPw22" "$(base64 -d "$RD/pw-2" 2>/dev/null)"
 [ ! -e "$RD/pw" ] && ok "Passwort von Verbindung 1 nicht angelegt" || bad "pw (Verbindung 1) angelegt"
 has   "-n 2 status: Kopfzeile" "Verbindung    : 2 von 2 - Lager" "$RD/out"
@@ -417,7 +417,11 @@ rdrun -n 2 set name 'Lager Halle 3'; check "Name mit Leerzeichen" 'Lager Halle 3
 rdrun set name Buero; check "Name Verbindung 1" Buero "$(rdval TC_RDP_NAME)"
 rdrun add 192.0.2.30; check "dritte Verbindung ohne Name" 3 "$(rdval TC_RDP_COUNT)"
 rdrun list; has "list: Standardname Verbindung 3" "3  Verbindung 3  (192.0.2.30)" "$RD/out"
+echo alt1 > "$RD/ub"; echo max3 > "$RD/ub-3"   # gemerkte Benutzer: Verbindung 1 und 3, Verbindung 2 keiner
 rdrun -n 1 remove; check "remove 1: Exit 0" 0 $?
+[ ! -e "$RD/ub" ] && ok "remove 1: gemerkter Benutzer von 1 weg (2 hatte keinen)" || bad "ub noch da: $(cat "$RD/ub")"
+check "remove 1: gemerkter Benutzer von 3 rueckt nach 2" max3 "$(cat "$RD/ub-2" 2>/dev/null)"
+[ ! -e "$RD/ub-3" ] && ok "remove 1: ub-3 weg" || bad "ub-3 noch da"
 check "remove 1: Anzahl 2" 2 "$(rdval TC_RDP_COUNT)"
 check "remove 1: Verbindung 2 rueckt auf (Server)" 192.0.2.20 "$(rdval TC_RDP_SERVER)"
 check "remove 1: ... Name" 'Lager Halle 3' "$(rdval TC_RDP_NAME)"
@@ -430,6 +434,9 @@ rdrun -n 2 remove; check "remove 2: Anzahl 1" 1 "$(rdval TC_RDP_COUNT)"
 has   "remove: Hinweis Liste entfaellt" "Auswahlliste entfaellt" "$RD/out"
 rdrun -n 1 remove; check "letzte Verbindung nicht loeschbar" 1 $?
 rdrun -n 1 set login fixed
+echo fremd > "$RD/ub-2"; rdrun add 192.0.2.2; check "add: Exit 0" 0 $?
+[ ! -e "$RD/ub-2" ] && ok "add: alter gemerkter Benutzer der neuen Nummer geloescht" || bad "ub-2 noch da"
+rdrun -n 2 remove
 for i in 2 3 4 5 6 7 8 9; do rdrun add "192.0.2.$i"; done
 check "9 Verbindungen moeglich" 9 "$(rdval TC_RDP_COUNT)"
 rdrun add 192.0.2.99; check "10. Verbindung abgelehnt" 1 $?
@@ -440,7 +447,9 @@ echo "BOOT_IMAGE=/vmlinuz ro rd.overlay=tmpfs:size=50%" > "$RD/cmdline"; cp "$RD
 rorun add 192.0.2.40 Halle; check "Nur-Lesen: add Exit 0" 0 $?
 has   "Nur-Lesen: Verbindung 2 auf der Platte" "TC_RDP2_SERVER=192.0.2.40" "$RD/base$RD/tc.conf"
 has   "Nur-Lesen: Anzahl auf der Platte" "TC_RDP_COUNT=2" "$RD/base$RD/tc.conf"
+mkdir -p "$(dirname "$RD/base$RD/ub")"; echo halle > "$RD/ub-2"; echo halle > "$RD/base$RD/ub-2"
 rorun -n 2 remove; has "Nur-Lesen: remove auf der Platte" "TC_RDP_COUNT=1" "$RD/base$RD/tc.conf"
+[ ! -e "$RD/ub-2" ] && [ ! -e "$RD/base$RD/ub-2" ] && ok "Nur-Lesen: gemerkter Benutzer auch auf der Platte geloescht" || bad "ub-2 noch da"
 echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$RD/cmdline"
 
 echo "--- Kiosk: mehrere Verbindungen, Auswahlliste ---"

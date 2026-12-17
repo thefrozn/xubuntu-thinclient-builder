@@ -215,10 +215,27 @@ ist v0.3.2 noch nicht getestet.
   - In Windows abgemeldet → die Liste erscheint wieder.
   - „Windows (eingeben)“ → Anmeldedialog mit dem Namen der Verbindung im Titel.
   - **Abbrechen** im Anmeldedialog → zurück zur Liste.
-- Nicht am Gerät getestet (nur automatische Tests): Nur-Lesen-Modus mit mehreren Verbindungen und
-  der Knopf **RDP** der Übersicht mit `w`/`n`/`x`.
-
 ![Auswahlliste mit zwei RDP-Verbindungen (Server-Adresse durch Platzhalter ersetzt)](bilder/test-auswahlliste.png)
+
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA · mehrere RDP-Verbindungen · Nur-Lesen-Modus (v0.4.1/v0.4.2)
+
+- Stick mit zwei Verbindungen und Nur-Lesen ab der Installation. Installation 12,5 Minuten, Report:
+  „Nur-Lesen-Modus: EIN“ und beide Verbindungen.
+- Die Auswahlliste erscheint auch bei aktivem Nur-Lesen. Die automatische Anmeldung (Verbindung 2)
+  führt ohne Dialog in die Windows-Sitzung.
+- Knopf **RDP** der Übersicht (per SSH als `admin`):
+  - `n` legt Verbindung 3 an, danach Domäne und „Benutzername merken“ für Verbindung 3 (`w` → 3).
+    Nach dem Neustart steht sie in der Liste, Nur-Lesen bleibt an.
+  - Anmeldung über Verbindung 3, in Windows abgemeldet: Der Benutzername steht danach auch auf der
+    echten Platte. Nach dem Neustart fragt Verbindung 3 nur noch nach dem Passwort.
+  - `x` löscht Verbindung 3; auch das bleibt nach dem Neustart.
+- **Dabei gefunden und in v0.4.2 behoben:**
+  - In v0.4.1 startete der Knopf RDP nicht, weil die Befehlszeile zu lang war.
+  - Der gemerkte Name einer gelöschten Verbindung blieb liegen.
+  - Nach der Korrektur am Gerät geprüft: Neue Verbindung 3 anlegen und löschen entfernt den alten
+    Namen, auch unter `/run/rootfsbase`.
+
+![Verbindung 3 nach dem Neustart im Nur-Lesen-Modus: nur noch das Passwort (Adresse und Benutzer durch Platzhalter ersetzt)](bilder/test-nurlesen-gemerkt.png)
 
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 

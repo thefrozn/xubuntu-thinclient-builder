@@ -135,8 +135,11 @@ try {
     Check 'SSH: Host-Schluessel per Geraetename geprueft' ($sl -match 'HostKeyAlias=dell-n5105-8g-64g-a1b2' -and $sl -match 'StrictHostKeyChecking=yes' -and $sl -match 'IdentitiesOnly=yes')
     Check 'SSH: Updates mit Terminal (-t) als admin' ($sl -match '\| -t \| admin@127\.0\.0\.1 \|')
     Check 'SSH: temporaerer Schluessel wieder geloescht' ($after -eq $before) "$before -> $after"
-    $b64 = [regex]::Match($sl, 'echo ([A-Za-z0-9+/=]+) \| base64 -d').Groups[1].Value
-    $us = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+    $unz = { param($s) $m = [regex]::Match($s, 'echo ([A-Za-z0-9+/=]+) \| base64 -d \| gzip -dc > ').Groups[1].Value
+        if (-not $m) { return '' }
+        $gz = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, [Convert]::FromBase64String($m))), [IO.Compression.CompressionMode]::Decompress)
+        $sr = New-Object IO.StreamReader($gz, [Text.Encoding]::UTF8); $x = $sr.ReadToEnd(); $sr.Close(); $x }
+    $us = & $unz $sl
     Check 'Update-Skript: im Nur-Lesen-Modus erst Ausschalten + Neustart anbieten, sonst Abbruch' ($us -match 'rd\\\.overlay' -and $us -match 'exit 3' -and $us -match 'thinclient-readonly off && sudo systemctl reboot')
     Check 'Update-Skript: apt full-upgrade, wartet auf Sperre, fragt vor Neustart' ($us -match 'full-upgrade' -and $us -match 'DPkg::Lock::Timeout' -and $us -match 'Jetzt neu starten\?')
     Check 'Update-Skript: LF, kein Passwort im Skript' ($us -notmatch "`r" -and $us -notmatch 'PASSWORD|passwd')
@@ -149,8 +152,7 @@ try {
     Remove-Item $dry -ErrorAction SilentlyContinue
     Invoke-TcRun -Action readonly -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address '127.0.0.1' *> $null
     $sl2 = Get-Content $dry -Raw
-    $b64r = [regex]::Match($sl2, 'echo ([A-Za-z0-9+/=]+) \| base64 -d').Groups[1].Value
-    $rs = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64r))
+    $rs = & $unz $sl2
     Check 'Nur-Lesen-Skript: mit Terminal (-t), status, on/off, Warnung Neustart, fragt vor Neustart' ($sl2 -match '\| -t \| admin@127\.0\.0\.1 \|' -and $rs -match 'thinclient-readonly' -and $rs.Contains('"$RO" status') -and $rs -match 'm=on' -and $rs -match 'm=off' -and $rs -match 'wirkt erst nach einem NEUSTART' -and $rs -match 'Jetzt neu starten, damit es wirkt\?')
     Check 'Nur-Lesen-Skript: LF, kein Passwort' ($rs -notmatch "`r" -and $rs -notmatch 'PASSWORD|passwd')
     if ($bash) {
@@ -182,6 +184,9 @@ try {
     $rsc = Get-TcRdpScript -Dir (Join-Path $sd 'windows')
     $emb = [regex]::Match($rsc, "echo '([A-Za-z0-9+/=]*)' \| base64 -d").Groups[1].Value
     $want = ([IO.File]::ReadAllText($toolSrc)) -replace "`r", ''
+    $rcmd = New-TcRemoteCommand $rsc
+    Check 'RDP-Skript: ssh-Befehl mit eingebettetem Werkzeug passt in eine Windows-Befehlszeile (< 20000 Zeichen)' ($rcmd.Length -lt 20000) "$($rcmd.Length) Zeichen"
+    Check 'RDP-Skript: ssh-Befehl entpackt wieder genau das Skript (LF)' ((& $unz $rcmd) -eq ($rsc -replace "`r`n", "`n"))
     Check 'RDP-Skript: Werkzeug aus payload\scripts eingebettet (LF, unveraendert)' ($emb -and [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($emb)) -eq $want)
     Copy-Item $toolSrc (Join-Path $sd 'windows\thinclient-rdp.sh')
     Check 'RDP-Skript: Kopie neben der Uebersicht wird auch gefunden' ((Get-TcRdpScript -Dir (Join-Path $sd 'windows')) -match "echo '[A-Za-z0-9+/=]{100,}'")

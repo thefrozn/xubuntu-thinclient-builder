@@ -595,3 +595,11 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Auswahlliste aus dem v0.4.1-Test (Zeilen mit Platzhaltern überdeckt). Standbild installation.png = Ablaufbild.
   Skripte im Scratchpad: gif\render-gui2.ps1, gif\compose2.ps1. Nächster Schritt: Nur-Lesen mit mehreren
   Verbindungen am Gerät, dann VNC.
+- **Nur-Lesen mit mehreren Verbindungen am Gerät getestet (2026-12-17), zwei Fehler gefunden → v0.4.2:**
+  (1) Knopf RDP der Übersicht: ssh-Befehlszeile > 32767 Zeichen (Werkzeug eingebettet, doppelt Base64) →
+  ssh startet nicht. Behoben mit New-TcRemoteCommand (gzip + Base64, jetzt ca. 13 600 Zeichen), Test auf
+  < 20 000 Zeichen. (2) thinclient-rdp remove/add: gemerkter Benutzer (~user/.config/thinclient/rdp-benutzer[-n])
+  blieb liegen und rückte nicht mit → shift_file/ufile, im Nur-Lesen auch unter /run/rootfsbase; 6 neue Kiosk-Tests.
+  Am Gerät nach der Korrektur bestätigt. Bild docs/bilder/test-nurlesen-gemerkt.png (IP/Benutzer ersetzt).
+  Test-Stick zurückgesetzt (Original-Admin-Hash geprüft, 1 Verbindung, Nur-Lesen aus), Testpasswort gelöscht,
+  VMs gestoppt. Nächster Schritt: VNC.

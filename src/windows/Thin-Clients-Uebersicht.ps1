@@ -406,6 +406,18 @@ function Start-TcRunner {
     Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine | Out-Null
 }
 
+function New-TcRemoteCommand([string]$Script) {
+    <# Befehl fuer ssh: Skript gzip-komprimiert und Base64-kodiert, auf dem Geraet in eine Temp-Datei.
+       Komprimiert, weil Windows eine Befehlszeile bei 32767 Zeichen abschneidet (RDP-Skript mit
+       eingebettetem Werkzeug waere sonst zu lang, v0.4.1). #>
+    $raw = [Text.Encoding]::UTF8.GetBytes(($Script -replace "`r`n", "`n"))
+    $ms = New-Object IO.MemoryStream
+    $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
+    $gz.Write($raw, 0, $raw.Length); $gz.Close()
+    $b64 = [Convert]::ToBase64String($ms.ToArray())
+    "f=`$(mktemp) && echo $b64 | base64 -d | gzip -dc > `$f && bash `$f; rc=`$?; rm -f `$f; exit `$rc"
+}
+
 function Invoke-TcRun {
     <# Laeuft im eigenen Fenster: Schluessel in einen geschuetzten Temp-Ordner, ssh, aufraeumen. #>
     param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address)
@@ -427,8 +439,7 @@ function Invoke-TcRun {
         $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$kh", '-o', "HostKeyAlias=$name", '-o', 'StrictHostKeyChecking=yes')
         if ($Action -in 'update', 'readonly', 'rdp') {
             $scr = switch ($Action) { 'update' { $script:UpdateScript } 'readonly' { $script:ReadOnlyScript } default { Get-TcRdpScript } }
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($scr -replace "`r`n", "`n")))
-            $sshArgs += @('-t', "admin@$Address", "f=`$(mktemp) && echo $b64 | base64 -d > `$f && bash `$f; rc=`$?; rm -f `$f; exit `$rc")
+            $sshArgs += @('-t', "admin@$Address", (New-TcRemoteCommand $scr))
         } else {
             $sshArgs += @("admin@$Address")
         }

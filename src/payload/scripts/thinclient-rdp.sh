@@ -21,6 +21,7 @@
 #  Werte: /etc/thinclient/thinclient.conf (gelesen vom Kiosk). Verbindung 1 = TC_RDP_*, weitere
 #  TC_RDP<n>_*, Anzahl TC_RDP_COUNT (ab v0.4.1, hoechstens 9). Passwort je Verbindung Base64 in
 #  /etc/thinclient/rdp-autologin bzw. rdp-autologin-<n> (0640 root:user) - UNSICHER, siehe SICHERHEIT.md.
+#  remove/add verschieben bzw. loeschen auch den gemerkten Benutzer (~user/.config/thinclient/rdp-benutzer[-n]).
 #  Im Nur-Lesen-Modus wird zusaetzlich die echte Platte (/run/rootfsbase) geaendert, wie bei
 #  thinclient-rdpcert - die Aenderung bleibt also nach dem Neustart erhalten.
 #  Wirksam ab der naechsten Kiosk-Sitzung (Neustart oder user ab- und wieder anmelden).
@@ -30,6 +31,7 @@ set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 CONF="${TC_RDP_CONF:-/etc/thinclient/thinclient.conf}"
 PWBASE="${TC_RDP_PWFILE:-/etc/thinclient/rdp-autologin}"
+UBASE="${TC_RDP_USERFILE:-/home/user/.config/thinclient/rdp-benutzer}"   # gemerkter Benutzer (Kiosk)
 BASE="${TC_RDP_BASE:-/run/rootfsbase}"          # hier liegt im Nur-Lesen-Modus die echte Platte
 CMDLINE="${TC_RDP_CMDLINE:-/proc/cmdline}"
 TESTMODE="${TC_RDP_TEST:-}"                      # Tests: kein root, kein chown
@@ -49,6 +51,12 @@ val() { valf "$CONF" "$1"; }
 # Schluessel und Dateien von Verbindung n
 key() { if [ "$1" = 1 ]; then printf 'TC_RDP_%s' "$2"; else printf 'TC_RDP%s_%s' "$1" "$2"; fi; }
 pwfile() { if [ "$1" = 1 ]; then printf '%s' "$PWBASE"; else printf '%s-%s' "$PWBASE" "$1"; fi; }
+ufile() { if [ "$1" = 1 ]; then printf '%s' "$UBASE"; else printf '%s-%s' "$UBASE" "$1"; fi; }
+# Datei von Verbindung m+1 nach m schieben (fehlt sie, auch die von m loeschen): $1 Praefix, $2 Funktion, $3 m
+shift_file() {
+    local from to; from="$1$($2 $(($3 + 1)))"; to="$1$($2 "$3")"
+    if [ -e "$from" ]; then mv -f "$from" "$to"; else rm -f "$to"; fi
+}
 count_in() { local c; c="$(valf "$1" TC_RDP_COUNT)"; case "$c" in [1-9]) echo "$c" ;; *) echo 1 ;; esac; }
 count() { count_in "$CONF"; }
 cval() { val "$(key "$N" "$1")"; }
@@ -99,7 +107,7 @@ do_add() {
     put_value "$f" "$(key "$n" NAME)" "$4" && put_value "$f" "$(key "$n" SERVER)" "$3" \
         && put_value "$f" "$(key "$n" DOMAIN)" "" && put_value "$f" "$(key "$n" LOGIN)" manual \
         && put_value "$f" "$(key "$n" USER)" "" && put_value "$f" "$(key "$n" CERT_IGNORE)" false \
-        && rm -f "$1$(pwfile "$n")" && put_value "$f" TC_RDP_COUNT "$n"
+        && rm -f "$1$(pwfile "$n")" "$1$(ufile "$n")" && put_value "$f" TC_RDP_COUNT "$n"
 }
 
 # Verbindung loeschen, die folgenden ruecken auf: $1 Praefix, $2 Nummer
@@ -108,14 +116,11 @@ do_remove() {
     c="$(count_in "$f")"
     for (( m = n; m < c; m++ )); do
         for k in $KEYS; do put_value "$f" "$(key "$m" "$k")" "$(valf "$f" "$(key $((m + 1)) "$k")")" || return 1; done
-        if [ -e "$1$(pwfile $((m + 1)))" ]; then
-            mv -f "$1$(pwfile $((m + 1)))" "$1$(pwfile "$m")" || return 1
-        else
-            rm -f "$1$(pwfile "$m")" || return 1
-        fi
+        shift_file "$1" pwfile "$m" || return 1
+        shift_file "$1" ufile "$m" || return 1    # gemerkter Benutzer rueckt mit (sonst erbt eine Verbindung fremde Namen)
     done
     for k in $KEYS; do del_value "$f" "$(key "$c" "$k")" || return 1; done
-    rm -f "$1$(pwfile "$c")" || return 1
+    rm -f "$1$(pwfile "$c")" "$1$(ufile "$c")" || return 1
     put_value "$f" TC_RDP_COUNT "$((c - 1))"
 }
 

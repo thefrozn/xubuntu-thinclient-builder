@@ -2,6 +2,17 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.4.2 (2026-12-17)
+
+- **Fehler behoben:** Der Knopf **RDP** der Übersichtsseite startete in v0.4.1 nicht. Das Fenster ging
+  auf, aber die Verbindung kam nicht zustande, weil die Befehlszeile für Windows zu lang war. Die
+  Übersicht schickt ihre Skripte jetzt komprimiert.
+- **Fehler behoben:** Beim Löschen einer RDP-Verbindung (`thinclient-rdp remove`, Knopf RDP → `x`)
+  blieb ihr gemerkter Benutzername liegen und rückte nicht mit auf. Eine später neu angelegte
+  Verbindung konnte so einen fremden Benutzernamen vorschlagen. Jetzt wandert er mit bzw. wird
+  gelöscht, im Nur-Lesen-Modus auch auf der Platte. Wirkt, sobald die Übersicht von einem
+  aktualisierten Stick läuft; ein Neuinstallieren der Geräte ist nicht nötig.
+
 ## v0.4.1 (2026-12-17)
 
 - **Neu: mehrere RDP-Verbindungen.** Bis zu 9 Verbindungen, jede mit eigenem Namen, Server, Domäne,
