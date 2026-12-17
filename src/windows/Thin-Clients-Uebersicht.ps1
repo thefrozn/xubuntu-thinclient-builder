@@ -1,0 +1,453 @@
+﻿<#
+.SYNOPSIS
+    Uebersicht der installierten Thin Clients (xubuntu-thinclient-builder).
+    Start per Doppelklick auf "Thin-Clients-Uebersicht.cmd" (TCDATA des Sticks, ganz oben).
+
+    Liest bei jedem Start alle Ordner unter reports\, die einen Login enthalten (admin_ed25519),
+    und zeigt sie als Seite im Browser: Ergebnis, Datum, Version, IP, Nur-Lesen, Erreichbarkeit;
+    Knoepfe "Verbinden" (SSH als admin), "Log" (Report und Diagnose-Logs) und "Updates".
+
+    Sicherheit:
+      - Die Seite laeuft nur auf diesem PC (127.0.0.1), nicht im Netz.
+      - Jede Anfrage braucht einen Zufallsschluessel (steht nur in der Adresse, die das Skript oeffnet);
+        Aktionen zusaetzlich als POST mit eigenem Kopf - fremde Webseiten koennen nichts ausloesen.
+      - Schluessel und Passwoerter zeigt die Seite nie an; ausgeliefert werden nur report.txt,
+        status.txt und Dateien unter logs\.
+      - SSH prueft den Host-Schluessel gegen known_hosts vom Stick (HostKeyAlias = Geraetename),
+        auch wenn sich die IP geaendert hat.
+
+    Aufruf (sonst nur intern):
+      Thin-Clients-Uebersicht.ps1 [-Reports <ordner>] [-NoBrowser] [-Port <n>]
+      Thin-Clients-Uebersicht.ps1 -Run connect|update -Dir <reports\name> -Addr <ip|name>
+    Windows PowerShell 5.1, nur Bordmittel, keine Adminrechte. Datei nur ASCII.
+#>
+param(
+    [string]$Reports = '',
+    [switch]$NoBrowser,
+    [int]$Port = 0,
+    [ValidateSet('', 'connect', 'update')][string]$Run = '',
+    [string]$Dir = '',
+    [string]$Addr = ''
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+
+# Testschalter: TC_UEBERSICHT_DRYRUN=<datei> -> statt Fenster/SSH zu starten, Befehl in die Datei schreiben
+$script:DryRun = [string]$env:TC_UEBERSICHT_DRYRUN
+
+# Befehl fuer "Updates" (laeuft auf dem Thin Client als admin; sudo fragt nach dem admin-Passwort)
+$script:UpdateScript = @'
+#!/bin/bash
+echo "=== Updates fuer $(hostname) ==="
+if grep -qE '(^| )rd\.overlay(=| |$)' /proc/cmdline; then
+    echo "Der Nur-Lesen-Modus ist eingeschaltet - Updates waeren nach dem Neustart wieder weg."
+    echo "Zuerst ausschalten: sudo thinclient-readonly off, neu starten, dann erneut Updates."
+    exit 3
+fi
+echo "sudo fragt nach dem Passwort von admin."
+L='-o DPkg::Lock::Timeout=300'
+sudo apt-get $L update &&
+sudo env DEBIAN_FRONTEND=noninteractive apt-get $L -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade &&
+sudo env DEBIAN_FRONTEND=noninteractive apt-get $L -y autoremove
+rc=$?
+if [ "$rc" -ne 0 ]; then echo; echo "FEHLER: Updates mit Code $rc beendet."; exit "$rc"; fi
+echo
+echo "Updates fertig."
+[ -e /var/run/reboot-required ] && echo "Ein Neustart ist noetig, damit alle Updates wirken."
+printf 'Jetzt neu starten? Laufende RDP-Sitzung wird getrennt. [j/N] '
+read -r a
+case "$a" in j|J|ja|Ja|JA) sudo systemctl reboot ;; *) echo "Kein Neustart." ;; esac
+'@
+
+function Get-TcField([string]$Text, [string]$Name) {
+    $m = [regex]::Match($Text, '(?m)^' + [regex]::Escape($Name) + '\s*:\s*(.*?)\s*$')
+    if ($m.Success) { return $m.Groups[1].Value } else { return '' }
+}
+
+function Get-TcClients {
+    <# Alle Ordner unter $Root. Login = admin_ed25519 vorhanden. Gibt Objekte sortiert nach Name zurueck. #>
+    param([Parameter(Mandatory)][string]$Root)
+    $list = @()
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return , $list }
+    foreach ($d in Get-ChildItem -LiteralPath $Root -Directory | Sort-Object Name) {
+        $rep = ''; $sta = ''
+        $rf = Join-Path $d.FullName 'report.txt'; $sf = Join-Path $d.FullName 'status.txt'
+        if (Test-Path -LiteralPath $rf) { $rep = [IO.File]::ReadAllText($rf, [Text.Encoding]::UTF8) }
+        if (Test-Path -LiteralPath $sf) { $sta = [IO.File]::ReadAllText($sf, [Text.Encoding]::UTF8) }
+        $first = (($sta -split "`r?`n") | Select-Object -First 1)
+        if ($null -eq $first) { $first = '' }
+        $state = 'unbekannt'
+        if ($first -match '^ERFOLGREICH MIT WARNUNGEN') { $state = 'warnung' }
+        elseif ($first -match '^ERFOLGREICH') { $state = 'ok' }
+        elseif ($first -match '^INSTALLIERT, ABER') { $state = 'warnung' }
+        elseif ($first -match '^FEHLGESCHLAGEN') { $state = 'fehler' }
+        elseif ($first -match '^INSTALLATION LAEUFT') { $state = 'abgebrochen' }
+        $ip = (Get-TcField $rep 'IP-Adresse (LAN)') -replace '\s.*$', ''
+        if ($ip -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') { $ip = '' }
+        $date = Get-TcField $rep 'Datum'
+        $dm = [regex]::Match($date, '^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})')
+        if ($dm.Success) { $date = '{0}.{1}.{2} {3}' -f $dm.Groups[3].Value, $dm.Groups[2].Value, $dm.Groups[1].Value, $dm.Groups[4].Value }
+        $ver = ''
+        $vm = [regex]::Match((Get-TcField $rep 'Stick-Build'), 'Builder v([0-9][0-9.]*)')
+        if ($vm.Success) { $ver = $vm.Groups[1].Value }
+        $ro = (Get-TcField $rep 'Nur-Lesen-Modus') -match '^EIN'
+        $model = ((Get-TcField $rep 'Hersteller') + ' ' + (Get-TcField $rep 'Modell')).Trim()
+        $list += [pscustomobject]@{
+            Id       = $d.Name
+            Path     = $d.FullName
+            Login    = (Test-Path -LiteralPath (Join-Path $d.FullName 'admin_ed25519') -PathType Leaf)
+            State    = $state
+            StateText = $first.Trim()
+            Date     = $date
+            Version  = $ver
+            Ip       = $ip
+            ReadOnly = $ro
+            Model    = $model
+            HasErrorLog = (Test-Path -LiteralPath (Join-Path $d.FullName 'logs\FEHLER.txt'))
+        }
+    }
+    return , $list
+}
+
+function ConvertTo-TcHtmlText([string]$s) { return [Net.WebUtility]::HtmlEncode($s) }
+
+function Get-TcPageHead([string]$Title) {
+    return @"
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>$(ConvertTo-TcHtmlText $Title)</title>
+<style>
+:root { --fg:#1f2328; --mute:#656d76; --line:#d0d7de; --bg:#f6f8fa; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --acc:#0969da; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.45 "Segoe UI", system-ui, sans-serif; color:var(--fg); background:#fff; }
+header { padding:18px 28px 10px; border-bottom:1px solid var(--line); background:var(--bg); }
+h1 { margin:0; font-size:22px; font-weight:600; }
+.sub { color:var(--mute); font-size:13px; margin-top:2px; }
+main { padding:18px 28px 28px; }
+table { border-collapse:collapse; width:100%; }
+th { text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); font-weight:600; padding:6px 10px; border-bottom:1px solid var(--line); }
+td { padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+td .m { display:block; color:var(--mute); font-size:12px; }
+.name { font-weight:600; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:#afb8c1; }
+.s-ok .dot, .r-ok .dot { background:var(--ok); } .s-warnung .dot { background:var(--warn); } .s-fehler .dot, .s-abgebrochen .dot, .r-no .dot { background:var(--bad); }
+.r-wait { color:var(--mute); }
+button, a.btn { font:inherit; font-size:13px; padding:4px 11px; margin-right:4px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--fg); cursor:pointer; text-decoration:none; display:inline-block; }
+button:hover, a.btn:hover { border-color:var(--acc); color:var(--acc); }
+button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+button.primary:hover { color:#fff; filter:brightness(1.1); }
+button:disabled { opacity:.45; cursor:default; }
+.ro { color:var(--mute); font-size:13px; }
+#msg { min-height:22px; margin:10px 0 0; color:var(--mute); font-size:13px; }
+.extra { margin-top:22px; color:var(--mute); font-size:13px; } .extra a { color:var(--acc); }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:12px; overflow:auto; font:13px/1.4 Consolas, monospace; }
+ul.files { columns:2; padding-left:18px; } ul.files a { color:var(--acc); }
+</style></head><body>
+"@
+}
+
+function Get-TcIndexHtml {
+    param([Parameter(Mandatory)]$Clients, [Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Token)
+    $withLogin = @($Clients | Where-Object { $_.Login })
+    $without = @($Clients | Where-Object { -not $_.Login })
+    $t = [Uri]::EscapeDataString($Token)
+    $sb = New-Object Text.StringBuilder
+    [void]$sb.Append((Get-TcPageHead 'Thin Clients'))
+    [void]$sb.Append("<header><h1>Thin Clients</h1><div class=""sub"">$($withLogin.Count) $(if ($withLogin.Count -eq 1) { 'Ger&auml;t' } else { 'Ger&auml;te' }) mit Login &middot; <span id=""sum"">Erreichbarkeit wird gepr&uuml;ft &hellip;</span> &middot; Ordner: $(ConvertTo-TcHtmlText $Root)</div></header><main>")
+    if ($withLogin.Count -eq 0) {
+        [void]$sb.Append('<p>Noch kein Thin Client mit Login in diesem Ordner. Nach jeder Installation liegt hier ein Ordner pro Ger&auml;t.</p>')
+    } else {
+        [void]$sb.Append('<table><thead><tr><th>Ger&auml;t</th><th>Installation</th><th>Version</th><th>IP-Adresse</th><th>Nur-Lesen</th><th>Erreichbar</th><th></th></tr></thead><tbody>')
+        foreach ($c in $withLogin) {
+            $id = [Uri]::EscapeDataString($c.Id)
+            $stateLabel = @{ ok = 'erfolgreich'; warnung = 'mit Warnungen'; fehler = 'fehlgeschlagen'; abgebrochen = 'abgebrochen'; unbekannt = 'unbekannt' }[$c.State]
+            $date = if ($c.Date) { ConvertTo-TcHtmlText $c.Date } else { '&ndash;' }
+            $ver = if ($c.Version) { 'v' + (ConvertTo-TcHtmlText $c.Version) } else { '&ndash;' }
+            $ip = if ($c.Ip) { ConvertTo-TcHtmlText $c.Ip } else { '&ndash;' }
+            $ro = if ($c.ReadOnly) { 'ein' } else { 'aus' }
+            $upd = if ($c.ReadOnly) { "<button disabled title=""Nur-Lesen-Modus: Updates erst nach sudo thinclient-readonly off"">Updates</button>" } else { "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort)"">Updates</button>" }
+            [void]$sb.Append("<tr data-id=""$id""><td><span class=""name"">$(ConvertTo-TcHtmlText $c.Id)</span><span class=""m"">$(ConvertTo-TcHtmlText $c.Model)</span></td>")
+            [void]$sb.Append("<td class=""s-$($c.State)""><span class=""dot""></span>$stateLabel<span class=""m"">$date</span></td><td>$ver</td><td class=""ip"">$ip</td><td class=""ro"">$ro</td>")
+            [void]$sb.Append("<td class=""reach r-wait"">&hellip;</td><td style=""white-space:nowrap""><button class=""primary"" data-a=""connect"" data-id=""$id"" title=""SSH-Fenster als admin"">Verbinden</button><a class=""btn"" href=""/log?id=$id&amp;t=$t"" target=""_blank"">Log</a>$upd</td></tr>")
+        }
+        [void]$sb.Append('</tbody></table>')
+    }
+    [void]$sb.Append('<div id="msg"></div>')
+    if ($without.Count) {
+        $links = ($without | ForEach-Object { "<a href=""/log?id=$([Uri]::EscapeDataString($_.Id))&amp;t=$t"" target=""_blank"">$(ConvertTo-TcHtmlText $_.Id)</a>" }) -join ', '
+        [void]$sb.Append("<div class=""extra"">Ohne Login (fehlgeschlagen oder abgebrochen): $links</div>")
+    }
+    [void]$sb.Append(@"
+<div class="extra">Diese Seite l&auml;uft nur auf diesem PC. Zum Beenden das schwarze Fenster schlie&szlig;en.</div>
+</main>
+<script>
+var T = new URLSearchParams(location.search).get('t') || '';
+function post(u) { return fetch(u, { method: 'POST', headers: { 'X-Tc-Token': T } }); }
+function msg(s) { document.getElementById('msg').textContent = s; }
+post('/status').then(function (r) { return r.json(); }).then(function (list) {
+  var n = 0;
+  list.forEach(function (e) {
+    var row = document.querySelector('tr[data-id="' + encodeURIComponent(e.id) + '"]'); if (!row) return;
+    var c = row.querySelector('.reach');
+    c.classList.remove('r-wait'); c.classList.add(e.ok ? 'r-ok' : 'r-no');
+    c.innerHTML = '<span class="dot"></span>' + (e.ok ? 'ja' : 'nein');
+    if (e.ok) { n++; if (e.addr !== e.ip) { c.innerHTML += '<span class="m">als ' + e.addr.replace(/[^A-Za-z0-9.-]/g, '') + '</span>'; } }
+  });
+  document.getElementById('sum').textContent = n + ' erreichbar';
+}).catch(function () { document.getElementById('sum').textContent = 'Erreichbarkeit unbekannt'; });
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('button[data-a]'); if (!b) return;
+  var name = decodeURIComponent(b.getAttribute('data-id'));
+  post('/run?a=' + b.getAttribute('data-a') + '&id=' + b.getAttribute('data-id')).then(function (r) { return r.text(); })
+    .then(function (s) { msg(name + ': ' + s); }, function () { msg(name + ': Fehler - laeuft das schwarze Fenster noch?'); });
+});
+</script></body></html>
+"@)
+    return $sb.ToString()
+}
+
+function Get-TcLogHtml {
+    param([Parameter(Mandatory)]$Client, [Parameter(Mandatory)][string]$Token)
+    $t = [Uri]::EscapeDataString($Token); $id = [Uri]::EscapeDataString($Client.Id)
+    $sb = New-Object Text.StringBuilder
+    [void]$sb.Append((Get-TcPageHead "Log $($Client.Id)"))
+    [void]$sb.Append("<header><h1>$(ConvertTo-TcHtmlText $Client.Id)</h1><div class=""sub"">Installationsreport und Diagnose-Logs</div></header><main>")
+    foreach ($f in 'status.txt', 'report.txt') {
+        $p = Join-Path $Client.Path $f
+        if (Test-Path -LiteralPath $p) { [void]$sb.Append("<h3>$f</h3><pre>$(ConvertTo-TcHtmlText ([IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)))</pre>") }
+    }
+    $logs = Join-Path $Client.Path 'logs'
+    if (Test-Path -LiteralPath $logs) {
+        $files = @(Get-ChildItem -LiteralPath $logs -Recurse -File | ForEach-Object { $_.FullName.Substring($logs.Length + 1) } | Sort-Object { if ($_ -eq 'FEHLER.txt') { '0' } else { '1' + $_ } })
+        [void]$sb.Append("<h3>Diagnose-Logs ($($files.Count) Dateien)</h3><ul class=""files"">")
+        foreach ($r in $files) { [void]$sb.Append("<li><a href=""/file?id=$id&amp;p=$([Uri]::EscapeDataString($r))&amp;t=$t"" target=""_blank"">$(ConvertTo-TcHtmlText $r)</a></li>") }
+        [void]$sb.Append('</ul>')
+    } else { [void]$sb.Append('<p>Keine Diagnose-Logs vorhanden.</p>') }
+    [void]$sb.Append('</main></body></html>')
+    return $sb.ToString()
+}
+
+function Resolve-TcLogFile {
+    <# Nur Dateien unter <client>\logs\ - sonst $null (kein Schluessel, kein Ausbruch per ..\). #>
+    param([Parameter(Mandatory)]$Client, [string]$Rel)
+    if (-not $Rel -or $Rel -match '(^|[\\/])\.\.([\\/]|$)' -or $Rel -match '^[\\/]|:') { return $null }
+    $base = [IO.Path]::GetFullPath((Join-Path $Client.Path 'logs')) + '\'
+    $full = [IO.Path]::GetFullPath((Join-Path $base $Rel))
+    if (-not $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return $null }
+    return $full
+}
+
+function Test-TcReach {
+    <# Prueft parallel TCP-Port 22: zuerst die IP aus dem Report, sonst den Geraetenamen. #>
+    param([Parameter(Mandatory)]$Clients, [int]$TimeoutMs = 1500, [int]$SshPort = 22)
+    $res = @{}
+    if ($env:TC_UEBERSICHT_DEMO_REACH) {     # nur fuer Screenshots: diese Geraete gelten als erreichbar
+        $demo = $env:TC_UEBERSICHT_DEMO_REACH -split ','
+        foreach ($c in $Clients) { $ok = $demo -contains $c.Id; $res[$c.Id] = @{ id = $c.Id; ok = $ok; addr = $(if ($ok) { $c.Ip } else { '' }); ip = $c.Ip } }
+        return $res
+    }
+    foreach ($round in 'ip', 'name') {
+        $jobs = @()
+        foreach ($c in $Clients) {
+            if ($res.ContainsKey($c.Id) -and $res[$c.Id].ok) { continue }
+            $a = if ($round -eq 'ip') { $c.Ip } else { $c.Id }
+            if (-not $a -or $a -notmatch '^[A-Za-z0-9.-]+$') { continue }
+            $tcp = New-Object Net.Sockets.TcpClient
+            try { $task = $tcp.ConnectAsync($a, $SshPort) } catch { $tcp.Close(); continue }
+            $jobs += [pscustomobject]@{ C = $c; Tcp = $tcp; Task = $task; Addr = $a }
+        }
+        if ($jobs.Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($jobs | ForEach-Object Task), $TimeoutMs) } catch { } }
+        foreach ($j in $jobs) {
+            $ok = $j.Task.IsCompleted -and -not $j.Task.IsFaulted -and -not $j.Task.IsCanceled -and $j.Tcp.Connected
+            if ($ok -or -not $res.ContainsKey($j.C.Id)) { $res[$j.C.Id] = @{ id = $j.C.Id; ok = [bool]$ok; addr = $(if ($ok) { $j.Addr } else { '' }); ip = $j.C.Ip } }
+            $j.Tcp.Close()
+        }
+    }
+    foreach ($c in $Clients) { if (-not $res.ContainsKey($c.Id)) { $res[$c.Id] = @{ id = $c.Id; ok = $false; addr = ''; ip = $c.Ip } } }
+    return $res
+}
+
+function Start-TcRunner {
+    <# Oeffnet ein eigenes Fenster fuer SSH (connect) bzw. Updates. #>
+    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)]$Client, [Parameter(Mandatory)][string]$Address)
+    if ($Address -notmatch '^[A-Za-z0-9.-]+$') { throw 'Adresse ungueltig' }
+    $self = $PSCommandPath
+    $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$self`" -Run $Action -Dir `"$($Client.Path)`" -Addr $Address"
+    if ($script:DryRun) { Add-Content -LiteralPath $script:DryRun -Value "START powershell.exe $argLine"; return }
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine | Out-Null
+}
+
+function Invoke-TcRun {
+    <# Laeuft im eigenen Fenster: Schluessel in einen geschuetzten Temp-Ordner, ssh, aufraeumen. #>
+    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address)
+    $name = Split-Path -Leaf $Dir
+    $host.UI.RawUI.WindowTitle = "$name - $(if ($Action -eq 'update') { 'Updates' } else { 'SSH als admin' })"
+    if ($Address -notmatch '^[A-Za-z0-9.-]+$' -or $name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Adresse oder Geraetename ungueltig' }
+    $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
+    if (-not $ssh -and -not $script:DryRun) { throw 'OpenSSH-Client fehlt (Windows-Einstellungen > Optionale Features > OpenSSH-Client).' }
+    $wd = Join-Path ([IO.Path]::GetTempPath()) ('tc-ssh-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $wd | Out-Null
+    try {
+        $key = Join-Path $wd 'admin_ed25519'; $kh = Join-Path $wd 'known_hosts'
+        Copy-Item -LiteralPath (Join-Path $Dir 'admin_ed25519') -Destination $key
+        if (Test-Path -LiteralPath (Join-Path $Dir 'known_hosts')) { Copy-Item -LiteralPath (Join-Path $Dir 'known_hosts') -Destination $kh } else { New-Item -ItemType File -Path $kh | Out-Null }
+        & icacls.exe $key /inheritance:r | Out-Null
+        & icacls.exe $key /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):R" 2>$null | Out-Null
+        if ($LASTEXITCODE) { & icacls.exe $key /grant:r "$($env:USERNAME):R" | Out-Null }
+        # Host-Schluessel immer gegen den Eintrag mit dem Geraetenamen pruefen (auch bei neuer IP)
+        $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$kh", '-o', "HostKeyAlias=$name", '-o', 'StrictHostKeyChecking=yes')
+        if ($Action -eq 'update') {
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script:UpdateScript -replace "`r`n", "`n")))
+            $sshArgs += @('-t', "admin@$Address", "f=`$(mktemp) && echo $b64 | base64 -d > `$f && bash `$f; rc=`$?; rm -f `$f; exit `$rc")
+        } else {
+            $sshArgs += @("admin@$Address")
+        }
+        Write-Host "Verbinde mit admin@$Address ($name) ..."
+        if ($script:DryRun) { Add-Content -LiteralPath $script:DryRun -Value ("SSH " + ($sshArgs -join ' | ')); $rc = 0 }
+        else { & $ssh.Source @sshArgs; $rc = $LASTEXITCODE }
+        if ($rc -eq 255) { Write-Host "`nVerbindung fehlgeschlagen. Stimmt der Host-Schluessel nicht, ist es evtl. ein anderes Geraet (oder neu installiert)." }
+        elseif ($rc -ne 0) { Write-Host "`nBeendet mit Code $rc." }
+    } finally {
+        & icacls.exe $wd /grant "$($env:USERNAME):F" /T /C 2>$null | Out-Null
+        Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $wd) { Write-Host "WARNUNG: Temporaerer Schluessel konnte nicht geloescht werden: $wd - bitte von Hand loeschen." }
+    }
+    if (-not $script:DryRun) { Write-Host ''; Read-Host 'Enter druecken zum Schliessen' | Out-Null }
+}
+
+# ------------------------------ kleiner HTTP-Server ------------------------------
+function Send-TcResponse($Stream, [int]$Code, [string]$Type, [byte[]]$Body) {
+    $reason = @{ 200 = 'OK'; 400 = 'Bad Request'; 403 = 'Forbidden'; 404 = 'Not Found'; 405 = 'Method Not Allowed'; 500 = 'Internal Server Error' }[$Code]
+    $head = "HTTP/1.1 $Code $reason`r`nContent-Type: $Type`r`nContent-Length: $($Body.Length)`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nReferrer-Policy: no-referrer`r`nX-Frame-Options: DENY`r`nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'`r`nConnection: close`r`n`r`n"
+    $hb = [Text.Encoding]::ASCII.GetBytes($head)
+    $Stream.Write($hb, 0, $hb.Length); if ($Body.Length) { $Stream.Write($Body, 0, $Body.Length) }
+}
+
+function Get-TcQuery([string]$Q) {
+    $h = @{}
+    foreach ($p in ($Q.TrimStart('?') -split '&')) {
+        if (-not $p) { continue }
+        $kv = $p -split '=', 2
+        $h[[Uri]::UnescapeDataString($kv[0])] = $(if ($kv.Count -gt 1) { [Uri]::UnescapeDataString($kv[1].Replace('+', ' ')) } else { '' })
+    }
+    return $h
+}
+
+function Invoke-TcRequest {
+    <# Bearbeitet eine Anfrage. Gibt @{ Code; Type; Body } zurueck (testbar ohne Netzwerk). #>
+    param([string]$Method, [string]$Target, [hashtable]$Headers, [string]$Root, [string]$Token, [int]$PortNo, [hashtable]$State)
+    $html = 'text/html; charset=utf-8'; $txt = 'text/plain; charset=utf-8'
+    $u8 = New-Object Text.UTF8Encoding($false)
+    $r = { param($c, $t, $s) @{ Code = $c; Type = $t; Body = $u8.GetBytes($s) } }
+    # DNS-Rebinding: nur Anfragen an genau diese Adresse
+    if ($Headers['host'] -ne "127.0.0.1:$PortNo") { return (& $r 403 $txt 'Falscher Host') }
+    $path = $Target; $q = ''
+    $i = $Target.IndexOf('?'); if ($i -ge 0) { $path = $Target.Substring(0, $i); $q = $Target.Substring($i + 1) }
+    $query = Get-TcQuery $q
+    $isPost = $Method -eq 'POST'
+    $tokOk = if ($isPost) { $Headers['x-tc-token'] -eq $Token } else { $query['t'] -eq $Token }
+    if ($path -eq '/favicon.ico') { return @{ Code = 404; Type = $txt; Body = [byte[]]@() } }
+    if (-not $tokOk) { return (& $r 403 $txt 'Zugriff verweigert. Bitte die Seite ueber Thin-Clients-Uebersicht.cmd oeffnen.') }
+    $clients = Get-TcClients -Root $Root
+    $byId = @{}; foreach ($c in $clients) { $byId[$c.Id] = $c }
+    $cl = $null; if ($query.ContainsKey('id') -and $byId.ContainsKey($query['id'])) { $cl = $byId[$query['id']] }
+    switch ($path) {
+        '/' {
+            if ($isPost) { return (& $r 405 $txt 'Nur GET') }
+            return (& $r 200 $html (Get-TcIndexHtml -Clients $clients -Root $Root -Token $Token))
+        }
+        '/log' {
+            if (-not $cl) { return (& $r 404 $txt 'Unbekanntes Geraet') }
+            return (& $r 200 $html (Get-TcLogHtml -Client $cl -Token $Token))
+        }
+        '/file' {
+            if (-not $cl) { return (& $r 404 $txt 'Unbekanntes Geraet') }
+            $f = Resolve-TcLogFile -Client $cl -Rel $query['p']
+            if (-not $f) { return (& $r 404 $txt 'Datei nicht gefunden') }
+            return @{ Code = 200; Type = $txt; Body = [IO.File]::ReadAllBytes($f) }
+        }
+        '/status' {
+            if (-not $isPost) { return (& $r 405 $txt 'Nur POST') }
+            $res = Test-TcReach -Clients @($clients | Where-Object { $_.Login })
+            $State.Reach = $res
+            $json = ConvertTo-Json -InputObject @($res.Values | ForEach-Object { [pscustomobject]$_ }) -Compress
+            if (-not $res.Count) { $json = '[]' }
+            return (& $r 200 'application/json; charset=utf-8' $json)
+        }
+        '/run' {
+            if (-not $isPost) { return (& $r 405 $txt 'Nur POST') }
+            if (-not $cl -or -not $cl.Login) { return (& $r 404 $txt 'Unbekanntes Geraet oder kein Login') }
+            $a = $query['a']
+            if ($a -notin 'connect', 'update') { return (& $r 400 $txt 'Unbekannte Aktion') }
+            if ($a -eq 'update' -and $cl.ReadOnly) { return (& $r 400 $txt 'Nur-Lesen-Modus: Updates erst nach "sudo thinclient-readonly off" und Neustart.') }
+            $addr = $cl.Ip
+            if ($State.Reach -and $State.Reach.ContainsKey($cl.Id) -and $State.Reach[$cl.Id].ok) { $addr = $State.Reach[$cl.Id].addr }
+            if (-not $addr) { $addr = $cl.Id }
+            Start-TcRunner -Action $a -Client $cl -Address $addr
+            $what = if ($a -eq 'update') { 'Fenster fuer Updates geoeffnet' } else { 'SSH-Fenster geoeffnet' }
+            return (& $r 200 $txt "$what (admin@$addr).")
+        }
+        default { return (& $r 404 $txt 'Nicht gefunden') }
+    }
+}
+
+function Read-TcRequest($Stream) {
+    <# Liest Anfragezeile und Koepfe (Rumpf wird nicht gebraucht). #>
+    $buf = New-Object byte[] 1; $sb = New-Object Text.StringBuilder; $n = 0
+    while ($n -lt 16384) {
+        if ($Stream.Read($buf, 0, 1) -le 0) { break }
+        [void]$sb.Append([char]$buf[0]); $n++
+        if ($n -ge 4 -and $sb.ToString($n - 4, 4) -eq "`r`n`r`n") { break }
+    }
+    $lines = $sb.ToString() -split "`r`n"
+    $parts = $lines[0] -split ' '
+    if ($parts.Count -lt 2) { return $null }
+    $h = @{}
+    foreach ($l in $lines[1..($lines.Count - 1)]) { $i = $l.IndexOf(':'); if ($i -gt 0) { $h[$l.Substring(0, $i).Trim().ToLowerInvariant()] = $l.Substring($i + 1).Trim() } }
+    return @{ Method = $parts[0]; Target = $parts[1]; Headers = $h }
+}
+
+function Start-TcServer {
+    param([Parameter(Mandatory)][string]$Root, [int]$PortNo = 0, [switch]$NoBrowser)
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    $tb = New-Object byte[] 24; $rng.GetBytes($tb)
+    $token = ([BitConverter]::ToString($tb) -replace '-', '').ToLowerInvariant()
+    $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $PortNo)
+    $listener.Start()
+    $PortNo = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
+    $url = "http://127.0.0.1:$PortNo/?t=$token"
+    $state = @{ Reach = $null }
+    Write-Host "Thin-Client-Uebersicht laeuft: $Root"
+    Write-Host 'Die Seite oeffnet sich im Browser. Dieses Fenster offen lassen - Schliessen beendet die Uebersicht.'
+    if ($env:TC_UEBERSICHT_URLFILE) { [IO.File]::WriteAllText($env:TC_UEBERSICHT_URLFILE, $url) }
+    if (-not $NoBrowser) { Start-Process $url }
+    try {
+        while ($true) {
+            if (-not $listener.Pending()) { Start-Sleep -Milliseconds 50; continue }
+            $client = $listener.AcceptTcpClient()
+            try {
+                $client.ReceiveTimeout = 3000; $client.SendTimeout = 10000
+                $st = $client.GetStream()
+                $req = Read-TcRequest $st
+                if ($req) {
+                    try { $res = Invoke-TcRequest -Method $req.Method -Target $req.Target -Headers $req.Headers -Root $Root -Token $token -PortNo $PortNo -State $state }
+                    catch { $res = @{ Code = 500; Type = 'text/plain; charset=utf-8'; Body = [Text.Encoding]::UTF8.GetBytes("Fehler: $($_.Exception.Message)") } }
+                    Send-TcResponse $st $res.Code $res.Type $res.Body
+                    if ($req.Target -notmatch '^/(status|favicon)') { Write-Host ('{0:HH:mm:ss} {1} {2} -> {3}' -f (Get-Date), $req.Method, ($req.Target -replace '([?&]t=)[0-9a-f]+', '$1...'), $res.Code) }
+                }
+            } catch { } finally { $client.Close() }
+        }
+    } finally { $listener.Stop() }
+}
+
+# ------------------------------ Einstieg ------------------------------
+if ($MyInvocation.InvocationName -eq '.') { return }     # nur Funktionen laden (Tests)
+if ($Run) {
+    try { Invoke-TcRun -Action $Run -Dir $Dir -Address $Addr }
+    catch { Write-Host "FEHLER: $($_.Exception.Message)" -ForegroundColor Red; if (-not $script:DryRun) { Read-Host 'Enter druecken zum Schliessen' | Out-Null }; exit 1 }
+    exit 0
+}
+if (-not $Reports) { $Reports = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'reports' }
+$Reports = [IO.Path]::GetFullPath($Reports)
+Start-TcServer -Root $Reports -PortNo $Port -NoBrowser:$NoBrowser

@@ -153,6 +153,23 @@ ist v0.3.2 noch nicht getestet.
 
 ![Erneute Anmeldung nach Zertifikatswechsel, ohne Rückfrage](bilder/test-zertifikat-nicht-pruefen.png)
 
+### UEFI + Secure Boot · Übersichtsseite am Windows-PC (v0.3.9)
+
+- Stick gebaut, Thin Client installiert (Nur-Lesen aus), danach `Thin-Clients-Uebersicht.cmd`
+  direkt vom Stick gestartet: Der Browser öffnet die Liste mit dem Gerät, Version, Datum und
+  „erreichbar: ja“ (Bild, IP und Gerätename durch Platzhalter ersetzt).
+- **Verbinden:** SSH-Fenster als `admin`, ohne Rückfrage zum Host-Schlüssel (geprüft über den
+  Gerätenamen). Nach dem Schließen ist der temporäre Schlüssel gelöscht.
+- **Updates:** fragt nach dem Passwort von `admin`, spielt die Updates ein, räumt alte Kernel auf und
+  fragt nach dem Neustart. Nach „j“ startet das Gerät neu und ist wieder im Kiosk.
+- Nachträglich am Gerät `sudo thinclient-readonly on` und Neustart (damit auch `thinclient-readonly`
+  am Gerät getestet): **Updates** verweigert dann mit Hinweis („Nur-Lesen-Modus ist eingeschaltet“).
+- **Log:** zeigt Status, Report und die Liste der Diagnose-Logs.
+- Ob Windows beim Start der Übersicht eine Firewall-Abfrage zeigt, ließ sich in diesem Lauf nicht
+  sicher klären (es stand bereits eine offene Abfrage aus einem früheren Test auf dem Bildschirm).
+
+![Übersichtsseite mit dem installierten Test-Thin-Client](bilder/test-uebersicht.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
@@ -166,6 +183,8 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
 - `tests/Test-BuildFunctions.ps1`: Stick-Bau-Funktionen in PowerShell 5.1 und 7 (Passwort-Hash,
   Partitionstabelle, Startsektoren, Konfiguration). Mit `-Online` zusätzlich die Downloads.
 - `tests/Test-ConnectCmd.ps1`: SSH-Verbindung per `connect.cmd`.
+- `tests/Test-Uebersicht.ps1`: Übersichtsseite (Auswertung der Reports, Schutz vor fremden Seiten,
+  keine Schlüssel ausliefern, Knöpfe, Erreichbarkeit, echter Serverstart nur auf 127.0.0.1).
 - `tests/Test-StartCmd.ps1`: `Stick-erstellen.cmd` mit echtem cmd.exe (entsperrt heruntergeladene
   Dateien, startet das Skript, zeigt bei Fehler den Hinweis auf die Doku).
 - `tests/test-late-sim.sh`, `test-install-end.sh`, `test-diag-logs.sh`, `test-hostname.sh`:

@@ -7,7 +7,7 @@
 
 ## Aufgaben lösen
 
-- [Handbuch](HANDBUCH.md): Anmeldung, Reports, SSH, Terminal-Sperre, Server-Zertifikat, Nur-Lesen-Modus, Updates.
+- [Handbuch](HANDBUCH.md): Anmeldung, Reports, Übersicht aller Thin Clients, SSH, Terminal-Sperre, Server-Zertifikat, Nur-Lesen-Modus, Updates.
 - [Fehlerbehebung](FEHLERBEHEBUNG.md): Logs lesen, häufige Probleme und Lösungen.
 
 ## Nachschlagen

@@ -41,6 +41,8 @@ Neue Begriffe kommen zuerst hierher.
   Reports).
 - **Terminal-Sperre:** `user` kann kein Terminal öffnen, `admin` schon.
 - **Thin Client:** Ein kleiner, meist alter PC, der nur als Bildschirm für den Firmen-PC dient.
+- **Übersichtsseite:** `Thin-Clients-Uebersicht.cmd` auf dem Stick. Zeigt alle installierten Geräte im
+  Browser, mit Verbinden, Log und Updates per Klick. Läuft nur auf dem eigenen PC.
 - **UEFI:** Die moderne Firmware von PCs, Nachfolger des BIOS.
 - **Xubuntu:** Eine Ubuntu-Variante mit der schlanken Oberfläche Xfce. Wird auf dem Thin Client
   installiert.

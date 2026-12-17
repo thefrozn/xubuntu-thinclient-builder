@@ -57,7 +57,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.8' }
+function Get-TcVersion { '0.3.9' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -646,7 +646,7 @@ function Invoke-TcBuild {
     param([Parameter(Mandatory)]$Cfg)
 
     $src = Join-Path $script:TcRoot 'src'
-    foreach ($f in 'autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh') {
+    foreach ($f in 'autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh', 'windows\Thin-Clients-Uebersicht.ps1', 'windows\Thin-Clients-Uebersicht.cmd') {
         if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "Projektdatei fehlt: src\$f (Skript aus dem vollstaendigen Repository starten)" }
     }
     $buildId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -871,6 +871,10 @@ function Invoke-TcBuild {
                 Copy-TcLfFile -Source $_.FullName -Destination (Join-Path $data "payload\$sub\$($_.Name)")
             }
         }
+        # Uebersicht der installierten Thin Clients (Windows-Dateien: CRLF bleibt erhalten)
+        New-Item -ItemType Directory -Path (Join-Path $data 'payload\windows') -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $src 'windows\Thin-Clients-Uebersicht.ps1') -Destination (Join-Path $data 'payload\windows\') -Force
+        Copy-Item -LiteralPath (Join-Path $src 'windows\Thin-Clients-Uebersicht.cmd') -Destination $data -Force
         New-Item -ItemType Directory -Path (Join-Path $data 'reports') -Force | Out-Null
         if ($cisco) {
             New-Item -ItemType Directory -Path (Join-Path $data 'payload\cisco') -Force | Out-Null
@@ -900,7 +904,9 @@ Ordner:
   payload\       Installations- und Kiosk-Skripte, ggf. Cisco-Paket und -Profil
   reports\       Pro installiertem Geraet: report.txt, install.log, connect.cmd, Schluessel
 
-SSH-Zugriff: reports\<hostname>\connect.cmd doppelklicken.
+UEBERSICHT aller installierten Thin Clients: Thin-Clients-Uebersicht.cmd doppelklicken
+  (Liste im Browser mit Verbinden, Log und Updates; laeuft nur auf diesem PC).
+SSH-Zugriff auf ein Geraet: reports\<hostname>\connect.cmd doppelklicken.
 "@
         [IO.File]::WriteAllText((Join-Path $data 'LIESMICH.txt'), ($readme -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding($true)))
         Write-TcLog ('Daten-Partition: autoinstall\, payload\ (Skripte{0}), reports\ angelegt.' -f $(if ($cisco) { ', Cisco' } else { '' })) 'OK'

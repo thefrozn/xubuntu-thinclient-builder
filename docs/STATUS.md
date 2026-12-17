@@ -468,3 +468,37 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Restlücken: Symlink-Schutz von thinclient-persist nur unter Linux prüfbar (Git Bash: SKIP); GUI-Bedienung,
   echte Platten-/Downloadfunktionen nur im VM-Test. Hinweis: thinclient-readonly prüft das Schreiben des
   GRUB-Snippets nicht (in der Praxis existiert /etc/grub.d immer) – nicht geändert. Committet und gepusht (Freigabe „Ok“).
+- **LICENSING.md Kontaktadresse (2026-12-17, Wunsch des Nutzers, „so geschrieben, dass man es als Mensch lesen muss“):**
+  unkenntlich geschrieben eingetragen (DE/EN). Test-PrivateData: Ausnahme nur für wörtlich gelistete Zeilen aus der
+  LOKALEN Liste `.git/info/erlaubte-zeilen.txt`; git-Ausgabe als UTF-8 (sonst Vergleich aus Git Bash falsch).
+  Commit cde38f9, gepusht.
+- **v0.3.9 Übersichtsseite (2026-12-17, in Arbeit, Freigabe „ok“ inkl. VM-Test und Release):**
+  `src/windows/Thin-Clients-Uebersicht.cmd` (→ TCDATA) + `.ps1` (→ TCDATA\payload\windows; CRLF, ASCII).
+  TcpListener 127.0.0.1, Zufallsschlüssel, POST + X-Tc-Token, Host-Prüfung, CSP; Spalten Installation/Version/IP/
+  Nur-Lesen/Erreichbar (Port 22 parallel, IP dann Name); Knöpfe Verbinden (SSH, HostKeyAlias + StrictHostKeyChecking=yes),
+  Log (report/status + logs\), Updates (apt full-upgrade, verweigert bei rd.overlay, fragt vor Neustart; sudo-Passwort
+  von admin). Test-Uebersicht.ps1 (PS 5.1 + 7), Fehlerproben 7/8 erkannt (8. = doppelter Pfadschutz). Bild
+  docs/bilder/uebersicht.png aus Demo-Daten (Edge headless, subst T:). Nutzer erlaubt für diesen Test SSH in die
+  VM „test“ über die Knöpfe der Übersicht. Test-Konfiguration vorübergehend: ReadOnlyMode false, neues
+  Zufalls-Testpasswort für admin (nur als Hash in der Test-Konfiguration; Klartext nur in der Scratchpad-Datei) – Backup
+  der Original-Konfiguration im Scratchpad, nach dem Test zurück.
+  Firewall-Abfrage „Windows PowerShell 5.1“ auf dem Desktop gesehen: vermutlich durch die Fehlerprobe
+  „lauscht auf allen Adressen“ (IPAddress::Any) ausgelöst; nicht weggeklickt (Entscheidung des Nutzers).
+- **Plan nach v0.3.9 (Nutzer 2026-12-17 „ok“):**
+  1. v0.4.0 „Stick verwalten“: `Stick-verwalten.cmd` auf TCDATA öffnet Builder im Verwaltungsmodus: Aktualisieren
+     (neuestes Release von GitHub, Prüfsumme; Reports/Schlüssel/Einstellungen bleiben), Einstellungen ändern
+     (vorbelegt vom Stick, Passwörter bleiben ohne Neueingabe), Sichern (verschlüsselt, enthält Schlüssel),
+     Wiederherstellen/Neubau aus Sicherung; neue Xubuntu-Version → Neubau mit Einstellungen anbieten; Builder-Kopie
+     auf dem Stick (offline). Gilt nur für künftige Installationen.
+  2. v0.4.1 Bildschirmfreigabe: x11vnc nur auf localhost, durch SSH getunnelt, Knopf „Bildschirm“ in der Übersicht;
+     Viewer prüfen, sonst TigerVNC-Viewer (Einzeldatei, Prüfsumme, ohne Admin) nachladen; beim Stick-Bau wählbar:
+     an/aus, „Nutzer muss zustimmen“; Standard: Maus und Tastatur übernehmen (Nutzer 2026-12-17: „nur zusehen ist müll“), „nur zusehen“ nur als zusätzliche Option; sparsame Darstellung (wenige
+     Farben, starke Kompression); sichtbarer Hinweis am Gerät, solange jemand zusieht.
+- **v0.3.9 VM-Test (2026-12-17):** UEFI+SB, FreeRDP, Nur-Lesen aus. Stick-Bau rc=0 (Uebersicht.cmd auf TCDATA,
+  .ps1 in payload\windows, Hash identisch), Installation ERFOLGREICH (Builder v0.3.9). Übersicht vom Stick gestartet
+  (Browser, 1 Gerät, erreichbar). Verbinden: SSH ohne Host-Key-Rückfrage, temporärer Schlüssel gelöscht. Updates:
+  sudo-Passwort, apt ok (alter Kernel entfernt), „j“ → Neustart → Kiosk. Danach am Gerät `thinclient-readonly on`
+  + Neustart (damit am Gerät getestet) → Updates verweigert (Code 3). Log-Seite ok. Korrektur danach: „1 Gerät“
+  (Singular). Bilder: docs/bilder/uebersicht.png (Demo), test-uebersicht.png (echter Lauf, IP/Name ersetzt).
+  Aufgeräumt: VM zurückgesetzt, Stick abgezogen, Test-Konfiguration zurück (Nur-Lesen an, altes Passwort),
+  Testpasswort und Report-Kopie gelöscht. Firewall-Abfrage auf dem Desktop weiter offen (Nutzer entscheidet).

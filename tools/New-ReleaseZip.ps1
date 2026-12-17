@@ -20,7 +20,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $a = [IO.Compression.ZipFile]::OpenRead($zip); $fail = @()
 try {
     $names = $a.Entries | ForEach-Object FullName
-    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'LICENSE') {
+    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'src/windows/Thin-Clients-Uebersicht.ps1', 'src/windows/Thin-Clients-Uebersicht.cmd', 'LICENSE') {
         if ($names -notcontains "$name/$p") { $fail += "fehlt: $p" }
     }
     foreach ($e in $a.Entries | Where-Object { $_.Length -gt 0 }) {
@@ -29,7 +29,7 @@ try {
         for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }
         $rel = $e.FullName.Substring($name.Length + 1)
         if ($rel -match '\.(ps1|cmd)$' -and $lf) { $fail += "LF in Windows-Datei: $rel" }
-        if ($rel -match '^src/' -and $crlf) { $fail += "CRLF in Linux-Datei: $rel" }
+        if ($rel -match '^src/' -and $rel -notmatch '\.(ps1|cmd)$' -and $crlf) { $fail += "CRLF in Linux-Datei: $rel" }
     }
 } finally { $a.Dispose() }
 if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }

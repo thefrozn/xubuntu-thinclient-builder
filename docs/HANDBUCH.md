@@ -39,6 +39,35 @@ Auf dem Stick liegt für jedes Gerät ein Ordner `reports\<gerätename>\`. Der G
 | `admin_ed25519`, `known_hosts` | privater SSH-Schlüssel und Fingerabdruck des Geräts (für `connect.cmd`) |
 | `logs\` | Diagnose-Logs, nur für die Fehlersuche. Nach Erfolg kann der Ordner gelöscht werden. |
 
+## Übersicht aller Thin Clients
+
+Doppelklicke auf dem Stick ganz oben `Thin-Clients-Uebersicht.cmd`. Im Browser öffnet sich eine Liste
+aller Geräte, für die unter `reports\` ein Login liegt:
+
+![Übersicht der installierten Thin Clients](bilder/uebersicht.png)
+
+| Spalte / Knopf | Bedeutung |
+|---|---|
+| Installation | Ergebnis (erfolgreich, mit Warnungen, fehlgeschlagen) und Datum |
+| Version | Version des Builders, mit dem installiert wurde |
+| IP-Adresse | IP am Installationstag (kann sich per DHCP ändern) |
+| Nur-Lesen | Stand am Installationstag |
+| Erreichbar | Wird beim Öffnen geprüft (SSH-Port 22): erst die IP, dann der Gerätename |
+| **Verbinden** | SSH-Fenster als `admin`, wie `connect.cmd` |
+| **Log** | Report, Status und alle Diagnose-Logs im Browser |
+| **Updates** | SSH-Fenster, das alle Updates einspielt und danach einen Neustart anbietet. Fragt nach dem Passwort von `admin`. Bei Geräten im Nur-Lesen-Modus gesperrt. |
+
+- Die Seite läuft nur auf deinem PC, nicht im Netz. Das schwarze Fenster offen lassen; Schließen
+  beendet die Übersicht.
+- Sicherheitsupdates spielen die Geräte ohne Nur-Lesen-Modus ohnehin täglich selbst ein. Der Knopf ist
+  für „jetzt sofort, alles, mit Neustart“.
+- Verbinden und Updates prüfen den Fingerabdruck des Geräts (aus `known_hosts` auf dem Stick), auch
+  wenn sich die IP geändert hat. Passt er nicht, bricht SSH ab: Dann wurde das Gerät neu installiert
+  oder unter der Adresse antwortet ein anderes.
+- **Mehrere Sticks:** Die `reports`-Ordner, `Thin-Clients-Uebersicht.cmd` und `payload\windows\` in
+  einen gemeinsamen Ordner kopieren und die `.cmd` dort starten.
+- Geräte ohne Login (fehlgeschlagene Installationen) stehen unter der Liste, mit Link zum Log.
+
 ## Per SSH verbinden
 
 SSH ist ein Fernzugang zur Kommandozeile des Geräts. Stecke den Stick an deinen Windows-PC und

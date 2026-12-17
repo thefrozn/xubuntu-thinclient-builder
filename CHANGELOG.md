@@ -2,6 +2,19 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.3.9 (2026-12-17)
+
+- **Neu: Übersicht aller installierten Thin Clients.** `Thin-Clients-Uebersicht.cmd` auf dem Stick
+  doppelklicken: Im Browser stehen alle Geräte mit Login unter `reports\`, mit Ergebnis, Datum,
+  Version, IP, Nur-Lesen und ob sie gerade erreichbar sind. Knöpfe: **Verbinden** (SSH als admin),
+  **Log** (Report und Diagnose-Logs), **Updates** (alle Updates jetzt, danach Neustart auf Wunsch;
+  gesperrt im Nur-Lesen-Modus). Läuft nur auf dem eigenen PC, ohne Adminrechte, siehe
+  [Handbuch](docs/HANDBUCH.md#übersicht-aller-thin-clients) und [Sicherheit](docs/SICHERHEIT.md).
+  Ältere Reports werden mit angezeigt; die Datei selbst kommt mit einem neu gebauten Stick.
+- Neue Tests für die Auswahl der Zielplatte, die Umschalter am Gerät, die Cisco-Installation und die
+  Monitor-Anordnung.
+- Kontaktadresse in [LICENSING.md](LICENSING.md).
+
 ## v0.3.8 (2026-12-14)
 
 - **Neu: Zertifikat des RDP-Servers wahlweise nicht prüfen.** Haken im Builder-Fenster bzw.

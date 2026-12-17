@@ -14,7 +14,9 @@ src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh
                                  Funktionen: Logging, Diagnose-Logs, Stick-Prüfung, connect.cmd)
 src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
 src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
-tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, test-diag-logs.sh,
+src/windows/                     Thin-Clients-Uebersicht.cmd/.ps1 (Übersichtsseite; .cmd → TCDATA,
+                                 .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII)
+tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
                                  test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
@@ -304,6 +306,16 @@ siehe STATUS.md.
   (Vererbung entfernt). Nach `ssh` wird der Ordner immer gelöscht (Fehlercode wird vorher
   gemerkt und am Ende weitergegeben). Beim Start werden alte `tc-ssh-*`-Ordner entfernt; das
   deckt den Fall ab, dass das Fenster hart geschlossen wurde (Batch kennt kein `finally`).
+- Übersichtsseite (`src/windows/Thin-Clients-Uebersicht.ps1`): eigener kleiner HTTP-Server auf
+  `TcpListener` an 127.0.0.1 mit zufälligem Port (Bordmittel, ohne Adminrechte getestet). Liest `reports\` bei jeder Anfrage neu. Schutz: Zufallsschlüssel
+  (48 Hex) in der URL, Aktionen nur per POST mit Kopf `X-Tc-Token` (fremde Seiten bräuchten dafür
+  eine CORS-Freigabe), Host-Kopf muss `127.0.0.1:<port>` sein (DNS-Rebinding), CSP ohne fremde
+  Quellen, Dateien nur unter `logs\`. Verbinden/Updates öffnen ein eigenes PowerShell-Fenster
+  (`-Run`), das den Schlüssel wie `connect.cmd` in `%TEMP%\tc-ssh-<GUID>` legt und `ssh` mit
+  `HostKeyAlias=<gerätename>` und `StrictHostKeyChecking=yes` startet: Der Host-Schlüssel wird damit
+  auch bei neuer IP gegen `known_hosts` vom Stick geprüft. Das Update-Skript geht Base64-kodiert
+  über die SSH-Befehlszeile (keine Quoting-Probleme), verweigert bei aktivem `rd.overlay` und
+  fragt vor dem Neustart. Erreichbarkeit: parallele TCP-Verbindung zu Port 22, erst IP, dann Name.
 - sshd-Drop-in `00-thinclient.conf`: Der Name beginnt mit 00, weil bei sshd der erste Wert gewinnt
   und z. B. `50-cloud-init.conf` sonst Vorrang hätte.
 - cloud-init (falls im Zielsystem vorhanden): `ssh_deletekeys: false`. Sonst würden die Host-Keys

@@ -12,7 +12,7 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
   <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.3.8: Zertifikat des RDP-Servers wahlweise nicht prüfen (nur für geschützte Netze). [Changelog](CHANGELOG.md)
+Neu in v0.3.9: Übersichtsseite aller installierten Thin Clients, mit Verbinden, Log und Updates per Klick. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
@@ -39,7 +39,7 @@ Weitere Wege: siehe [Installation](docs/INSTALLATION.md)
 - Dein Thin Client installiert sich allein, ohne Fragen und ohne Eingaben.
 - Deine alten Geräte laufen mit, ob mit UEFI, Secure Boot oder Legacy-BIOS.
 - Dein Kiosk bleibt aufgeräumt: kein Terminal für Nutzer, auf Wunsch ein Nur-Lesen-Modus.
-- Dein Stick sammelt für jedes Gerät einen Report und einen SSH-Zugang per Doppelklick.
+- Dein Stick zeigt alle installierten Geräte auf einer Übersichtsseite: Report, SSH-Zugang und Updates per Klick.
 - Deine fertigen Geräte sind vor einer versehentlichen Neuinstallation geschützt.
 - Dein VPN mit Cisco Secure Client startet auf Wunsch vor der Anmeldung (noch ungetestet).
 
@@ -58,6 +58,10 @@ Die ganze Einrichtung in gut einer Minute, ohne Ton:
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/installation.png">
   <img src="docs/bilder/installation.gif" width="640" alt="Einrichtung in vier Schritten: 1. Im Fenster am Windows-PC Stick, RDP-Server und Passwörter eintragen. 2. Der Stick wird erstellt: Xubuntu laden, prüfen und auf den Stick schreiben. 3. Den Thin Client vom Stick starten: 15 Sekunden Warnung, automatische Installation, Report, das Gerät schaltet sich aus. 4. Übersicht, was dabei passiert; danach erscheint beim Einschalten die RDP-Anmeldung bis zum Windows-Desktop.">
 </picture>
+
+Alle Geräte auf einen Blick: `Thin-Clients-Uebersicht.cmd` auf dem Stick doppelklicken.
+
+<img src="docs/bilder/uebersicht.png" width="640" alt="Übersichtsseite im Browser: Tabelle mit drei Thin Clients, je Zeile Gerätename und Modell, Ergebnis und Datum der Installation, Version, IP-Adresse, Nur-Lesen, ob das Gerät gerade erreichbar ist, und die Knöpfe Verbinden, Log und Updates.">
 
 ## Mehr erfahren
 
