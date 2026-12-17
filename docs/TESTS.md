@@ -189,7 +189,17 @@ ist v0.3.2 noch nicht getestet.
 - **Updates später** (neuer Standard): Installation 13 statt 18,5 Minuten (2 Kerne, 4 GB). Der
   Update-Schritt dauert 3 Sekunden, die Sperre wird danach wieder entfernt, der Report sagt „Updates:
   NICHT bei der Installation“.
-- Noch nicht am Gerät getestet (Ergebnisse folgen): Knöpfe **RDP** und **Nur-Lesen** der Übersicht.
+- **Knöpfe der Übersicht am installierten Gerät** (Windows 11 mit NLA als Firmen-PC):
+  - **RDP**, Nur-Lesen aus: Benutzer gesetzt, Anmeldeart „automatisch“, Passwort gespeichert
+    (zwei verschiedene Eingaben werden abgelehnt), Neustart → das Gerät ist ohne Dialog in der
+    Windows-Sitzung.
+  - **Nur-Lesen** einschalten → nach dem Neustart läuft das System als Overlay.
+  - **RDP** bei Nur-Lesen an: Hinweis erscheint, Anmeldeart zurück auf „Benutzername merken“,
+    Passwort gelöscht, Neustart → beides bleibt erhalten (auch auf der echten Platte), Nur-Lesen
+    bleibt an, der Anmeldedialog erscheint wieder.
+  - **Updates** bei Nur-Lesen an: „n“ ändert nichts; „j“ schaltet Nur-Lesen aus und startet neu.
+    Danach **Updates**: 391 Pakete aktualisiert, alter Kernel entfernt (ca. 9 min). Danach
+    **Nur-Lesen** wieder an → neuer Kernel, Overlay aktiv, keine Updates offen, Kiosk startet.
 
 ![Fortschrittsanzeige während der Installation (Gerätename durch Platzhalter ersetzt)](bilder/test-fortschritt.png)
 

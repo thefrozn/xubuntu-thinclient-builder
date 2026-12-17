@@ -547,3 +547,11 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     test-fortschritt.png, Name ersetzt).
   - **Offen (nach dem Pre-Release nachreichen):** Knöpfe RDP und Nur-Lesen am echten Gerät (VM test), Update-TcBuilder
     gegen das Release. **Nächstes Release v0.4.1: mehrere RDP-Verbindungen zur Auswahl** (Nutzer-Wunsch), danach VNC.
+- **v0.4.0 Pre-Release veröffentlicht (2026-12-17), Tests nachgereicht:** Commit 09a8705, Release v0.4.0
+  (Vorabversion; GitHub antwortete zweimal mit HTTP 500, Entwurf danach vervollständigt, ZIP 66 Dateien,
+  SHA-256 laut API = lokal). VM-Test der Übersichts-Knöpfe am frisch installierten Gerät (Installation 15 min,
+  ohne Updates): RDP (automatische Anmeldung → Windows-Sitzung ohne Dialog), Nur-Lesen an, RDP bei Nur-Lesen
+  (bleibt nach Neustart, auch in /run/rootfsbase), Updates bei Nur-Lesen (n/j), Updates 391 Pakete, Nur-Lesen
+  wieder an → alles OK. Erkenntnis für Testtreiber: sudo verwirft vorab getippte Eingaben (TCSAFLUSH), Zeilen
+  deshalb einzeln mit Pause schicken. Admin-Testpasswort auf dem Stick danach durch den Original-Hash ersetzt.
+  Offen: Update-TcBuilder gegen das Release; v0.4.1 mehrere RDP-Verbindungen; danach VNC.
