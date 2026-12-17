@@ -48,7 +48,12 @@ $hits = @()
 $tmp = [IO.Path]::GetTempFileName()
 [IO.File]::WriteAllLines($tmp, [string[]]$words, (New-Object Text.UTF8Encoding $false))
 if ($words.Count) {
-    $hits += @(git grep @scope -I -n -i -F -f $tmp -- . $self 2>$null | ForEach-Object { ($_ -split ':', 3)[0..1] -join ':' })
+    # Ausnahme: Zeilen, die woertlich in der lokalen Liste .git\info\erlaubte-zeilen.txt stehen
+    # (z. B. die bewusst veroeffentlichte, unkenntlich geschriebene Kontaktadresse in LICENSING.md)
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)   # git-Ausgabe als UTF-8 lesen (sonst Vergleich je nach Konsole falsch)
+    $allowFile = Join-Path $gitDir 'info\erlaubte-zeilen.txt'
+    $allowed = @(); if (Test-Path -LiteralPath $allowFile) { $allowed = @(Get-Content -LiteralPath $allowFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' }) }
+    $hits += @(git -c core.quotepath=off grep @scope -I -n -i -F -f $tmp -- . $self 2>$null | Where-Object { $allowed -notcontains (($_ -split ':', 3)[2]).Trim() } | ForEach-Object { ($_ -split ':', 3)[0..1] -join ':' })
 }
 $hits += @(git grep @scope -I -n -o -E $mailRx -- . $self 2>$null | Where-Object { ($_ -split ':', 3)[2] -notmatch $mailOk })
 # Schluessel nur, wenn nach der Kopfzeile echter Inhalt (Base64) folgt - Testattrappen nutzen Platzhalter
