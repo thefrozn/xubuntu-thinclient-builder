@@ -583,3 +583,9 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
     `sed -i` auf Build-ThinClientStick.ps1 (Regelverstoß) – BOM geprüft, Zeilenenden auf CRLF normalisiert.
   - **Offen (nach dem Pre-Release):** VM-Test mit 2 Verbindungen (Liste, auto je Verbindung, Nur-Lesen),
     Screenshot der Auswahlliste; installation.gif zeigt noch das Fenster ohne die Zeile „Verbindung“.
+- **v0.4.1 Pre-Release veröffentlicht (2026-12-17), VM-Test nachgereicht:** Stick per Einstellungen ändern auf
+  2 Verbindungen (1 merken, 2 automatisch), Installation 16 min, Report mit beiden. Auswahlliste erscheint,
+  Verbindung 2 ohne Dialog in Windows, nach Abmelden Liste wieder, Verbindung 1 Anmeldedialog mit Namen im
+  Titel, Abbrechen → Liste. Screenshot docs/bilder/test-auswahlliste.png (IP ersetzt). VMs gestoppt.
+  Nicht am Gerät getestet: Nur-Lesen mit mehreren Verbindungen, Knopf RDP mit w/n/x.
+  **Hinweis:** Test-Stick steht jetzt auf 2 Verbindungen (inkl. rdp-autologin-2 mit Testpasswort).

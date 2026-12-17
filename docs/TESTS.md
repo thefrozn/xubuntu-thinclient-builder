@@ -203,6 +203,23 @@ ist v0.3.2 noch nicht getestet.
 
 ![Fortschrittsanzeige während der Installation (Gerätename durch Platzhalter ersetzt)](bilder/test-fortschritt.png)
 
+### UEFI + Secure Boot · FreeRDP · Windows 11 mit NLA · zwei RDP-Verbindungen (v0.4.1)
+
+- Stick mit **Einstellungen ändern** auf zwei Verbindungen umgestellt: 1 = „Windows (eingeben)“
+  (Benutzername merken), 2 = „Windows automatisch“ (automatische Anmeldung mit Testkonto). Die
+  Zusammenfassung nennt beide, die Warnung zum gespeicherten Passwort kommt für Verbindung 2.
+- Installation 16 Minuten (2 Kerne, 4 GB, Updates später). Der Report nennt „RDP-Verbindungen: 2“
+  mit beiden Namen.
+- Erster Start: **Auswahlliste** „Mit welchem PC verbinden?“ mit beiden Verbindungen.
+  - „Windows automatisch“ → ohne Dialog in der Windows-Sitzung.
+  - In Windows abgemeldet → die Liste erscheint wieder.
+  - „Windows (eingeben)“ → Anmeldedialog mit dem Namen der Verbindung im Titel.
+  - **Abbrechen** im Anmeldedialog → zurück zur Liste.
+- Nicht am Gerät getestet (nur automatische Tests): Nur-Lesen-Modus mit mehreren Verbindungen und
+  der Knopf **RDP** der Übersicht mit `w`/`n`/`x`.
+
+![Auswahlliste mit zwei RDP-Verbindungen (Server-Adresse durch Platzhalter ersetzt)](bilder/test-auswahlliste.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
@@ -226,7 +243,8 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
   am Gerät (Nur-Lesen, Terminal-Sperre, Speichern im Nur-Lesen-Modus), die Cisco-Installation
   (Paketformate, nur VPN-Modul), die Monitor-Anordnung sowie Fortschrittsanzeige und Update-Sperre.
 - `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert) und die
-  RDP-Werkzeuge am Gerät (`thinclient-rdpcert`, `thinclient-rdp`, auch im Nur-Lesen-Modus).
+  RDP-Werkzeuge am Gerät (`thinclient-rdpcert`, `thinclient-rdp`, auch im Nur-Lesen-Modus),
+  dazu mehrere Verbindungen mit Auswahlliste.
 - `tests/Test-StickVerwalten.ps1`: Stick verwalten (Einstellungen lesen und schreiben, Passwörter
   behalten, Sicherung verschlüsseln und prüfen, Aktualisieren nur mit Prüfsumme).
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.
