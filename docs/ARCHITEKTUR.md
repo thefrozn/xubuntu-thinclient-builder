@@ -272,6 +272,17 @@ siehe STATUS.md.
   nach `rdp-autologin` (0640 root:user); kein `set -x`. Die Übersicht (Knopf **RDP**) bettet das
   Werkzeug aus `payload\windows\` bzw. `payload\scripts\` Base64-kodiert in ihr Menü-Skript ein und
   ruft es per `sudo bash <tempdatei>` auf; so geht es auch auf Geräten ohne das Werkzeug.
+- **Mehrere Verbindungen (ab v0.4.1):** Verbindung 1 bleibt in `TC_RDP_*` (alte Geräte und Sticks
+  unverändert lesbar), dazu `TC_RDP_NAME` und `TC_RDP_COUNT` (1–9), weitere als `TC_RDP<n>_NAME|SERVER|
+  DOMAIN|LOGIN|USER|CERT_IGNORE`. Passwort je Verbindung in `rdp-autologin` bzw. `rdp-autologin-<n>`,
+  gemerkter Benutzer in `rdp-benutzer` bzw. `rdp-benutzer-<n>`, Sperre der automatischen Anmeldung
+  ebenfalls je Verbindung. `kiosk.sh` zeigt bei mehr als einer Verbindung vor jeder Anmeldung
+  `zenity --list` und lädt dann die Werte der gewählten Verbindung nach `TC_RDP_*` (`use_connection`);
+  der restliche Ablauf ist unverändert. Die Rückfrage nach dem Abmelden bei automatischer Anmeldung
+  entfällt dann, weil die Liste diese Rolle übernimmt. Im Builder: `RdpName`, `RdpExtra` (Liste mit
+  denselben Feldnamen wie Verbindung 1), einheitlich gelesen über `Get-TcRdpConnections`.
+  `thinclient-rdp remove` lässt die folgenden Verbindungen aufrücken (samt Passwortdatei).
+  `thinclient-rdpcert` schaltet weiterhin nur Verbindung 1 (`thinclient-rdp -n N set cert` für alle).
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
 - Desktop-Verknüpfung „Firmen-PC“: wird beim Login in `$(xdg-user-dir DESKTOP)` angelegt
   (bei deutscher Sprache „Schreibtisch“) und per `gio`-Checksumme als vertrauenswürdig markiert.

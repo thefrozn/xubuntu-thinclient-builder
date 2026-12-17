@@ -35,6 +35,8 @@ case "$*" in
                    empty)  echo "" ;;
                    *)      echo "nur-pw!" ;;
                  esac ;;
+  *--list*)     # Verbindungsauswahl: Nummer aus $W/zlist, "cancel" = Abbrechen
+                v="$(cat "'"$W"'/zlist" 2>/dev/null)"; [ "$v" = cancel ] && exit 1; echo "${v:-1}" ;;
   *--question*) [ -e "'"$W"'/zno" ] && exit 1 ;;
   *--progress*) cat >/dev/null ;;           # bleibt offen, bis kiosk.sh es beendet
 esac
@@ -388,6 +390,101 @@ printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC
 check "Nur-Lesen: Passwort auch auf der Platte" "GeheimesPw1" "$(base64 -d "$RD/base$RD/pw" 2>/dev/null)"
 rorun password-remove
 [ ! -e "$RD/base$RD/pw" ] && [ ! -e "$RD/pw" ] && ok "Nur-Lesen: Passwort beidseitig geloescht" || bad "Passwort noch vorhanden"
+
+echo "--- thinclient-rdp: mehrere Verbindungen (ab v0.4.1) ---"
+echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$RD/cmdline"; rm -f "$RD/pw"* "$RD/base.mounts"
+printf "TC_CISCO_ENABLED=false\nTC_RDP_SERVER=eins.firma.local\nTC_RDP_DOMAIN=FIRMA\nTC_RDP_CLIENT=freerdp\nTC_RDP_LOGIN=remember\nTC_RDP_USER=''\nTC_RDP_CERT_IGNORE=false\n" > "$RD/tc.conf"
+rdrun list; has "list: alte conf = 1 Verbindung, Standardname" "1  Firmen-PC  (eins.firma.local)" "$RD/out"
+rdrun -n 2 status; check "-n 2 ohne Verbindung 2 -> Exit 1" 1 $?
+rdrun add 'x;y' Lager; check "add: ungueltiger Server abgelehnt" 1 $?
+rdrun add 192.0.2.20 'La|ger'; check "add: Name mit | abgelehnt" 1 $?
+rdrun add 192.0.2.20 Lager; check "add: Exit 0" 0 $?
+check "add: Anzahl 2" 2 "$(rdval TC_RDP_COUNT)"
+check "add: Server 2" 192.0.2.20 "$(rdval TC_RDP2_SERVER)"
+check "add: Anmeldung 2 = manual" manual "$(rdval TC_RDP2_LOGIN)"
+has   "add: Hinweis Auswahlliste" "Auswahlliste" "$RD/out"
+rdrun list; has "list: Verbindung 2" "2  Lager  (192.0.2.20)" "$RD/out"
+rdrun -n 2 set domain LAGER; check "-n 2 set domain" LAGER "$(rdval TC_RDP2_DOMAIN)"
+check "Verbindung 1 unveraendert" FIRMA "$(rdval TC_RDP_DOMAIN)"
+rdrun -n 2 set user max2; rdrun -n 2 set login auto; check "-n 2 login auto" auto "$(rdval TC_RDP2_LOGIN)"
+printf 'ZweitesPw22\nZweitesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" -n 2 password > "$RD/out" 2>&1
+check "-n 2 password -> pw-2" "ZweitesPw22" "$(base64 -d "$RD/pw-2" 2>/dev/null)"
+[ ! -e "$RD/pw" ] && ok "Passwort von Verbindung 1 nicht angelegt" || bad "pw (Verbindung 1) angelegt"
+has   "-n 2 status: Kopfzeile" "Verbindung    : 2 von 2 - Lager" "$RD/out"
+rdrun set client remmina; check "Remmina abgelehnt, weil Verbindung 2 auto ist" 1 $?
+has   "Remmina-Meldung nennt die Verbindung" "erst bei Verbindung 1" "$RD/out"
+rdrun -n 2 set name 'Lager Halle 3'; check "Name mit Leerzeichen" 'Lager Halle 3' "$(rdval TC_RDP2_NAME)"
+rdrun set name Buero; check "Name Verbindung 1" Buero "$(rdval TC_RDP_NAME)"
+rdrun add 192.0.2.30; check "dritte Verbindung ohne Name" 3 "$(rdval TC_RDP_COUNT)"
+rdrun list; has "list: Standardname Verbindung 3" "3  Verbindung 3  (192.0.2.30)" "$RD/out"
+rdrun -n 1 remove; check "remove 1: Exit 0" 0 $?
+check "remove 1: Anzahl 2" 2 "$(rdval TC_RDP_COUNT)"
+check "remove 1: Verbindung 2 rueckt auf (Server)" 192.0.2.20 "$(rdval TC_RDP_SERVER)"
+check "remove 1: ... Name" 'Lager Halle 3' "$(rdval TC_RDP_NAME)"
+check "remove 1: ... Anmeldung" auto "$(rdval TC_RDP_LOGIN)"
+check "remove 1: ... Passwortdatei" "ZweitesPw22" "$(base64 -d "$RD/pw" 2>/dev/null)"
+[ ! -e "$RD/pw-2" ] && ok "remove 1: pw-2 weg (Verbindung 3 hatte keins)" || bad "pw-2 noch da"
+check "remove 1: Verbindung 3 -> 2" 192.0.2.30 "$(rdval TC_RDP2_SERVER)"
+n=$(grep -c '^TC_RDP3_' "$RD/tc.conf"); check "remove 1: keine TC_RDP3_-Zeilen mehr" 0 "$n"
+rdrun -n 2 remove; check "remove 2: Anzahl 1" 1 "$(rdval TC_RDP_COUNT)"
+has   "remove: Hinweis Liste entfaellt" "Auswahlliste entfaellt" "$RD/out"
+rdrun -n 1 remove; check "letzte Verbindung nicht loeschbar" 1 $?
+rdrun -n 1 set login fixed
+for i in 2 3 4 5 6 7 8 9; do rdrun add "192.0.2.$i"; done
+check "9 Verbindungen moeglich" 9 "$(rdval TC_RDP_COUNT)"
+rdrun add 192.0.2.99; check "10. Verbindung abgelehnt" 1 $?
+for i in 9 8 7 6 5 4 3 2; do rdrun -n "$i" remove; done
+check "wieder 1 Verbindung" 1 "$(rdval TC_RDP_COUNT)"
+# Nur-Lesen: neue Verbindung auch auf der echten Platte
+echo "BOOT_IMAGE=/vmlinuz ro rd.overlay=tmpfs:size=50%" > "$RD/cmdline"; cp "$RD/tc.conf" "$RD/base$RD/tc.conf"
+rorun add 192.0.2.40 Halle; check "Nur-Lesen: add Exit 0" 0 $?
+has   "Nur-Lesen: Verbindung 2 auf der Platte" "TC_RDP2_SERVER=192.0.2.40" "$RD/base$RD/tc.conf"
+has   "Nur-Lesen: Anzahl auf der Platte" "TC_RDP_COUNT=2" "$RD/base$RD/tc.conf"
+rorun -n 2 remove; has "Nur-Lesen: remove auf der Platte" "TC_RDP_COUNT=1" "$RD/base$RD/tc.conf"
+echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$RD/cmdline"
+
+echo "--- Kiosk: mehrere Verbindungen, Auswahlliste ---"
+printf '%s\n' "$(printf '%s' 'Lager-Pw|7' | base64 | tr -d '\n')" > "$W/pwfile-2"
+KCONF_EXTRA="TC_RDP_NAME=Buero
+TC_RDP_COUNT=2
+TC_RDP2_NAME='Lager Halle 3'
+TC_RDP2_SERVER=127.0.0.1:$PORT
+TC_RDP2_DOMAIN=LAGER
+TC_RDP2_LOGIN=auto
+TC_RDP2_USER=max2
+TC_RDP2_CERT_IGNORE=true"
+echo 2 > "$W/zlist"
+run_kiosk m1 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile"
+has   "Liste wird gezeigt"                      "zenity --list" "$CALLS"
+has   "Liste: Verbindung 1 mit Namen"           "1 Buero 127.0.0.1:$PORT" "$CALLS"
+has   "Liste: Verbindung 2 mit Namen"           "2 Lager Halle 3 127.0.0.1:$PORT" "$CALLS"
+hasnt "Verbindung 2 auto: kein Anmeldedialog"   "zenity --password" "$CALLS"
+has   "Verbindung 2: eigener Benutzer + Passwort" "/u:max2 /p:Lager-Pw|7 " "$CALLS"
+has   "Verbindung 2: eigene Domaene"            "/d:LAGER" "$CALLS"
+has   "Verbindung 2: eigenes Zertifikat (ignore)" "/cert:ignore" "$CALLS"
+has   "Log: Verbindung 2 gewaehlt"              "Verbindung 2 gewaehlt: Lager Halle 3" "$LOG"
+hasnt "Passwort 2 nicht im Log"                 "Lager-Pw" "$LOG"
+echo 1 > "$W/zlist"
+run_kiosk m2 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile"
+has   "Verbindung 1: Dialog mit Namen im Titel" "--title=Buero: 127.0.0.1" "$CALLS"
+has   "Verbindung 1: Domaene FIRMA"             "/d:FIRMA" "$CALLS"
+has   "Verbindung 1: Zertifikat tofu"           "/cert:tofu" "$CALLS"
+echo cancel > "$W/zlist"
+run_kiosk m3 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile"
+hasnt "Abbrechen: kein RDP"                     "xfreerdp3" "$CALLS"
+has   "Abbrechen: Log"                          "Verbindungsauswahl abgebrochen" "$LOG"
+echo 2 > "$W/zlist"
+run_kiosk m4 false "127.0.0.1:$PORT" --loop 10 TC_KIOSK_PWFILE="$W/pwfile"
+hasnt "Loop mit Liste: keine Rueckfrage nach Abmelden" "zenity --question" "$CALLS"
+n=$(grep -c '^zenity --list' "$CALLS")
+[ "$n" -ge 2 ] && ok "Loop: Liste nach jedem Abmelden ($n x)" || bad "Loop: Liste nur $n x"
+echo 9 > "$W/zlist"
+run_kiosk m5 false "127.0.0.1:$PORT" --once 30 TC_KIOSK_PWFILE="$W/pwfile"
+hasnt "Nummer ausserhalb -> keine Verbindung"   "xfreerdp3" "$CALLS"
+rm -f "$W/zlist"; KCONF_EXTRA=""
+run_kiosk m6 false "127.0.0.1:$PORT" --once 30
+hasnt "eine Verbindung: keine Liste"            "zenity --list" "$CALLS"
+has   "eine Verbindung: Titel wie bisher"       "--title=Firmen-PC: 127.0.0.1" "$CALLS"
 
 echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
 run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"

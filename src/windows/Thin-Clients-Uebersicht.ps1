@@ -108,39 +108,64 @@ if grep -qE '(^| )rd\.overlay(=| |$)' /proc/cmdline 2>/dev/null; then
     echo "         geschrieben und bleiben nach dem Neustart erhalten. Nur-Lesen bleibt an."
 fi
 echo "sudo fragt nach dem Passwort von admin."
-sudo bash "$TOOL" status || exit 1
 ask() { printf '%s' "$1"; IFS= read -r v; v="${v%$'\r'}"; }
+# Verbindung N (ab v0.4.1 mehrere): -n nur ab 2, so geht es auch mit dem Werkzeug aelterer Geraete
+N=1
+T() { if [ "$N" = 1 ]; then sudo bash "$TOOL" "$@"; else sudo bash "$TOOL" -n "$N" "$@"; fi; }
+count() { sudo bash "$TOOL" list 2>/dev/null | grep -c '^[1-9] '; }
+# Mehrere Verbindungen nur, wenn der Kiosk des Geraets die Auswahlliste kennt (installiert ab v0.4.1)
+multi_ok() { grep -q 'TC_RDP_COUNT' "${TC_RDP_KIOSK:-/usr/local/lib/thinclient/kiosk.sh}" 2>/dev/null; }
+T status || exit 1
+if [ "$(count)" -gt 1 ]; then echo; echo "Alle Verbindungen (Auswahlliste am Geraet):"; sudo bash "$TOOL" list; fi
 changed=0
 while true; do
     echo
+    echo "  Verbindung $N:"
     echo "  1 RDP-Server            2 Domaene              3 Anmeldeart        4 Benutzername"
     echo "  5 Passwort fuer automatische Anmeldung speichern   6 gespeichertes Passwort loeschen"
-    echo "  7 Zertifikat pruefen    8 Programm (FreeRDP/Remmina)                0 fertig"
+    echo "  7 Zertifikat pruefen    9 Name in der Auswahlliste"
+    echo "  8 Programm (FreeRDP/Remmina, gilt fuer alle Verbindungen)"
+    echo "  w = andere Verbindung   n = neue Verbindung   x = diese Verbindung loeschen   0 = fertig"
     ask 'Auswahl: '
     case "$v" in
         1) ask 'Neuer RDP-Server (z. B. firmen-pc.local oder 192.0.2.10:3390): '
-           sudo bash "$TOOL" set server "$v" && changed=1 ;;
+           T set server "$v" && changed=1 ;;
         2) ask 'Neue Domaene (leer = keine): '; [ -n "$v" ] || v=-
-           sudo bash "$TOOL" set domain "$v" && changed=1 ;;
+           T set domain "$v" && changed=1 ;;
         3) echo "  m = Benutzername und Passwort eingeben   r = Benutzername merken (nur FreeRDP)"
            echo "  f = Benutzername fest vorgeben           a = AUTOMATISCH (Windows-Passwort auf dem Geraet!)"
            ask 'Anmeldeart: '
            case "$v" in m|M) v=manual ;; r|R) v=remember ;; f|F) v=fixed ;; a|A) v=auto ;; *) echo "Nichts geaendert."; continue ;; esac
-           sudo bash "$TOOL" set login "$v" && changed=1 ;;
+           T set login "$v" && changed=1 ;;
         4) ask 'Benutzername (z. B. max, FIRMA\max oder max@example.com; leer = keiner): '; [ -n "$v" ] || v=-
-           sudo bash "$TOOL" set user "$v" && changed=1 ;;
+           T set user "$v" && changed=1 ;;
         5) echo "ACHTUNG: Das Windows-Passwort liegt dann (nur Base64-kodiert) auf dem Thin Client. Jeder, der"
            echo "         das Geraet einschaltet, ist am Firmen-PC angemeldet."
-           sudo bash "$TOOL" password && changed=1 ;;
-        6) sudo bash "$TOOL" password-remove && changed=1 ;;
+           T password && changed=1 ;;
+        6) T password-remove && changed=1 ;;
         7) ask 'p = Zertifikat pruefen (empfohlen), n = NICHT pruefen (unsicher): '
            case "$v" in p|P) v=check ;; n|N) v=ignore ;; *) echo "Nichts geaendert."; continue ;; esac
-           sudo bash "$TOOL" set cert "$v" && changed=1 ;;
+           T set cert "$v" && changed=1 ;;
         8) ask 'f = FreeRDP (empfohlen), r = Remmina: '
            case "$v" in f|F) v=freerdp ;; r|R) v=remmina ;; *) echo "Nichts geaendert."; continue ;; esac
            sudo bash "$TOOL" set client "$v" && changed=1 ;;
+        9) ask 'Name in der Auswahlliste (z. B. Buchhaltung; leer = Standardname): '; [ -n "$v" ] || v=-
+           T set name "$v" && changed=1 ;;
+        w|W) sudo bash "$TOOL" list
+           ask 'Nummer der Verbindung: '
+           if [[ "$v" =~ ^[1-9]$ ]] && [ "$v" -le "$(count)" ]; then N="$v"; T status; else echo "Diese Nummer gibt es nicht."; fi ;;
+        n|N) if ! multi_ok; then
+               echo "Dieses Geraet wurde vor v0.4.1 installiert: Sein Kiosk kennt keine Auswahlliste."
+               echo "Fuer mehrere Verbindungen das Geraet mit einem aktuellen Stick neu installieren."; continue
+           fi
+           ask 'RDP-Server der neuen Verbindung (z. B. lager-pc.local oder 192.0.2.20): '; s="$v"
+           ask 'Name in der Auswahlliste (z. B. Lager; leer = Standardname): '
+           if sudo bash "$TOOL" add "$s" "$v"; then changed=1; N="$(count)"; echo "Weiter mit Verbindung $N (Anmeldeart usw.)."; T status; fi ;;
+        x|X) if [ "$(count)" -le 1 ]; then echo "Die letzte Verbindung kann nicht geloescht werden."; continue; fi
+           ask "Verbindung $N wirklich loeschen (auch ein gespeichertes Passwort)? [j/N] "
+           case "$v" in j|J|ja|Ja|JA) T remove && { changed=1; N=1; } ;; *) echo "Nichts geaendert." ;; esac ;;
         0|'') break ;;
-        *) echo "Bitte 0 bis 8." ;;
+        *) echo "Bitte 0 bis 9, w, n oder x." ;;
     esac
 done
 [ "$changed" = 1 ] || { echo "Nichts geaendert."; exit 0; }

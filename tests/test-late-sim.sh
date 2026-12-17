@@ -21,6 +21,7 @@ has()   { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1 (fehl
 hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1 (unerwartet: '$2')"; else ok "$1"; fi; }
 exists()  { [ -e "$2" ] && ok "$1" || bad "$1 (fehlt: $2)"; }
 missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (erwartet '$2', ist '$3')"; fi; }
 
 # sim <name> <cisco true|false> <dateien: both|none> <install-fail: 0|1> [SIM_x=y ...]
 #   SIM_TCSETUP   = now (Standard) | later (erscheint bei der 3. Pruefung) | never | renamed | both
@@ -89,6 +90,9 @@ TC_CISCO_PROFILE='$([ "$cisco" = true ] && echo vpn.xml)'
 C
     # Gespeichertes RDP-Passwort wie vom Build-Skript: Base64 + Zeilenende
     [ -n "${SIM_RDPPW:-}" ] && printf '%s\n' "$(printf '%s' "$SIM_RDPPW" | base64 | tr -d '\n')" > "$D/autoinstall/rdp-autologin"
+    # Mehrere Verbindungen (ab v0.4.1): SIM_MULTI = zusaetzliche conf-Zeilen, SIM_RDPPW2 = Passwort Verbindung 2
+    [ -n "${SIM_MULTI:-}" ] && printf "%s\n" "$SIM_MULTI" >> "$D/autoinstall/thinclient.conf"
+    [ -n "${SIM_RDPPW2:-}" ] && printf "%s\n" "$(printf "%s" "$SIM_RDPPW2" | base64 | tr -d "\n")" > "$D/autoinstall/rdp-autologin-2"
     cat > "$R/state.env" <<S
 TC_LOG=$D/reports/tc-test/install.log
 TC_HOSTNAME=tc-test
@@ -408,6 +412,49 @@ leak="$(grep -rlF -e "$PW_SIM" -e "$PW_SIM_B64" "$D/reports" 2>/dev/null)"
 [ -z "$leak" ] && ok "Passwort weder klar noch Base64 in Report/Logs (auch Trace)" || bad "Passwort in: $leak"
 has   "Geheimnis-Pruefung: nichts geloescht" "OK - keine" "$LOGS/PRUEFUNG-GEHEIMNISSE.txt"
 [ -s "$LOGS/skripte/late.trace.log" ] && ok "Trace-Log bleibt erhalten" || bad "Trace-Log fehlt"
+
+PW2_SIM='Lager-Geheim#77'
+PW2_SIM_B64="$(printf '%s' "$PW2_SIM" | base64 | tr -d '\n')"
+sim "Mehrere RDP-Verbindungen (3, Verbindung 2 automatisch)" false none 0 SIM_LOGIN=fixed SIM_RDPUSER=max SIM_RDPPW2="$PW2_SIM" SIM_MULTI="TC_RDP_NAME='Buero'
+TC_RDP_COUNT='3'
+TC_RDP2_NAME='Lager Halle 3'
+TC_RDP2_SERVER='192.0.2.20:3390'
+TC_RDP2_DOMAIN='LAGER'
+TC_RDP2_LOGIN='auto'
+TC_RDP2_USER='LAGER\\max2'
+TC_RDP2_CERT_IGNORE='true'
+TC_RDP3_NAME=''
+TC_RDP3_SERVER='192.0.2.30'
+TC_RDP3_DOMAIN=''
+TC_RDP3_LOGIN='remember'
+TC_RDP3_USER=''
+TC_RDP3_CERT_IGNORE='false'"
+sim_ok
+TCC="$T/etc/thinclient/thinclient.conf"
+tcval() { ( set +u; . "$TCC"; eval "printf '%s' \"\${$1:-}\"" ); }
+check "Ziel: Anzahl 3"                   3 "$(tcval TC_RDP_COUNT)"
+check "Ziel: Name 1"                     Buero "$(tcval TC_RDP_NAME)"
+check "Ziel: Name 2 mit Leerzeichen"     'Lager Halle 3' "$(tcval TC_RDP2_NAME)"
+check "Ziel: Server 2 mit Port"          192.0.2.20:3390 "$(tcval TC_RDP2_SERVER)"
+check "Ziel: Benutzer 2 mit Backslash"   'LAGER\max2' "$(tcval TC_RDP2_USER)"
+check "Ziel: Zertifikat 2 ignore"        true "$(tcval TC_RDP2_CERT_IGNORE)"
+check "Ziel: Server 3"                   192.0.2.30 "$(tcval TC_RDP3_SERVER)"
+check "Ziel: Anmeldung 3"                remember "$(tcval TC_RDP3_LOGIN)"
+has   "Passwortdatei 2 im Ziel"          "$PW2_SIM_B64" "$T/etc/thinclient/rdp-autologin-2"
+has   "Passwortdatei 2: root:user"       "chown root:user /etc/thinclient/rdp-autologin-2" "$CALLS"
+missing "Verbindung 1 (fixed): keine Passwortdatei" "$T/etc/thinclient/rdp-autologin"
+hasnt "Passwort 2 nicht in thinclient.conf" "$PW2_SIM" "$TCC"
+has   "Report: Anzahl"                   "RDP-Verbindungen  : 3 (Auswahlliste" "$REP"
+has   "Report: Verbindung 2"             "2 Lager Halle 3: 192.0.2.20:3390 (Domaene: LAGER) - Anmeldung AUTOMATISCH als LAGER\\max2 (Passwort gespeichert!), Zertifikat NICHT geprueft" "$REP"
+has   "Report: Verbindung 3 Standardname" "3 Verbindung 3: 192.0.2.30" "$REP"
+leak="$(grep -rlF -e "$PW2_SIM" -e "$PW2_SIM_B64" "$D/reports" 2>/dev/null)"
+[ -z "$leak" ] && ok "Passwort 2 weder klar noch Base64 in Report/Logs" || bad "Passwort 2 in: $leak"
+
+sim "Mehrere RDP-Verbindungen: Anzahl ungueltig" false none 0 SIM_MULTI="TC_RDP_COUNT='12'"
+sim_ok
+check "ungueltige Anzahl -> 1"           1 "$(TCC="$T/etc/thinclient/thinclient.conf"; ( . "$TCC"; echo "$TC_RDP_COUNT" ))"
+has   "Warnung im Report"                "TC_RDP_COUNT ungueltig" "$REP"
+hasnt "eine Verbindung: keine Report-Zeile" "RDP-Verbindungen" "$REP"
 
 sim "RDP-Anmeldung: automatisch, Passwort fehlt" false none 0 SIM_LOGIN=auto SIM_RDPUSER=max
 sim_ok

@@ -12,7 +12,7 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
   <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.4.0: Stick verwalten – Einstellungen ändern, aktualisieren, verschlüsselt sichern, ohne den Stick neu zu erstellen. [Changelog](CHANGELOG.md)
+Neu in v0.4.1: mehrere RDP-Verbindungen – vor jeder Anmeldung aus einer Liste wählen, jede mit eigener Anmeldung. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 

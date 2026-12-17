@@ -2,6 +2,19 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.4.1 (2026-12-17)
+
+- **Neu: mehrere RDP-Verbindungen.** Bis zu 9 Verbindungen, jede mit eigenem Namen, Server, Domäne,
+  Anmeldeart, Benutzer, Passwort für die automatische Anmeldung und Zertifikatsprüfung. Am Thin Client
+  erscheint vor jeder Anmeldung eine Auswahlliste („Mit welchem PC verbinden?“); bei nur einer Verbindung
+  bleibt alles wie bisher. Im Fenster zum Stick-Bau: **Verbindung** mit **Neu** und **Entfernen**. Siehe
+  [Handbuch](docs/HANDBUCH.md#mehrere-rdp-verbindungen).
+- Übersichtsseite, Knopf **RDP**: Verbindung wechseln, neu anlegen, umbenennen und löschen. Am Gerät:
+  `thinclient-rdp list`, `add`, `-n N …`, `remove`. Neue Verbindungen gehen nur bei Geräten, die ab
+  v0.4.1 installiert wurden (ältere Kiosks kennen die Liste nicht).
+- **Fehler behoben:** „Einstellungen ändern“ und „Aus Sicherung laden“ verlangten trotz des Hinweises
+  „leer lassen = bisheriges Passwort bleibt“ neue Passwörter für `admin` und `user` (seit v0.4.0).
+
 ## v0.4.0 (2026-12-17)
 
 - **Neu: Stick verwalten.** `Stick-verwalten.cmd` auf dem Stick öffnet ein Fenster mit fünf Aufgaben:

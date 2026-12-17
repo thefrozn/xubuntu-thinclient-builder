@@ -7,6 +7,8 @@ Neue Begriffe kommen zuerst hierher.
 - **Ausführungsrichtlinie (Execution Policy):** Windows-Regel, welche PowerShell-Skripte laufen
   dürfen. `RemoteSigned`: Skripte aus dem Internet nur signiert oder entsperrt. `AllSigned`: nur
   signierte Skripte. Per Gruppenrichtlinie gesetzt, hat sie Vorrang vor `-ExecutionPolicy Bypass`.
+- **Auswahlliste:** Erscheint ab v0.4.1 am Thin Client vor jeder Anmeldung, wenn mehrere
+  RDP-Verbindungen eingerichtet sind („Mit welchem PC verbinden?“).
 - **Automatische RDP-Anmeldung:** Optional. Der Thin Client verbindet sich ohne Anmeldefenster
   mit gespeichertem Windows-Passwort. Bequem, aber das Passwort liegt auf Stick und Gerät.
 - **Autoinstall:** Die unbeaufsichtigte Installation von Ubuntu/Xubuntu. Sie liest ihre Einstellungen

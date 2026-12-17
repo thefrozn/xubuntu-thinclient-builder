@@ -207,6 +207,27 @@ try {
         $o3 = & $bash ($run3 -replace '\\', '/') 2>&1 | Out-String
         $c3 = [IO.File]::ReadAllText($cf)
         Check 'RDP-Ablauf: Server, Domaene leer, Zertifikat aus gesetzt; kein Neustart' ($c3 -match "(?m)^TC_RDP_SERVER=neu\.example\.com:3390$" -and $c3 -match "(?m)^TC_RDP_DOMAIN=''$" -and $c3 -match "(?m)^TC_RDP_CERT_IGNORE=true$" -and $o3 -match 'Man-in-the-Middle' -and $o3 -notmatch 'reboot' -and $o3 -match 'Kein Neustart') $o3
+        # Mehrere Verbindungen (ab v0.4.1): Lauf mit eigener Eingabe und Kiosk-Datei
+        $runMulti = {
+            param([string]$Eingabe, [string]$Kiosk)
+            [IO.File]::WriteAllText($inp3, $Eingabe)
+            [IO.File]::WriteAllText($run3, ("chmod +x '$($fb2 -replace '\\', '/')'/*`n" + 'PATH="$(cygpath -u ' + "'$($fb2 -replace '\\', '/')'" + '):$PATH"' + "`n" +
+                "export TC_RDP_TEST=1 TC_RDP_CONF='$cfu' TC_RDP_PWFILE='$cfu.pw' TC_RDP_BASE='$cfu.gibtsnicht' TC_RDP_KIOSK='$($Kiosk -replace '\\', '/')'`n" +
+                "bash '$(($tf3 -replace '\\', '/'))' < '$(($inp3 -replace '\\', '/'))'`n"))
+            & $bash ($run3 -replace '\\', '/') 2>&1 | Out-String
+        }
+        $o4 = & $runMulti "n`n0`n" (Join-Path $w 'gibtsnicht-kiosk.sh')
+        Check 'RDP-Mehrere: altes Geraet (Kiosk ohne Liste) -> keine neue Verbindung' ($o4 -match 'vor v0\.4\.1 installiert' -and [IO.File]::ReadAllText($cf) -notmatch 'TC_RDP2_') $o4
+        $kf = Join-Path $w 'kiosk-neu.sh'; [IO.File]::WriteAllText($kf, "RDP_COUNT=`"`${TC_RDP_COUNT:-1}`"`n")
+        $o5 = & $runMulti "n`nlager.example.com`nLager`n3`nf`n4`nmax`n0`nn`n" $kf
+        $c5 = [IO.File]::ReadAllText($cf)
+        Check 'RDP-Mehrere: neue Verbindung 2 mit Name, danach Anmeldeart und Benutzer fuer 2' ($c5 -match "(?m)^TC_RDP_COUNT=2$" -and $c5 -match "(?m)^TC_RDP2_SERVER=lager\.example\.com$" -and $c5 -match "(?m)^TC_RDP2_NAME=Lager$" -and $c5 -match "(?m)^TC_RDP2_LOGIN=fixed$" -and $c5 -match "(?m)^TC_RDP2_USER=max$") $o5
+        Check 'RDP-Mehrere: Verbindung 1 bleibt' ($c5 -match "(?m)^TC_RDP_LOGIN=remember$" -and $c5 -match "(?m)^TC_RDP_SERVER=neu\.example\.com:3390$")
+        $o6 = & $runMulti "w`n2`nx`nj`n0`nn`n" $kf
+        $c6 = [IO.File]::ReadAllText($cf)
+        Check 'RDP-Mehrere: wechseln zu 2 und loeschen' ($c6 -match "(?m)^TC_RDP_COUNT=1$" -and $c6 -notmatch 'TC_RDP2_' -and $o6 -match 'Verbindung 2 \(Lager\) geloescht') $o6
+        $o7 = & $runMulti "x`n0`n" $kf
+        Check 'RDP-Mehrere: letzte Verbindung nicht loeschbar' ($o7 -match 'letzte Verbindung kann nicht') $o7
     }
     $bad = $false; try { Invoke-TcRun -Action connect -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address 'x;rm -rf /' *> $null } catch { $bad = $true }
     Check 'SSH: Adresse mit Sonderzeichen abgelehnt' $bad

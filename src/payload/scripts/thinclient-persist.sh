@@ -5,7 +5,8 @@
 #  RDP-Anmeldung per "sudo -n" auf (freigegeben in /etc/sudoers.d/thinclient-persist).
 #
 #  Uebernommen werden nur:
-#    ~/.config/thinclient/rdp-benutzer        gemerkter RDP-Benutzername ("Benutzername merken")
+#    ~/.config/thinclient/rdp-benutzer[-N]    gemerkte RDP-Benutzernamen ("Benutzername merken",
+#                                             je Verbindung)
 #    ~/.config/freerdp/server/*.pem           angenommene Server-Zertifikate (FreeRDP /cert:tofu)
 #  Ohne das waeren beide nach jedem Neustart weg: Der Name muesste jeden Morgen neu eingegeben
 #  werden, und das erste Verbinden nach dem Start vertraute jedem Zertifikat (Pruefung 2026-12-13).
@@ -40,10 +41,14 @@ mount -o remount,rw "$BASE" || fail "Platte konnte nicht beschreibbar gemacht we
 # shellcheck disable=SC2016
 runuser -u "$KIOSK_USER" -- /bin/sh -c '
     src="$1"; dst="$2"; rc=0
-    f=.config/thinclient/rdp-benutzer
-    if [ -f "$src/$f" ] && [ ! -L "$src/$f" ]; then
-        mkdir -p "$dst/.config/thinclient" && cp "$src/$f" "$dst/$f" && chmod 600 "$dst/$f" || rc=1
-    fi
+    # rdp-benutzer (Verbindung 1), rdp-benutzer-2 ... (weitere Verbindungen, ab v0.4.1)
+    for f in .config/thinclient/rdp-benutzer .config/thinclient/rdp-benutzer-2 .config/thinclient/rdp-benutzer-3 \
+             .config/thinclient/rdp-benutzer-4 .config/thinclient/rdp-benutzer-5 .config/thinclient/rdp-benutzer-6 \
+             .config/thinclient/rdp-benutzer-7 .config/thinclient/rdp-benutzer-8 .config/thinclient/rdp-benutzer-9; do
+        if [ -f "$src/$f" ] && [ ! -L "$src/$f" ]; then
+            mkdir -p "$dst/.config/thinclient" && cp "$src/$f" "$dst/$f" && chmod 600 "$dst/$f" || rc=1
+        fi
+    done
     d=.config/freerdp/server
     if [ -d "$src/$d" ] && [ ! -L "$src/$d" ]; then
         mkdir -p "$dst/$d" || rc=1

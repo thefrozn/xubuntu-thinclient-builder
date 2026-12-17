@@ -87,6 +87,55 @@ try {
     Check 'Test-TcConfig: Auto mit kurzem neuem Passwort -> Meldung, auch wenn bisheriges da' ((Test-TcConfig (New-Cfg @{ RdpLogin = 'auto'; RdpUser = 'max'; RdpPassword = 'kurz'; RdpPasswordB64 = 'QUJD' })).Count -eq 1)
     Check 'Ungueltiger Hash wird abgelehnt' (Throws { Get-TcCfgHashes (New-Cfg @{ AdminPasswordHash = 'kaputt' }) } '*Ungueltiger*')
 
+    # --- 3b. Mehrere RDP-Verbindungen (ab v0.4.1) -------------------------------------------
+    $x2 = [pscustomobject]@{ RdpName = 'Lager Halle 3'; RdpServer = '192.0.2.20:3390'; RdpDomain = 'LAGER'; RdpLogin = 'auto'; RdpUser = 'LAGER\max2'; RdpPassword = 'Lager-Win-77'; RdpPasswordB64 = ''; RdpCertIgnore = $true }
+    $x3 = [pscustomobject]@{ RdpName = ''; RdpServer = '192.0.2.30'; RdpDomain = ''; RdpLogin = 'remember'; RdpUser = 'wird-nicht-gespeichert'; RdpPassword = ''; RdpPasswordB64 = ''; RdpCertIgnore = $false }
+    $c = New-Cfg @{ RdpName = 'Buero'; RdpExtra = @($x2, $x3) }
+    Check 'Mehrere: gueltig' ((Test-TcConfig $c).Count -eq 0) ((Test-TcConfig $c) -join '; ')
+    $txt = New-TcConfText -Cfg $c -BuildId 'b' -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1
+    Check 'Mehrere: conf mit Name 1 und Anzahl 3' ($txt -match "(?m)^TC_RDP_NAME='Buero'$" -and $txt -match "(?m)^TC_RDP_COUNT='3'$")
+    Check 'Mehrere: conf Verbindung 2' ($txt -match "(?m)^TC_RDP2_NAME='Lager Halle 3'$" -and $txt -match "(?m)^TC_RDP2_SERVER='192\.0\.2\.20:3390'$" -and $txt -match "(?m)^TC_RDP2_USER='LAGER\\max2'$" -and $txt -match "(?m)^TC_RDP2_CERT_IGNORE='true'$")
+    Check 'Mehrere: conf Verbindung 3 ohne Benutzer (remember)' ($txt -match "(?m)^TC_RDP3_USER=''$" -and $txt -match "(?m)^TC_RDP3_LOGIN='remember'$")
+    Check 'Mehrere: kein Passwort in der conf' (-not $txt.Contains('Lager-Win-77'))
+    Check 'Eine Verbindung: Anzahl 1, keine TC_RDP2-Zeilen' ((New-TcConfText -Cfg (New-Cfg @{}) -BuildId 'b' -XubuntuVersion '1' -UserHash $h2 -AdminHash $h1) -match "(?m)^TC_RDP_COUNT='1'$" -and (New-TcConfText -Cfg (New-Cfg @{}) -BuildId 'b' -XubuntuVersion '1' -UserHash $h2 -AdminHash $h1) -notmatch 'TC_RDP2_')
+    $r = Get-TcCfgHashes $c
+    Check 'Mehrere: Passwort 2 -> Base64 am Objekt, Klartext geleert' ($x2.RdpPasswordB64 -eq [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('Lager-Win-77')) -and $null -eq $x2.RdpPassword)
+    Check 'Mehrere: Verbindung 3 ohne Base64' ($x3.RdpPasswordB64 -eq '')
+    $s = Read-TcStickSettings -DataRoot $work -ConfText $txt -RdpB64 '' -ExtraB64 @{ 2 = $x2.RdpPasswordB64 }
+    $e = @(Get-TcRdpExtra $s)
+    Check 'Mehrere: hin und zurueck (Name 1, Anzahl)' ($s.RdpName -eq 'Buero' -and $e.Count -eq 2)
+    Check 'Mehrere: hin und zurueck (Verbindung 2)' ($e[0].RdpName -eq 'Lager Halle 3' -and $e[0].RdpServer -eq '192.0.2.20:3390' -and $e[0].RdpDomain -eq 'LAGER' -and $e[0].RdpLogin -eq 'auto' -and $e[0].RdpUser -eq 'LAGER\max2' -and $e[0].RdpCertIgnore -eq $true -and $e[0].RdpPasswordB64 -eq $x2.RdpPasswordB64)
+    Check 'Mehrere: hin und zurueck (Verbindung 3)' ($e[1].RdpServer -eq '192.0.2.30' -and $e[1].RdpLogin -eq 'remember' -and $e[1].RdpPasswordB64 -eq '' -and -not $e[1].RdpCertIgnore)
+    Check 'Mehrere: gelesene Einstellungen wieder gueltig' ((Test-TcConfig (New-Cfg @{ RdpName = $s.RdpName; RdpExtra = $s.RdpExtra })).Count -eq 0)
+    $md = Join-Path $work 'multi'; New-Item -ItemType Directory -Path (Join-Path $md 'autoinstall') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $md 'autoinstall\thinclient.conf'), $txt); [IO.File]::WriteAllText((Join-Path $md 'autoinstall\rdp-autologin-2'), "QUJD`n")
+    Check 'Mehrere: vom Stick gelesen (rdp-autologin-2)' ((@(Get-TcRdpExtra (Read-TcStickSettings $md)))[0].RdpPasswordB64 -eq 'QUJD')
+    Check 'Mehrere: Zusammenfassung nennt 3 Verbindungen und Verbindung 2' ((Get-TcSettingsText $c) -match 'Verbindungen:  3' -and (Get-TcSettingsText $c) -match '2 Lager Halle 3: 192\.0\.2\.20:3390')
+    Check 'Eine Verbindung: Zusammenfassung ohne Zeile Verbindungen' ((Get-TcSettingsText (New-Cfg @{})) -notmatch 'Verbindungen:')
+    $bad = { param($o) $x = [pscustomobject]@{ RdpName = ''; RdpServer = '192.0.2.20'; RdpDomain = ''; RdpLogin = 'manual'; RdpUser = ''; RdpPassword = ''; RdpPasswordB64 = ''; RdpCertIgnore = $false }; foreach ($k in $o.Keys) { $x.$k = $o[$k] }; (Test-TcConfig (New-Cfg @{ RdpExtra = @($x) })) -join '; ' }
+    Check 'Mehrere: Server 2 ungueltig -> Meldung mit Nummer' ((& $bad @{ RdpServer = 'x;y' }) -like '*Verbindung 2: RDP-Server ungueltig*')
+    Check 'Mehrere: Name mit | -> Meldung' ((& $bad @{ RdpName = 'a|b' }) -like '*Verbindung 2: Name ungueltig*')
+    Check 'Mehrere: Name zu lang -> Meldung' ((& $bad @{ RdpName = ('x' * 41) }) -like '*Name ungueltig*')
+    Check 'Mehrere: auto ohne Passwort -> Meldung' ((& $bad @{ RdpLogin = 'auto'; RdpUser = 'max' }) -like '*Verbindung 2: RDP-Passwort*')
+    Check 'Mehrere: fixed ohne Benutzer -> Meldung' ((& $bad @{ RdpLogin = 'fixed' }) -like '*Verbindung 2: RDP-Benutzername*')
+    $rem = New-Cfg @{ RdpClient = 'remmina'; RdpLogin = 'manual'; RdpExtra = @([pscustomobject]@{ RdpServer = '192.0.2.20'; RdpLogin = 'remember' }) }
+    Check 'Mehrere: Remmina + Verbindung 2 merken -> Meldung' (((Test-TcConfig $rem) -join ';') -like '*Verbindung 2: Mit Remmina*')
+    $rem2 = New-Cfg @{ RdpClient = 'remmina'; RdpLogin = 'manual'; RdpExtra = @([pscustomobject]@{ RdpServer = '192.0.2.20' }) }
+    Check 'Mehrere: Remmina + Verbindung 2 ohne Anmeldeart -> manual, gueltig' ((Test-TcConfig $rem2).Count -eq 0)
+    $ten = New-Cfg @{ RdpExtra = @(2..10 | ForEach-Object { [pscustomobject]@{ RdpServer = "192.0.2.$_" } }) }
+    Check 'Mehrere: 10 Verbindungen -> Meldung' (((Test-TcConfig $ten) -join ';') -like '*Hoechstens 9*')
+    Check 'Eine Verbindung: Meldung ohne Nummer (wie bisher)' (((Test-TcConfig (New-Cfg @{ RdpServer = 'x;y' })) -join ';') -like 'RDP-Server ungueltig*')
+    Check 'Sicherung: rdp-autologin-2 erlaubt, -1/-10 nicht' ((Test-TcBackupEntryName 'autoinstall/rdp-autologin-2') -and -not (Test-TcBackupEntryName 'autoinstall/rdp-autologin-1') -and -not (Test-TcBackupEntryName 'autoinstall/rdp-autologin-10'))
+    # Fenster "Einstellungen aendern": leere Passwortfelder behalten die Hashes (Fehler bis v0.4.0)
+    $k = New-Cfg @{}; $g = New-Cfg @{ AdminPasswordHash = $null; UserPasswordHash = $null; AdminPassword = ''; UserPassword = '' }
+    Merge-TcKeptSecrets -Cfg $g -Keep $k
+    Check 'Behalten: leere Felder -> bisherige Hashes, Pruefung ok' ($g.AdminPasswordHash -eq $h1 -and $g.UserPasswordHash -eq $h2 -and (Test-TcConfig $g).Count -eq 0)
+    $g = New-Cfg @{ AdminPasswordHash = $null; UserPasswordHash = $null; AdminPassword = 'Neu-Admin-999'; UserPassword = '' }
+    Merge-TcKeptSecrets -Cfg $g -Keep $k
+    Check 'Behalten: neues admin-Passwort gewinnt, user bleibt' ([string]$g.AdminPasswordHash -eq '' -and $g.UserPasswordHash -eq $h2)
+    $g = New-Cfg @{ AdminPasswordHash = $null; UserPasswordHash = $null }; Merge-TcKeptSecrets -Cfg $g -Keep $null
+    Check 'Behalten: neuer Stick (nichts zu behalten) -> Hashes leer' ([string]$g.AdminPasswordHash -eq '')
+
     # --- 4. Boot-Partition schreiben -----------------------------------------------------
     $boot = Join-Path $work 'boot'; New-Item -ItemType Directory -Path (Join-Path $boot 'tcbios\grub'), (Join-Path $boot 'boot\grub') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $boot 'md5sum.txt'), "0123456789abcdef0123456789abcdef  ./boot/grub/grub.cfg`n0123456789abcdef0123456789abcdee  ./casper/vmlinuz`n")

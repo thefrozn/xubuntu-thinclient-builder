@@ -148,7 +148,7 @@ wait_for_rdp() {
         if ! network_up; then new="Warte auf Netzwerk ..."
         elif rdp_reachable; then
             hide_wait; log "RDP-Server $(rdp_host):$(rdp_port) erreichbar"; return 0
-        else new="Netzwerk steht. Warte auf Firmen-PC ($(rdp_host), Port $(rdp_port)) ..."
+        else new="Netzwerk steht. Warte auf $(conn_name) ($(rdp_host), Port $(rdp_port)) ..."
         fi
         if [ "$new" != "$state" ]; then state="$new"; log "$state"; show_wait "$state"; fi
         sleep 3
@@ -179,6 +179,55 @@ AUTO_OFF="${XDG_RUNTIME_DIR:-/tmp}/thinclient-auto-aus"       # nach Fehlschlag:
 AUTO_PAUSE="${XDG_RUNTIME_DIR:-/tmp}/thinclient-auto-pause"   # nach Abmelden: erst auf Klick wieder
 OTHER_USER="Anderer Benutzer"
 
+# ---------------------------------------------------------------------------
+# Mehrere Verbindungen (ab v0.4.1): Verbindung 1 = TC_RDP_*, weitere = TC_RDP<n>_* (n = 2..TC_RDP_COUNT).
+# Vor jeder Anmeldung waehlt der Benutzer aus einer Liste (nur bei mehr als einer Verbindung).
+# Je Verbindung eigene Passwortdatei (rdp-autologin, rdp-autologin-2, ...), eigener gemerkter
+# Benutzer und eigene Sperre der automatischen Anmeldung. TC_RDP_CLIENT gilt fuer alle.
+# ---------------------------------------------------------------------------
+CONN_KEYS="NAME SERVER DOMAIN LOGIN USER CERT_IGNORE"
+RDP_COUNT="${TC_RDP_COUNT:-1}"
+case "$RDP_COUNT" in [1-9]) ;; *) RDP_COUNT=1 ;; esac
+PWFILE_BASE="$RDP_PWFILE"; LAST_USER_BASE="$LAST_USER"; AUTO_OFF_BASE="$AUTO_OFF"; AUTO_PAUSE_BASE="$AUTO_PAUSE"
+for k in $CONN_KEYS; do v="TC_RDP_$k"; printf -v "TC_RDP1_$k" '%s' "${!v:-}"; done
+CONN=1
+
+conn_value() { local v="TC_RDP${1}_$2"; printf '%s' "${!v:-}"; }
+conn_label() {
+    local n; n="$(conn_value "$1" NAME)"
+    if [ -n "$n" ]; then printf '%s' "$n"; elif [ "$1" = 1 ]; then printf 'Firmen-PC'; else printf 'Verbindung %s' "$1"; fi
+}
+conn_name() { conn_label "$CONN"; }
+
+# Verbindung n laden: TC_RDP_* und die Dateien der Verbindung setzen
+use_connection() {
+    local n="$1" k v sfx=""
+    [ "$n" = 1 ] || sfx="-$n"
+    for k in $CONN_KEYS; do v="TC_RDP${n}_$k"; printf -v "TC_RDP_$k" '%s' "${!v:-}"; done
+    RDP_PWFILE="$PWFILE_BASE$sfx"; LAST_USER="$LAST_USER_BASE$sfx"
+    AUTO_OFF="$AUTO_OFF_BASE$sfx"; AUTO_PAUSE="$AUTO_PAUSE_BASE$sfx"
+    CONN="$n"
+}
+
+# Liste "Mit welchem PC verbinden?" -> use_connection. Rueckgabe 1 = abgebrochen/nichts gewaehlt.
+choose_connection() {
+    local rows=() n sel
+    if [ "$RDP_COUNT" -le 1 ]; then use_connection 1; return 0; fi
+    for (( n = 1; n <= RDP_COUNT; n++ )); do
+        [ -n "$(conn_value "$n" SERVER)" ] || continue
+        rows+=("$n" "$(conn_label "$n")" "$(conn_value "$n" SERVER)")
+    done
+    sel="$(zenity --list --title="Verbindung wählen" --text="Mit welchem PC verbinden?" \
+        --width=520 --height=$(( 190 + 34 * RDP_COUNT )) --ok-label="Verbinden" --cancel-label="Abbrechen" \
+        --column="Nr." --column="Name" --column="Server" --hide-column=1 --print-column=1 \
+        "${rows[@]}" 2>/dev/null)" || return 1
+    sel="${sel%%|*}"
+    case "$sel" in [1-9]) [ "$sel" -le "$RDP_COUNT" ] || return 1 ;; *) return 1 ;; esac
+    use_connection "$sel"
+    log "Verbindung $sel gewaehlt: $(conn_name) ($TC_RDP_SERVER)"
+    return 0
+}
+
 rdp_login_mode() {
     case "${TC_RDP_LOGIN:-manual}" in remember|fixed|auto) echo "$TC_RDP_LOGIN" ;; *) echo manual ;; esac
 }
@@ -197,9 +246,9 @@ get_credentials() {
     U=""; P=""; AUTO=0
     if [ "$(rdp_login_mode)" = auto ] && [ -n "${TC_RDP_USER:-}" ] && [ ! -e "$AUTO_OFF" ]; then
         if [ -r "$RDP_PWFILE" ] && P="$(base64 -d "$RDP_PWFILE" 2>/dev/null)" && [ -n "$P" ]; then
-            if [ -e "$AUTO_PAUSE" ]; then
+            if [ -e "$AUTO_PAUSE" ] && [ "$RDP_COUNT" -le 1 ]; then
                 # Nach dem Abmelden nicht sofort wieder verbinden, sonst kommt man nie heraus
-                zenity --question --width=380 --title="Firmen-PC: $(rdp_host)" \
+                zenity --question --width=380 --title="$(conn_name): $(rdp_host)" \
                     --text="Die Verbindung zum Firmen-PC wurde beendet." \
                     --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null || { P=""; return 2; }
                 rm -f "$AUTO_PAUSE"
@@ -213,7 +262,7 @@ get_credentials() {
     if [ -n "$ku" ]; then
         # Nur Passwort; zenity kann kein Feld vorbelegen (4.2.1, password.c), daher Benutzer im Titel.
         # --extra-button gibt seine Beschriftung aus (Exit 1, wie Abbrechen).
-        out="$(zenity --password --title="Firmen-PC: $(rdp_host) – Anmelden als $ku" \
+        out="$(zenity --password --title="$(conn_name): $(rdp_host) – Anmelden als $ku" \
             --ok-label="Verbinden" --cancel-label="Abbrechen" --extra-button="$OTHER_USER" 2>/dev/null)"; rc=$?
         if [ "$rc" -eq 0 ]; then
             # Leeres Passwort nicht schicken: Jeder Fehlversuch zaehlt in Windows zur Kontosperre
@@ -227,7 +276,7 @@ get_credentials() {
     # ab (zenity 4.2.1: gtk_entry_set_activates_default, password.c; --forms kennt das nicht).
     # Ausgabe "benutzer|passwort" -> am ERSTEN "|" trennen (Windows-Benutzernamen enthalten kein "|",
     # das Passwort darf es enthalten). Text im Dialog ist fest; der Server steht im Titel.
-    out="$(zenity --password --username --title="Firmen-PC: $(rdp_host)" \
+    out="$(zenity --password --username --title="$(conn_name): $(rdp_host)" \
         --ok-label="Verbinden" --cancel-label="Abbrechen" 2>/dev/null)" || return 2
     U="${out%%|*}"; P="${out#*|}"
     [ -n "$U" ] || return 2
@@ -253,7 +302,7 @@ cert_file() {
 # Ohne das schlug jede Verbindung fehl und die Meldung sprach von Passwort (Pruefung 2026-12-13).
 cert_changed() {
     log "Server-Zertifikat von $(rdp_host):$(rdp_port) hat sich geaendert"
-    if zenity --question --width=480 --title="Firmen-PC: $(rdp_host)" \
+    if zenity --question --width=480 --title="$(conn_name): $(rdp_host)" \
         --text="Das Sicherheitszertifikat des Firmen-PCs hat sich geändert.\n\nDas ist normal, wenn Windows es erneuert hat. Es kann aber auch bedeuten,\ndass sich ein anderes Gerät als Firmen-PC ausgibt.\n\nIm Zweifel zuerst die IT fragen." \
         --ok-label="Neues Zertifikat annehmen" --cancel-label="Abbrechen" 2>/dev/null; then
         rm -f "$(cert_file)"
@@ -396,11 +445,16 @@ run_rdp() {
 # ---------------------------------------------------------------------------
 # Hauptablauf
 # ---------------------------------------------------------------------------
-log "Start (Benutzer $(id -un), Cisco: $(cisco_enabled && echo ja || echo nein), Zertifikat: $(cert_ignored && echo 'NICHT geprueft' || echo geprueft))"
+log "Start (Benutzer $(id -un), Verbindungen: $RDP_COUNT, Cisco: $(cisco_enabled && echo ja || echo nein), Zertifikat: $(cert_ignored && echo 'NICHT geprueft' || echo geprueft))"
 [ "$MODE" = "--loop" ] && setup_session
 trap hide_wait EXIT
 
 while true; do
+    if ! choose_connection; then
+        log "Verbindungsauswahl abgebrochen"
+        [ "$MODE" = "--loop" ] || break
+        sleep 2; continue
+    fi
     if prepare_connection; then
         (
             # Nur EINE RDP-Sitzung gleichzeitig (Autostart-Schleife und Desktop-Symbol)

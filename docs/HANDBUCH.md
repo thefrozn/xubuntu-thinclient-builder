@@ -158,6 +158,38 @@ das Werkzeug zusätzlich auf die echte Platte; die Änderung bleibt also erhalte
 auszuschalten. Die Übersicht schickt das Werkzeug selbst mit, deshalb geht der Knopf auch bei
 Geräten, die vor v0.4.0 installiert wurden.
 
+## Mehrere RDP-Verbindungen
+
+Ab v0.4.1 kann ein Thin Client bis zu 9 RDP-Verbindungen kennen, z. B. „Buchhaltung“ und „Lager“.
+Dann erscheint nach dem Start und nach jedem Abmelden eine Liste „Mit welchem PC verbinden?“.
+Doppelklick oder **Verbinden** startet die gewählte Verbindung. Mit nur einer Verbindung gibt es
+keine Liste.
+
+Jede Verbindung hat eigene Werte: Name in der Liste, Server, Domäne, Anmeldeart, Benutzer,
+Passwort für die automatische Anmeldung und Zertifikatsprüfung. Das Programm (FreeRDP oder Remmina)
+gilt für alle.
+
+**Beim Stick-Bau:** Im Abschnitt „2. Verbindung“ wählt **Verbindung** aus, welche gerade bearbeitet
+wird. **Neu** legt eine weitere an, **Entfernen** löscht die gewählte. Verbindung 1 steht in der Liste
+oben.
+
+**Am installierten Gerät:** Knopf **RDP** der Übersicht (`w` = andere Verbindung, `n` = neue,
+`x` = löschen, `9` = Name) oder per SSH:
+
+| Befehl | Wirkung |
+|---|---|
+| `thinclient-rdp list` | alle Verbindungen mit Nummer, Name und Server |
+| `sudo thinclient-rdp add lager-pc.local Lager` | neue Verbindung (Name optional) |
+| `sudo thinclient-rdp -n 2 set login fixed` | Einstellung von Verbindung 2 ändern (alle `set` wie oben) |
+| `sudo thinclient-rdp -n 2 set name Lager` | Name in der Liste (`-` = Standardname) |
+| `sudo thinclient-rdp -n 2 password` | Passwort für die automatische Anmeldung von Verbindung 2 |
+| `sudo thinclient-rdp -n 2 remove` | Verbindung 2 löschen, die folgenden rücken auf |
+
+Neue Verbindungen am Gerät gehen nur bei Thin Clients, die ab v0.4.1 installiert wurden; ältere
+kennen die Liste nicht (dann mit einem aktuellen Stick neu installieren). Mit automatischer
+Anmeldung bei mehreren Verbindungen liegt **jedes** dieser Windows-Passwörter auf dem Gerät, siehe
+[Sicherheit](SICHERHEIT.md).
+
 ## Nur-Lesen-Modus
 
 Die Platte des Thin Clients wird nur gelesen. Alle Änderungen landen im RAM und sind nach einem

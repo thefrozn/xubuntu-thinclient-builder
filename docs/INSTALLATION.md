@@ -67,7 +67,8 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **1. USB-Stick** | dein Stick, erkennbar an Name und Größe (z. B. „SanDisk … (28,7 GB)“). Steckt er erst seit eben, klicke „Aktualisieren“. |
    | „Auch externe USB-Festplatten anzeigen“ | nur anhaken, wenn dein Stick nicht in der Liste steht. Dann **genau** auf Name und Größe achten. |
    | „Ich bestätige: ALLE DATEN … GELÖSCHT“ | anhaken. Ohne diesen Haken baut das Skript nichts. |
-   | **RDP-Server** | Name oder IP des RDP-Servers, optional mit Port (`server:3390`) |
+   | **Verbindung** | meist nur eine. Mit **Neu** legst du weitere an (z. B. Buchhaltung und Lager); die Felder darunter gelten für die gewählte Verbindung. Bei mehreren zeigt der Thin Client vor jeder Anmeldung eine Auswahlliste, siehe [Handbuch](HANDBUCH.md#mehrere-rdp-verbindungen). |
+   | **RDP-Server** / **Name** | Name oder IP des RDP-Servers, optional mit Port (`server:3390`). „Name“ ist nur für die Auswahlliste und darf leer bleiben. |
    | **Windows-Domäne** | z. B. `FIRMA`. Darf leer bleiben, wenn ihr keine Domäne nutzt. |
    | **RDP-Client (Autostart)** | „FreeRDP“ lassen. „Remmina“ ist ein anderes RDP-Programm mit derselben Aufgabe. |
    | **RDP-Anmeldung** | „Benutzername merken“ lassen (empfohlen): Danach gibt man nur noch das Passwort ein. „Benutzername fest vorgeben“: für Geräte, die immer dieselbe Person nutzt. **„Automatisch anmelden“** speichert das Windows-Passwort auf Stick und Gerät, siehe [Sicherheit](SICHERHEIT.md). Details: [Handbuch](HANDBUCH.md#anmeldung-am-firmen-pc). |

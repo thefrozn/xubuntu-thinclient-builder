@@ -576,10 +576,12 @@ check_secrets() {
     done
     # Gespeichertes RDP-Passwort (automatische Anmeldung): kodiert und im Klartext. Nur Datei ->
     # Datei, nie ueber eine Variable (Bash-Trace).
-    if [ -s "$TC_DATA/autoinstall/rdp-autologin" ]; then
-        tr -d '\r\n' < "$TC_DATA/autoinstall/rdp-autologin" >> "$pats"; echo >> "$pats"
-        base64 -d "$TC_DATA/autoinstall/rdp-autologin" >> "$pats" 2>/dev/null; echo >> "$pats"
-    fi
+    # Je Verbindung eine Datei (rdp-autologin, rdp-autologin-2 ... ab v0.4.1).
+    for v in "$TC_DATA"/autoinstall/rdp-autologin "$TC_DATA"/autoinstall/rdp-autologin-[2-9]; do
+        [ -s "$v" ] || continue
+        tr -d '\r\n' < "$v" >> "$pats"; echo >> "$pats"
+        base64 -d "$v" >> "$pats" 2>/dev/null; echo >> "$pats"
+    done
     sed -i '/^$/d' "$pats"     # leere Zeile wuerde bei grep -F auf JEDE Datei passen
     # Inhalt des privaten Admin-Schluessels (falls schon erzeugt): Base64-Zeilen ab 20 Zeichen
     if [ -n "${TC_REPORT_DIR:-}" ] && [ -f "$TC_REPORT_DIR/admin_ed25519" ]; then

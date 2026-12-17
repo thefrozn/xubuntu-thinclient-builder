@@ -236,6 +236,9 @@ done
 # Cisco gewaehlt, aber Paket/Profil fehlen (missing): Kiosk OHNE VPN starten - sonst wartete er endlos
 # auf ein VPN, das nie installiert wird (Pruefung 2026-12-13). Der Report warnt deutlich.
 if [ "$CISCO_ACTION" = "install" ]; then KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_ADDRESS:-}"; else KIOSK_CISCO=false; KIOSK_VPN=""; fi
+# Anzahl der RDP-Verbindungen (ab v0.4.1; fehlt bei alten Sticks -> 1)
+RDP_COUNT="${TC_RDP_COUNT:-1}"
+case "$RDP_COUNT" in [1-9]) ;; *) warn "TC_RDP_COUNT ungueltig ($RDP_COUNT) - nur Verbindung 1"; RDP_COUNT=1 ;; esac
 {
     echo "# xubuntu-thinclient-builder - erzeugt $(date '+%Y-%m-%d %H:%M:%S')"
     printf 'TC_CISCO_ENABLED=%q\n' "$KIOSK_CISCO"
@@ -247,6 +250,13 @@ if [ "$CISCO_ACTION" = "install" ]; then KIOSK_CISCO=true; KIOSK_VPN="${TC_VPN_A
     printf 'TC_RDP_USER=%q\n'    "${TC_RDP_USER:-}"
     # Server-Zertifikat nicht pruefen (beim Stick-Bau gewaehlt; spaeter: sudo thinclient-rdpcert)
     if [ "${TC_RDP_CERT_IGNORE:-false}" = true ]; then echo "TC_RDP_CERT_IGNORE=true"; else echo "TC_RDP_CERT_IGNORE=false"; fi
+    # Mehrere Verbindungen (ab v0.4.1): Name von Verbindung 1, Anzahl, weitere als TC_RDP<n>_*
+    printf 'TC_RDP_NAME=%q\n' "${TC_RDP_NAME:-}"
+    printf 'TC_RDP_COUNT=%q\n' "$RDP_COUNT"
+    for (( n = 2; n <= RDP_COUNT; n++ )); do
+        for k in NAME SERVER DOMAIN LOGIN USER; do v="TC_RDP${n}_$k"; printf 'TC_RDP%s_%s=%q\n' "$n" "$k" "${!v:-}"; done
+        v="TC_RDP${n}_CERT_IGNORE"; if [ "${!v:-false}" = true ]; then echo "TC_RDP${n}_CERT_IGNORE=true"; else echo "TC_RDP${n}_CERT_IGNORE=false"; fi
+    done
 } | write_file /etc/thinclient/thinclient.conf 0644
 
 write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
@@ -325,16 +335,19 @@ run in_target chown -R admin:admin /home/admin/.config
 # Automatische RDP-Anmeldung (nur auf ausdruecklichen Wunsch beim Stick-Bau): Das Passwort liegt
 # Base64-kodiert in einer eigenen Datei und wird hier NIE in eine Variable gelesen (sonst stuende
 # es im Bash-Trace-Log). Lesbar nur fuer root und die Gruppe user (Kiosk).
-RDP_PW_SRC="$TC_DATA/autoinstall/rdp-autologin"
-if [ "${TC_RDP_LOGIN:-}" = auto ]; then
+# Je Verbindung eine Datei: rdp-autologin (1), rdp-autologin-2 ... (ab v0.4.1).
+for (( n = 1; n <= RDP_COUNT; n++ )); do
+    if [ "$n" = 1 ]; then sfx=""; lv=TC_RDP_LOGIN; uv=TC_RDP_USER; else sfx="-$n"; lv="TC_RDP${n}_LOGIN"; uv="TC_RDP${n}_USER"; fi
+    [ "${!lv:-}" = auto ] || continue
+    RDP_PW_SRC="$TC_DATA/autoinstall/rdp-autologin$sfx"
     if [ -s "$RDP_PW_SRC" ]; then
-        install -m 0640 "$RDP_PW_SRC" "$T/etc/thinclient/rdp-autologin"
-        run in_target chown root:user /etc/thinclient/rdp-autologin
-        log "Automatische RDP-Anmeldung als ${TC_RDP_USER:-?} eingerichtet (Passwort gespeichert)"
+        install -m 0640 "$RDP_PW_SRC" "$T/etc/thinclient/rdp-autologin$sfx"
+        run in_target chown root:user "/etc/thinclient/rdp-autologin$sfx"
+        log "Automatische RDP-Anmeldung (Verbindung $n) als ${!uv:-?} eingerichtet (Passwort gespeichert)"
     else
-        warn "Automatische RDP-Anmeldung gewaehlt, aber das Passwort fehlt auf dem Stick - es erscheint der Anmeldedialog"
+        warn "Automatische RDP-Anmeldung (Verbindung $n) gewaehlt, aber das Passwort fehlt auf dem Stick - es erscheint der Anmeldedialog"
     fi
-fi
+done
 try in_target systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 install -d "$T/etc/systemd/logind.conf.d"
 write_file /etc/systemd/logind.conf.d/50-thinclient.conf 0644 <<'EOF'
@@ -549,6 +562,19 @@ if [ "${TC_RDP_CERT_IGNORE:-false}" = true ]; then
     echo "RDP-Zertifikat    : wird NICHT geprueft - unsicher (pruefen: sudo thinclient-rdpcert check)"
 else
     echo "RDP-Zertifikat    : wird geprueft (ausschalten: sudo thinclient-rdpcert ignore)"
+fi
+if [ "$RDP_COUNT" -gt 1 ]; then
+    echo "RDP-Verbindungen  : $RDP_COUNT (Auswahlliste vor jeder Anmeldung; oben: 1 = ${TC_RDP_NAME:-Firmen-PC})"
+    for (( n = 2; n <= RDP_COUNT; n++ )); do
+        nv="TC_RDP${n}_NAME"; sv="TC_RDP${n}_SERVER"; lv="TC_RDP${n}_LOGIN"; uv="TC_RDP${n}_USER"; cv="TC_RDP${n}_CERT_IGNORE"
+        case "${!lv:-manual}" in
+            remember) lt="Benutzer gemerkt" ;; fixed) lt="fest: ${!uv:-?}" ;;
+            auto) lt="AUTOMATISCH als ${!uv:-?} (Passwort gespeichert!)" ;; *) lt="eingeben" ;;
+        esac
+        ct="geprueft"; [ "${!cv:-false}" = true ] && ct="NICHT geprueft - unsicher"
+        dv="TC_RDP${n}_DOMAIN"
+        echo "  $n ${!nv:-Verbindung $n}: ${!sv:-?} (Domaene: ${!dv:-keine}) - Anmeldung $lt, Zertifikat $ct"
+    done
 fi
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"

@@ -561,3 +561,25 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   ist derselbe Code wie im VM-Test „apply“; ein eigener Admin-Modus dafür wurde nicht angelegt (bräuchte OK des
   Nutzers). Testreste (Sicherungsdateien, Passwortdateien) gelöscht. Auf dem Stick liegt noch der Report-Ordner
   des abgebrochenen Laufs (-2, Status LAEUFT) – Nutzer entscheidet.
+- **v0.4.1 „Mehrere RDP-Verbindungen“ – Entscheidungen des Nutzers (2026-12-17):**
+  Auswahl: „Liste vor jeder Anmeldung“ (nach Start und nach jedem Abmelden; bei nur einer Verbindung keine Liste).
+  Je Verbindung: „Alles inkl. mehrerer Passwörter“ (Name, Server, Domäne, Anmeldeart, Benutzer, Zertifikat,
+  automatische Anmeldung mit eigenem Passwort je Verbindung; Risiko: mehrere Windows-Passwörter Base64 am Gerät).
+  Report-Ordner des abgebrochenen Testlaufs (-2) auf dem Stick gelöscht (Nutzer „Ok“).
+- **v0.4.1 „Mehrere RDP-Verbindungen“ umgesetzt (2026-12-17):**
+  - Gerät: `kiosk.sh` (choose_connection/use_connection, zenity --list, Dateien je Verbindung), `late.sh`
+    (TC_RDP_NAME/COUNT/TC_RDP<n>_* ins Ziel, rdp-autologin-<n>, Report-Zeilen), `common.sh` (check_secrets
+    sucht alle rdp-autologin*), `thinclient-persist` (rdp-benutzer-<n>), `thinclient-rdp` (list, add, -n N,
+    remove mit Aufrücken, set name; client-Prüfung über alle Verbindungen).
+  - Builder: Get-TcRdpExtra/Get-TcRdpConnections/New-TcRdpConnLines, Test-TcConfig je Verbindung („Verbindung n: …“,
+    bei einer Verbindung Meldungen wie bisher), Get-TcCfgHashes (Base64 je Verbindung), Write-TcDataFiles
+    (rdp-autologin-<n>), Read-TcStickSettings (-ExtraB64), Sicherung (rdp-autologin-[2-9]), Fenster: Auswahl
+    Verbindung + Neu/Entfernen + Name, Info im Verwaltungsfenster. Version 0.4.1.
+  - **Fehler aus v0.4.0 behoben:** Fenster „Einstellungen ändern“/„Aus Sicherung laden“ übernahm die bisherigen
+    Hashes nicht ($script:TcKeep gesetzt, aber nie benutzt) → `Merge-TcKeptSecrets`, Test ergänzt.
+  - Übersicht: RDP-Menü mit w/n/x/9; neue Verbindung nur, wenn der Kiosk des Geräts TC_RDP_COUNT kennt.
+  - Tests: kiosk 200 (+60), late-sim 473 (+21), StickVerwalten +31, Uebersicht +5.
+  - Fehler von mir: perl-Ersetzung beschädigte thinclient-persist.sh (aus Git wiederhergestellt);
+    `sed -i` auf Build-ThinClientStick.ps1 (Regelverstoß) – BOM geprüft, Zeilenenden auf CRLF normalisiert.
+  - **Offen (nach dem Pre-Release):** VM-Test mit 2 Verbindungen (Liste, auto je Verbindung, Nur-Lesen),
+    Screenshot der Auswahlliste; installation.gif zeigt noch das Fenster ohne die Zeile „Verbindung“.
