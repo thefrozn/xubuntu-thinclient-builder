@@ -82,6 +82,10 @@ foreach ($v in @(@($true, 'true'), @($false, 'false'))) {
     Check "LockTerminal='$($v[0])' -> TC_LOCK_TERMINAL=$($v[1])" ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_LOCK_TERMINAL='$($v[1])'`$")
 }
 Check 'ReadOnlyMode fehlt -> aus' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_READONLY='false'`$")
+Check 'InstallUpdates fehlt -> false (Updates nach der Installation)' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_INSTALL_UPDATES='false'`$")
+$o = $noCisco.PSObject.Copy(); $o | Add-Member -NotePropertyName InstallUpdates -NotePropertyValue $true -Force
+Check 'InstallUpdates=true -> true' ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_INSTALL_UPDATES='true'`$")
+Check 'Zusammenfassung nennt Updates' ((Get-TcSettingsText -Cfg $noCisco) -match 'Updates: +NICHT bei der Installation')
 # kiosk.sh vergleicht mit "case" Gross/Klein-genau -> immer klein schreiben (Pruefung 2026-12-13)
 $o = $noCisco.PSObject.Copy(); $o | Add-Member -NotePropertyName RdpClient -NotePropertyValue 'Remmina' -Force
 Check "RdpClient='Remmina' -> TC_RDP_CLIENT=remmina" ((New-TcConfText -Cfg $o -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -cmatch "(?m)^TC_RDP_CLIENT='?remmina'?`$")
@@ -216,7 +220,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.3.9' ((Get-TcVersion) -eq '0.3.9')
+Check 'Version 0.4.0' ((Get-TcVersion) -eq '0.4.0')
 # Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
 foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
     $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)

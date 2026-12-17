@@ -10,13 +10,15 @@ src/grub/grub.cfg                GRUB-Vorlage für UEFI UND Legacy-BIOS (Timeout
 src/grub/grub-bios.cfg           BIOS-GRUB → lädt per configfile die gemeinsame grub.cfg
 src/grub/grub-bios-early.cfg     in core.img eingebettet: findet diesen Stick, setzt $prefix
 src/payload/scripts/             early.sh (Platte, Hostname, Countdown), late.sh (Einrichtung, Report),
-                                 error.sh (Fehlerfall), install-cisco.sh, common.sh (gemeinsame
+                                 progress.sh (Fortschrittsanzeige, Update-Sperre), thinclient-rdp
+                                 (RDP am Gerät), error.sh (Fehlerfall), install-cisco.sh, common.sh (gemeinsame
                                  Funktionen: Logging, Diagnose-Logs, Stick-Prüfung, connect.cmd)
 src/payload/kiosk/               kiosk.sh ([VPN →] RDP-Schleife), displays.sh, Firmen-PC.desktop
 src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Standby)
 src/windows/                     Thin-Clients-Uebersicht.cmd/.ps1 (Übersichtsseite; .cmd → TCDATA,
-                                 .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII)
-tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
+                                 .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII),
+                                 Stick-verwalten.cmd (→ TCDATA, startet TCDATA\builder\ mit -Manage)
+tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-StickVerwalten.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
                                  test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
@@ -30,7 +32,7 @@ docs/                            Anforderungen, Recherche (geprüfte Fakten), Ar
 | Sektor 0 (MBR) | – | – | – | GRUB-Startcode `boot.img` (Legacy-BIOS), Partitionstabelle, Datenträger-ID |
 | Sektor 1 bis 1 MiB | – | – | – | GRUB `core.img` (ca. 33 KB, Legacy-BIOS) |
 | Partition 1 (ab 1 MiB, **aktiv**) | `0xEF` (EFI System) | FAT32 | `TCBOOT` | Vollständiger ISO-Inhalt, eigene `boot/grub/grub.cfg`, `/autoinstall.yaml` (vom Mechanismus vorgegeben), `/tcbios` (GRUB-Module für BIOS, Lizenz) |
-| Partition 2 | `0x0C` (FAT32 LBA) | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Skripte; Cisco-Paket und Profil nur mit Cisco), `/reports` |
+| Partition 2 | `0x0C` (FAT32 LBA) | FAT32 (max. 32 GB) | `TCDATA` | `/autoinstall` (Konfiguration), `/payload` (Skripte; Cisco-Paket und Profil nur mit Cisco), `/reports`, `/builder` (Kopie des Builders, seit v0.4.0), `Thin-Clients-Uebersicht.cmd`, `Stick-verwalten.cmd` |
 
 **Warum MBR?** Ein Legacy-BIOS startet nur den Code im MBR; GPT-Datenträger kann es nicht starten.
 UEFI-Firmware liest FAT32 auf MBR genauso wie auf GPT (Wechselmedien: `\EFI\BOOT\BOOTX64.EFI`).
@@ -152,9 +154,17 @@ siehe STATUS.md.
    - Zielplatte bestimmen: größte Platte, kein USB, nicht entfernbar, kein SD, nicht das Boot-Medium.
    - Platzhalter in `/autoinstall.yaml` ersetzen. Subiquity liest die Datei danach neu ein (dokumentiert).
    - 15-s-Warnung mit Countdown auf einer Text-Konsole (VT) in großer Schrift.
-     Danach geht es zurück zur grafischen Oberfläche.
-5. Subiquity installiert (Layout `direct` = Standardlayout des Desktop-Installers), lädt Updates
-   und Pakete.
+     Danach bleibt VT 8 sichtbar: `progress.sh` läuft losgelöst vom Installer (eigene Sitzung, alle
+     geerbten Dateideskriptoren zu, sonst wartet Subiquity auf sie) und zeichnet alle 3 s Schritt
+     1–6. Quelle ist die letzte `start: subiquity/Install/install/...`-Zeile im Installer-Log bzw.
+     die letzte Schrittzeile von `late.sh`. `vt_begin`/`vt_begin_fit` (Report, Fehler) beenden sie.
+5. Subiquity installiert (Layout `direct` = Standardlayout des Desktop-Installers), lädt Pakete und
+   (nur mit `TC_INSTALL_UPDATES=true`) Updates. Subiquity kennt keinen Schalter „keine Updates“
+   (`updates` nur `security`/`all`); es ruft in postinstall `unattended-upgrades` im Zielsystem auf.
+   Für „Updates später“ legt `progress.sh` ab Schritt 4 (System kopiert) die Datei
+   `/target/etc/apt/apt.conf.d/99thinclient-skip-install-updates` mit
+   `Unattended-Upgrade::Package-Blacklist { ".*"; };` an. `late.sh` löscht sie als Erstes und bricht
+   ab, wenn das nicht geht. Wird sie nie gesetzt, laufen die Updates wie bisher (Report sagt es).
 6. **late-commands** rufen `payload/scripts/late.sh` auf: Benutzer anlegen, SSH, Cisco (optional),
    Kiosk, Xfce-Einstellungen, Report → `sync` → **Stick prüfen** → `status.txt` → Stick aushängen
    → Report **10 Minuten** auf VT 8
@@ -256,6 +266,12 @@ siehe STATUS.md.
   `/usr/local/sbin/thinclient-rdpcert check|ignore|status`. Es ändert nur diese Zeile, im
   Nur-Lesen-Modus zusätzlich auf der echten Platte (`/run/rootfsbase`, kurz `remount,rw`, wie
   `thinclient-persist`). Der Kiosk liest die Datei beim Start der Sitzung.
+- Alle RDP-Werte ändert `/usr/local/sbin/thinclient-rdp` (ab v0.4.0) nach demselben Muster:
+  Prüfregeln wie `Test-TcConfig`, Zeile `KEY=%q` ersetzen, im Nur-Lesen-Modus auch unter
+  `/run/rootfsbase`. Das Passwort für `auto` liest es verdeckt zweimal ein und schreibt es Base64-kodiert
+  nach `rdp-autologin` (0640 root:user); kein `set -x`. Die Übersicht (Knopf **RDP**) bettet das
+  Werkzeug aus `payload\windows\` bzw. `payload\scripts\` Base64-kodiert in ihr Menü-Skript ein und
+  ruft es per `sudo bash <tempdatei>` auf; so geht es auch auf Geräten ohne das Werkzeug.
 - Remmina: Profil mit leerem Benutzer/Passwort, Remmina fragt selbst nach.
 - Desktop-Verknüpfung „Firmen-PC“: wird beim Login in `$(xdg-user-dir DESKTOP)` angelegt
   (bei deutscher Sprache „Schreibtisch“) und per `gio`-Checksumme als vertrauenswürdig markiert.
@@ -316,6 +332,24 @@ siehe STATUS.md.
   auch bei neuer IP gegen `known_hosts` vom Stick geprüft. Das Update-Skript geht Base64-kodiert
   über die SSH-Befehlszeile (keine Quoting-Probleme), verweigert bei aktivem `rd.overlay` und
   fragt vor dem Neustart. Erreichbarkeit: parallele TCP-Verbindung zu Port 22, erst IP, dann Name.
+- „Stick verwalten“ (v0.4.0, `-Manage`): Neubau und Verwalten schreiben die Stick-Dateien mit denselben
+  Funktionen (`Write-TcBootFiles`, `Write-TcDataFiles`). Einstellungen kommen aus `thinclient.conf`
+  (`Read-TcStickSettings`); Passwörter bleiben Hashes, leere Felder behalten den bisherigen Hash. Build-ID,
+  ISO-Inhalt und Legacy-BIOS-Start bleiben, damit GRUB den Stick weiter über `.disk/tcboot-<Build-ID>`
+  findet. Die versteckte Boot-Partition bekommt kurz einen Laufwerksbuchstaben (erst
+  `Add-PartitionAccessPath`, sonst Typ vorübergehend `0x0C` wie beim Bau); geschrieben wird nur, wenn
+  dort die Markierung mit der Build-ID des Sticks liegt. Danach Typ zurück auf `0xEF` und Prüfung, dass
+  GRUB-Startcode und Boot-Flag im MBR unverändert sind. Skript-Ordner werden vor dem Kopieren geleert
+  (`late.sh` installiert jedes `thinclient-*.sh`).
+- Aktualisieren: neuestes Release per GitHub-API, ZIP nur mit passender SHA-256 aus dem Feld `digest`
+  (fehlt es, Abbruch). Dann schreibt der **neue** Builder den Stick mit `-ApplyTo <Laufwerk>` und den
+  Einstellungen vom Stick. `-ApplyTo` ist damit eine Schnittstelle zwischen Versionen und muss erhalten
+  bleiben.
+- Sicherung `.tcbak`: ZIP im Speicher, dann `TCBAK1` | Runden (Int32) | Salt (16) | IV (16) |
+  AES-256-CBC | HMAC-SHA256 über alles davor. Schlüssel (64 Byte, je 32 für AES und HMAC) per PBKDF2-SHA256
+  (`Rfc2898DeriveBytes`, 600 000 Runden). Entschlüsselt wird erst nach geprüftem HMAC; beim Entpacken
+  sind nur feste Pfade erlaubt (`autoinstall/thinclient.conf`, `autoinstall/rdp-autologin`, `reports/…`,
+  `payload/cisco/<Datei>`), Konfiguration und RDP-Passwort werden nicht als Datei abgelegt.
 - sshd-Drop-in `00-thinclient.conf`: Der Name beginnt mit 00, weil bei sshd der erste Wert gewinnt
   und z. B. `50-cloud-init.conf` sonst Vorrang hätte.
 - cloud-init (falls im Zielsystem vorhanden): `ssh_deletekeys: false`. Sonst würden die Host-Keys

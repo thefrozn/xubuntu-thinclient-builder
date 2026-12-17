@@ -79,6 +79,7 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | VPN-Adresse / Linux-Paket / VPN-Profil | nur mit Haken: Adresse eintippen, Paket und Profil per „Auswählen …“ wählen |
    | **Schutz: bereits installierte … nicht erneut installieren** | angehakt lassen. Dann startet ein schon installierter Thin Client die Installation nicht noch einmal. |
    | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen. |
+   | **Updates schon bei der Installation einspielen** | ohne Haken (Standard) geht die Installation ca. 7 Minuten schneller; die Updates kommen danach über die Übersicht (Knopf „Updates“), bei Geräten ohne Nur-Lesen-Modus die Sicherheitsupdates auch von selbst. **Mit Nur-Lesen-Modus** anhaken oder direkt nach der Installation „Updates“ klicken, sonst fehlen Sicherheitsupdates. |
    | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Ausgangszustand herstellen soll. **Dann gibt es keine automatischen Updates.** Siehe [Handbuch](HANDBUCH.md#nur-lesen-modus). |
 
 6. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
@@ -107,8 +108,9 @@ Ohne Fenster, mit Konfigurationsdatei: `-NoGui -ConfigFile <datei.json>`, Beispi
    ohne UEFI starten den Stick im Legacy-BIOS-Modus.
 4. Es erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt das Gerät und die Platte,
    die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange drücken), löscht die Platte.**
-5. Warte. Die Installation läuft allein, je nach Internet ca. 15–40 Minuten. Du siehst den
-   Xubuntu-Desktop, aber **kein Installer-Fenster**. Das ist normal. Nichts anklicken.
+5. Warte. Die Installation läuft allein, ca. 15 Minuten, mit Updates ca. 20–40 Minuten. Der
+   Bildschirm **„THIN CLIENT WIRD INSTALLIERT“** zeigt Schritt (1 bis 6), Laufzeit und Gerätename.
+   Nichts drücken.
 6. Am Ende steht 10 Minuten lang der **Report** am Bildschirm, dann **schaltet sich das Gerät aus**.
    Mit einer beliebigen Taste geht es sofort.
 7. Ziehe den Stick erst ab, wenn das Gerät **aus** ist. Dann schalte es wieder ein.

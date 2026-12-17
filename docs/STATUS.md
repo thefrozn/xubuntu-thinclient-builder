@@ -507,3 +507,43 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Zeilen (lokale Liste) gelten jetzt auch im Verlauf (vorher meldete jeder Stand ab cde38f9 die Kontaktzeile);
   `-History -Online` danach OK. Shell-Tests vor dem Release: diag-logs 76, helpers 141, hostname 16,
   install-end 49, kiosk 104 OK; late-sim 440 OK (nach dem Release fertig).
+- **v0.4.0 „Stick verwalten“ (2026-12-17, Nutzer „ja leg los“), Stand: Code + Tests + Doku fertig, VM-Test offen, nicht committet.**
+  - Builder: `-Manage [-DataRoot]` (Fenster `Show-TcManageGui`: Einstellungen ändern, Nach Updates suchen,
+    Sichern, Wiederherstellen, Neu bauen), `-ApplyTo <Laufwerk>` (ohne Fenster, Schnittstelle zwischen Versionen,
+    nur mit Adminrechten). Build-Fenster: Knöpfe „Vorhandenen Stick verwalten …“, „Aus Sicherung laden …“;
+    `Show-TcGui -Stick` = Einstellungen ändern (vorbelegt, leere Passwortfelder behalten Hash/RDP-Base64).
+  - Gemeinsam für Bau und Verwalten: `Write-TcBootFiles`, `Write-TcDataFiles` (Skript-Ordner vorher geleert,
+    Cisco behalten/ersetzen/entfernen, `builder\`-Kopie, `Stick-verwalten.cmd`), `Read-TcStickSettings`,
+    `Get-TcCfgHashes`. Boot-Partition: `Mount-TcBootPartition` (Add-PartitionAccessPath, sonst Typ 0x0C +
+    assign; Markierung tcboot-<Build-ID> Pflicht), `Dismount-TcBootPartition` (Typ zurück 0xEF, MBR-Prüfung).
+  - Sicherung `.tcbak`: AES-256-CBC + HMAC-SHA256, PBKDF2-SHA256 600 000 Runden, feste Pfadliste.
+  - Bau vom Ziel-Stick (builder\ auf dem Stick): Programm wird vor dem Löschen nach %TEMP% kopiert.
+  - Tests: neu `tests/Test-StickVerwalten.ps1` (87 OK, PS 5.1 + 7); Test-BuildFunctions (Version 0.4.0),
+    Test-Uebersicht (Kopierprüfung angepasst), Readme, PrivateData, StartCmd, ConnectCmd grün.
+  - Echter v0.3.9-Stick (ohne Admin geprüft): Einstellungen richtig gelesen, Sicherung byte-gleich zurück (39 Dateien).
+  - Bild `docs/bilder/stick-verwalten.png` (Platzhalter, per DrawToBitmap gerendert). Doku: HANDBUCH, SICHERHEIT,
+    GLOSSAR, ARCHITEKTUR, CHANGELOG, README (Neu-Zeile, „Was es kann“ Zeile 2 erweitert, Galerie 4. Bild).
+  - Fehler von mir: `sed -i` auf tools/New-ReleaseZip.ps1 (CRLF→LF) – sofort repariert (BOM+CRLF, nur Zielzeile geändert).
+  - **Offen:** VM-Test mit Adminrechten. Dafür ein Testskript der lokalen Testumgebung (Modi apply|settings|restore|rebuild,
+    rebuild mit der Programmkopie auf dem Stick) geschrieben; das Einhängen in die geplante Aufgabe
+    wurde von der Rechteprüfung blockiert → Nutzer muss es erlauben. Test-Stick am Windows-PC (v0.3.9-Stand).
+    Danach: apply (v0.3.9 → v0.4.0), settings, restore, rebuild, Installation vom verwalteten Stick, TESTS.md,
+    Release; Update-TcBuilder erst nach dem v0.4.0-Release prüfbar (direkt aufrufen).
+- **v0.4.0 erweitert und getestet (2026-12-17, Nutzer im Lauf: Anzeige, „Updates später“ als Standard, Nur-Lesen
+  und RDP über die Übersicht; „mach einen Pre-Release und reiche die Tests nach … das machen wir jetzt immer so“):**
+  - VM-Test Stick verwalten (per geplanter Aufgabe der lokalen Testumgebung, Nutzer „ok“): apply
+    (v0.3.9 → v0.4.0), settings, restore, rebuild (vom Programm auf dem Stick, 39 Reports per Prüfsumme gleich),
+    inspect – alle rc=0, MBR OK. Fehler gefunden und behoben: Boot-Partition behielt Laufwerksbuchstaben
+    (diskpart `remove … noerr` ohne Wirkung) → `Dismount-TcBootPartition` neu, `Mount` blendet auch vorhandene aus.
+  - Installation vom verwalteten Stick (UEFI+SB): Report Builder v0.4.0, Einstellung angekommen.
+  - Neu: Fortschrittsanzeige (`progress.sh`, VT 8, Schritt 1–6 aus dem Subiquity-Log) statt Live-Desktop.
+    Fehler am Gerät gefunden (Nutzer): Drehzeichen „\“ + `%b` zeigte `\033[K` → `printf %s`, Test ergänzt.
+  - Neu: `TC_INSTALL_UPDATES` (Builder-Haken, Standard aus; alte Sticks ohne Schlüssel = true). Sperre per
+    `Unattended-Upgrade::Package-Blacklist ".*"` in /target ab Schritt 4, `late.sh` entfernt sie zuerst.
+    VM: 13 statt 18,5 min, Update-Schritt 3 s. Belege in RECHERCHE.md.
+  - Neu: Übersicht Knöpfe **Nur-Lesen** und **RDP**; **Updates** bei Nur-Lesen bietet Ausschalten + Neustart an.
+    `thinclient-rdp` (am Gerät, schreibt im Nur-Lesen-Modus auch auf /run/rootfsbase; Nutzer wählte „direkt, 1 Neustart“).
+  - Doku: HANDBUCH, INSTALLATION, SICHERHEIT, GLOSSAR, ARCHITEKTUR, RECHERCHE, VM-TEST, CHANGELOG, TESTS (Bild
+    test-fortschritt.png, Name ersetzt).
+  - **Offen (nach dem Pre-Release nachreichen):** Knöpfe RDP und Nur-Lesen am echten Gerät (VM test), Update-TcBuilder
+    gegen das Release. **Nächstes Release v0.4.1: mehrere RDP-Verbindungen zur Auswahl** (Nutzer-Wunsch), danach VNC.

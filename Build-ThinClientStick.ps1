@@ -23,7 +23,8 @@
     fixed/auto), RdpPassword (nur auto - Klartext in der JSON-Datei!), RdpCertIgnore (true/false,
     Standard false: Server-Zertifikat NICHT pruefen - unsicher, nur im geschuetzten Netz),
     AdminPassword|AdminPasswordHash, UserPassword|UserPasswordHash, ProtectInstalled (true/false),
-    LockTerminal (true/false, Standard true), ReadOnlyMode (true/false, Standard false), CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
+    LockTerminal (true/false, Standard true), ReadOnlyMode (true/false, Standard false),
+    InstallUpdates (true/false, Standard false: Updates erst nach der Installation), CiscoEnabled (true/false, Standard false) und nur bei CiscoEnabled=true:
     VpnAddress, CiscoPackage, CiscoProfile.
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
@@ -32,6 +33,13 @@
     Groesse der VHDX (Standard 16).
 .PARAMETER SelfTest
     Prueft nur die SHA-512-crypt-Implementierung gegen offizielle Testvektoren.
+.PARAMETER Manage
+    Fenster "Stick verwalten": Einstellungen aendern, Updates, Sichern, Wiederherstellen, Neu bauen.
+    Mit -DataRoot (z. B. E:\) wird dieser Stick vorgewaehlt. Startet Stick-verwalten.cmd auf dem Stick.
+.PARAMETER ApplyTo
+    Ohne Fenster: den vorhandenen Stick (Laufwerk der Partition TCDATA) mit DIESER Version und seinen
+    eigenen Einstellungen neu schreiben. Schnittstelle fuer die Aktualisierung aus aelteren Versionen -
+    muss in kuenftigen Versionen erhalten bleiben. Braucht Adminrechte (fordert sie nicht selbst an).
 
 .EXAMPLE
     .\Build-ThinClientStick.ps1
@@ -44,7 +52,10 @@ param(
     [string]$ConfigFile,
     [string]$VhdxPath,
     [ValidateRange(8, 64)][int]$VhdxSizeGB = 16,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manage,
+    [string]$DataRoot,
+    [string]$ApplyTo
 )
 
 Set-StrictMode -Version 2.0
@@ -57,7 +68,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.3.9' }
+function Get-TcVersion { '0.4.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -635,7 +646,8 @@ function New-TcConfText {
         "TC_CISCO_PROFILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }))",
         "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))",
         "TC_LOCK_TERMINAL=$(& $q $(if (Test-TcFlag $Cfg 'LockTerminal') { 'true' } else { 'false' }))",
-        "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))"
+        "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))",
+        "TC_INSTALL_UPDATES=$(& $q $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'true' } else { 'false' }))"
     ) -join "`n"
 }
 
@@ -646,7 +658,7 @@ function Invoke-TcBuild {
     param([Parameter(Mandatory)]$Cfg)
 
     $src = Join-Path $script:TcRoot 'src'
-    foreach ($f in 'autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh', 'windows\Thin-Clients-Uebersicht.ps1', 'windows\Thin-Clients-Uebersicht.cmd') {
+    foreach ($f in Get-TcRequiredSrc) {
         if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "Projektdatei fehlt: src\$f (Skript aus dem vollstaendigen Repository starten)" }
     }
     $buildId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -654,16 +666,11 @@ function Invoke-TcBuild {
 
     # --- Passwoerter hashen (Klartext wird danach verworfen) -----------------------------------
     Set-TcProgress 1 'Erzeuge Passwort-Hashes (SHA-512-crypt) ...'
-    if (-not (Test-TcSha512Crypt)) { throw 'SHA-512-crypt-Selbsttest fehlgeschlagen - Abbruch.' }
-    $adminHash = if ($Cfg.AdminPasswordHash) { $Cfg.AdminPasswordHash } else { New-TcPasswordHash $Cfg.AdminPassword }
-    $userHash = if ($Cfg.UserPasswordHash) { $Cfg.UserPasswordHash } else { New-TcPasswordHash $Cfg.UserPassword }
-    $Cfg.AdminPassword = $null; $Cfg.UserPassword = $null
+    # Neues Passwort -> neuer Hash, sonst der mitgegebene (z. B. aus Sicherung oder vorhandenem Stick).
     # Automatische RDP-Anmeldung (ausdruecklich gewaehlt): Passwort Base64-kodiert in eine eigene Datei
     # auf dem Stick (NICHT in thinclient.conf - die Installationsskripte protokollieren sie im Trace).
-    $rdpLogin = Get-TcRdpLogin $Cfg
-    $rdpPwB64 = $null
-    if ($rdpLogin -eq 'auto') { $rdpPwB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-TcCfgValue $Cfg 'RdpPassword'))) }
-    if ($Cfg.PSObject.Properties['RdpPassword']) { $Cfg.RdpPassword = $null }
+    $h = Get-TcCfgHashes $Cfg
+    $adminHash = $h.Admin; $userHash = $h.User; $rdpPwB64 = $h.RdpB64
     Write-TcLog ('RDP-Anmeldung: {0}' -f (Get-TcRdpLoginText $Cfg))
     if (Test-TcFlag $Cfg 'RdpCertIgnore') { Write-TcLog 'RDP-Server-Zertifikat wird NICHT geprueft (ausdruecklich gewaehlt) - nur im geschuetzten Netz verwenden.' 'WARN' }
     # Cisco optional: ohne Haken kommen weder Paket noch Profil noch VPN-Adresse auf den Stick
@@ -672,7 +679,6 @@ function Invoke-TcBuild {
     $ciscoFile = if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }
     $ciscoProf = if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }
     Write-TcLog ('Cisco Secure Client VPN: {0}' -f $(if ($cisco) { "JA ($ciscoFile, $ciscoProf, VPN $vpnAddr)" } else { 'nicht gewaehlt' }))
-    foreach ($h in $adminHash, $userHash) { if ($h -notmatch '^\$6\$(rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Ungueltiger Passwort-Hash.' } }
     Write-TcLog 'Passwort-Hashes erzeugt (Selbsttest der Implementierung bestanden).' 'OK'
 
     # --- ISO und GRUB fuer Legacy-BIOS (beides VOR dem Loeschen des Sticks) --------------------
@@ -684,7 +690,7 @@ function Invoke-TcBuild {
     $img = Get-DiskImage -ImagePath $iso.Path
     $isoMountedByUs = -not $img.Attached
     if ($isoMountedByUs) { $img = Mount-DiskImage -ImagePath $iso.Path -StorageType ISO -PassThru }
-    $vhdAttached = $false
+    $vhdAttached = $false; $selfCopy = $null; $oldRoot = $null
     try {
         Start-Sleep -Seconds 2
         $isoLetter = ($img | Get-Volume).DriveLetter
@@ -705,10 +711,7 @@ function Invoke-TcBuild {
         Write-TcLog ('ISO-Inhalt: {0} Dateien, {1:N0} MB; groesste Datei {2} ({3:N0} MB) < 4 GiB - FAT32 ok.' -f $files.Count, ($isoBytes / 1MB), $largest.Name, ($largest.Length / 1MB)) 'OK'
 
         # Source-ID aus casper/install-sources.yaml (keine Annahme!)
-        $srcYaml = Get-Content -LiteralPath (Join-Path $isoRoot 'casper\install-sources.yaml') -Raw
-        $ids = [regex]::Matches($srcYaml, '(?m)^\s*id:\s*(\S+)\s*$') | ForEach-Object { $_.Groups[1].Value }
-        if ($ids -contains 'xubuntu-desktop') { $sourceId = 'xubuntu-desktop' }
-        else { throw "Source-ID 'xubuntu-desktop' nicht im ISO gefunden (vorhanden: $($ids -join ', '))." }
+        $sourceId = Get-TcSourceId $isoRoot
         Write-TcLog "Autoinstall-Source-ID: $sourceId (aus casper/install-sources.yaml)"
 
         # --- Zieldatentraeger -------------------------------------------------------------
@@ -732,6 +735,22 @@ function Invoke-TcBuild {
             if ($Cfg.DiskSizeBytes -and [int64]$disk.Size -ne [int64]$Cfg.DiskSizeBytes) { throw 'Der ausgewaehlte Stick hat sich geaendert (andere Groesse). Bitte neu auswaehlen.' }
         }
         $diskNo = [int]$disk.Number
+        # Laeuft dieses Programm von genau dem Stick, der gleich geloescht wird (Kopie unter builder\, z. B.
+        # "Neu bauen" aus Stick-verwalten.cmd)? Dann vorher in einen privaten Temp-Ordner kopieren und von
+        # dort weiterarbeiten - sonst waeren die Vorlagen unter src\ nach dem Loeschen weg.
+        if ($script:TcRoot -match '^[A-Za-z]:' -and -not $VhdxPath) {
+            $rootPart = Get-Partition -DriveLetter $script:TcRoot[0] -ErrorAction SilentlyContinue
+            if ($rootPart -and [int]$rootPart.DiskNumber -eq $diskNo) {
+                $selfCopy = New-TcPrivateTempDir 'tc-builder'
+                Copy-Item -LiteralPath (Join-Path $script:TcRoot 'src') -Destination $selfCopy -Recurse -Force
+                foreach ($f in 'Build-ThinClientStick.ps1', 'LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md') {
+                    $p = Join-Path $script:TcRoot $f; if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $selfCopy -Force }
+                }
+                foreach ($f in Get-TcRequiredSrc) { if (-not (Test-Path -LiteralPath (Join-Path $selfCopy "src\$f"))) { throw "Kopie des Programms unvollstaendig (src\$f) - Abbruch, am Stick wurde nichts geaendert." } }
+                $oldRoot = $script:TcRoot; $script:TcRoot = $selfCopy; $src = Join-Path $selfCopy 'src'
+                Write-TcLog "Programm laeuft vom Ziel-Stick: Kopie nach $selfCopy, von dort geht es weiter."
+            }
+        }
         # GRUB-Startcode im MBR (boot.img) arbeitet nur mit 512-Byte-Sektoren
         if ([int]$disk.LogicalSectorSize -ne 512) { throw "Datentraeger $diskNo hat $($disk.LogicalSectorSize)-Byte-Sektoren. Fuer den Legacy-BIOS-Start sind 512 Byte noetig - anderen Stick verwenden." }
         $bootBytes = [int64]([math]::Ceiling(($isoBytes * 1.05 + 512MB) / 1MB)) * 1MB
@@ -828,26 +847,7 @@ function Invoke-TcBuild {
         # --- Boot-Partition anpassen -----------------------------------------------------
         Set-TcProgress 89 'Schreibe GRUB- und Autoinstall-Konfiguration ...'
         Write-TcLfFile -Path (Join-Path $boot ".disk\tcboot-$buildId") -Text "xubuntu-thinclient-builder $buildId`n"
-        $grub = (Get-Content -LiteralPath (Join-Path $src 'grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', $buildId).Replace('@@PROTECT_INSTALLED@@', $(if ($Cfg.ProtectInstalled) { '1' } else { '0' }))
-        $grubPath = Join-Path $boot 'boot\grub\grub.cfg'
-        Write-TcLfFile -Path $grubPath -Text $grub
-        # md5sum.txt: Zeile fuer die geaenderte grub.cfg entfernen, damit die Medienpruefung nicht
-        # anschlaegt. Kein MD5 berechnen: Mit FIPS-Modus (Firmen-PCs) wirft .NET bei MD5 eine
-        # Ausnahme (Rueckmeldung 2026-12-10, "nicht Teil der FIPS-ueberprueften ... Algorithmen").
-        $md5Path = Join-Path $boot 'md5sum.txt'
-        if (Test-Path -LiteralPath $md5Path) {
-            Write-TcLfFile -Path $md5Path -Text (Remove-TcMd5Entry -Text ([IO.File]::ReadAllText($md5Path)) -RelPath './boot/grub/grub.cfg')
-        }
-
-        $pkgs = @('openssh-server', 'unattended-upgrades', 'zenity', 'x11-xserver-utils')
-        if ($Cfg.RdpClient -eq 'remmina') { $pkgs += 'remmina', 'remmina-plugin-rdp' } else { $pkgs += 'freerdp3-x11' }
-        $ai = (Get-Content -LiteralPath (Join-Path $src 'autoinstall\autoinstall.yaml') -Raw).
-            Replace('@@SOURCE_ID@@', $sourceId).
-            Replace('@@ADMIN_HASH@@', $adminHash).
-            Replace('@@PACKAGES@@', (($pkgs | ForEach-Object { "    - $_" }) -join "`n"))
-        if ($ai -match '@@') { throw 'Nicht ersetzte Platzhalter in autoinstall.yaml.' }
-        Write-TcLfFile -Path (Join-Path $boot 'autoinstall.yaml') -Text $ai
-        Write-TcLog 'Boot-Partition: grub.cfg (Timeout 0, autoinstall), autoinstall.yaml, md5sum.txt geschrieben.' 'OK'
+        $ai = Write-TcBootFiles -BootRoot $boot -SrcDir $src -Cfg $Cfg -BuildId $buildId -SourceId $sourceId -AdminHash $adminHash
 
         # --- Legacy-BIOS-Start (MBR + core.img, gleiche grub.cfg) ---------------------------
         Set-TcProgress 90 'Richte Legacy-BIOS-Start ein (GRUB) ...'
@@ -856,60 +856,9 @@ function Invoke-TcBuild {
 
         # --- Daten-Partition: /autoinstall, /payload, /reports ---------------------------
         Set-TcProgress 92 'Schreibe Konfiguration, Payload und Skripte ...'
-        $conf = New-TcConfText -Cfg $Cfg -BuildId $buildId -XubuntuVersion $iso.Version -UserHash $userHash -AdminHash $adminHash
-        Write-TcLfFile -Path (Join-Path $data 'autoinstall\thinclient.conf') -Text ($conf + "`n")
-        if ($rdpPwB64) {
-            Write-TcLfFile -Path (Join-Path $data 'autoinstall\rdp-autologin') -Text "$rdpPwB64`n"
-            $rdpPwB64 = $null
-            Write-TcLog 'Automatische RDP-Anmeldung: Windows-Passwort liegt auf dem Stick (autoinstall\rdp-autologin) und danach auf jedem Thin Client. Stick sicher verwahren!' 'WARN'
-        }
-        Write-TcLfFile -Path (Join-Path $data 'autoinstall\build-id') -Text "$buildId`n"
-        Write-TcLfFile -Path (Join-Path $data 'autoinstall\autoinstall.yaml.INFO-KOPIE') -Text ("# INFO-KOPIE. Wirksam ist /autoinstall.yaml auf der Boot-Partition TCBOOT.`n" + $ai)
-
-        foreach ($sub in 'scripts', 'kiosk', 'xfconf') {
-            Get-ChildItem -LiteralPath (Join-Path $src "payload\$sub") -File | ForEach-Object {
-                Copy-TcLfFile -Source $_.FullName -Destination (Join-Path $data "payload\$sub\$($_.Name)")
-            }
-        }
-        # Uebersicht der installierten Thin Clients (Windows-Dateien: CRLF bleibt erhalten)
-        New-Item -ItemType Directory -Path (Join-Path $data 'payload\windows') -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $src 'windows\Thin-Clients-Uebersicht.ps1') -Destination (Join-Path $data 'payload\windows\') -Force
-        Copy-Item -LiteralPath (Join-Path $src 'windows\Thin-Clients-Uebersicht.cmd') -Destination $data -Force
-        New-Item -ItemType Directory -Path (Join-Path $data 'reports') -Force | Out-Null
-        if ($cisco) {
-            New-Item -ItemType Directory -Path (Join-Path $data 'payload\cisco') -Force | Out-Null
-            Copy-Item -LiteralPath $Cfg.CiscoPackage -Destination (Join-Path $data 'payload\cisco\') -Force
-            Copy-Item -LiteralPath $Cfg.CiscoProfile -Destination (Join-Path $data 'payload\cisco\') -Force
-        }
-
-        $readme = @"
-XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $buildId, Xubuntu $($iso.Version))
-=================================================================================
-
-!!! WARNUNG: Dieser Stick LOESCHT OHNE RUECKFRAGE die interne Platte JEDES Rechners,
-!!! der von ihm startet (nach 15 Sekunden Warnung). Sicher verwahren und beschriften!
-
-!!! Unter reports\<hostname>\ liegt der PRIVATE SSH-SCHLUESSEL (admin_ed25519) fuer jeden
-!!! installierten Thin Client. Wer den Stick hat, kann sich als admin (sudo) anmelden.
-!!! Schluessel nach der Inbetriebnahme an einen sicheren Ort verschieben und hier loeschen.
-$(if ($rdpLogin -eq 'auto') { @"
-
-!!! AUTOMATISCHE RDP-ANMELDUNG: autoinstall\rdp-autologin enthaelt das WINDOWS-PASSWORT
-!!! (nur Base64, also lesbar). Es liegt auch auf jedem installierten Thin Client.
-!!! Nach der LETZTEN Installation diese Datei loeschen; bei Verlust des Sticks Passwort aendern.
-"@ })
-
-Ordner:
-  autoinstall\   Konfiguration (thinclient.conf, Passwoerter nur als SHA-512-Hash)
-  payload\       Installations- und Kiosk-Skripte, ggf. Cisco-Paket und -Profil
-  reports\       Pro installiertem Geraet: report.txt, install.log, connect.cmd, Schluessel
-
-UEBERSICHT aller installierten Thin Clients: Thin-Clients-Uebersicht.cmd doppelklicken
-  (Liste im Browser mit Verbinden, Log und Updates; laeuft nur auf diesem PC).
-SSH-Zugriff auf ein Geraet: reports\<hostname>\connect.cmd doppelklicken.
-"@
-        [IO.File]::WriteAllText((Join-Path $data 'LIESMICH.txt'), ($readme -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding($true)))
-        Write-TcLog ('Daten-Partition: autoinstall\, payload\ (Skripte{0}), reports\ angelegt.' -f $(if ($cisco) { ', Cisco' } else { '' })) 'OK'
+        Write-TcDataFiles -DataRoot $data -SrcDir $src -Cfg $Cfg -BuildId $buildId -XubuntuVersion $iso.Version -UserHash $userHash -AdminHash $adminHash -RdpPwB64 $rdpPwB64 -AutoinstallText $ai
+        $rdpPwB64 = $null
+        Write-TcLog ('Daten-Partition: autoinstall\, payload\ (Skripte{0}), reports\, builder\ angelegt.' -f $(if ($cisco) { ', Cisco' } else { '' })) 'OK'
 
         # --- Abschluss: Cache leeren, Boot-Partition als ESP markieren -------------------
         Set-TcProgress 96 'Schreibe Puffer und schliesse ab ...'
@@ -928,12 +877,7 @@ SSH-Zugriff auf ein Geraet: reports\<hostname>\connect.cmd doppelklicken.
         # Nachpruefung: Windows schreibt beim Aendern des Typs die Partitionstabelle neu. GRUB-Startcode
         # und Boot-Flag muessen das ueberstanden haben.
         Start-Sleep -Seconds 2
-        $mbrEnd = Get-TcDiskBytes -DiskNumber $diskNo -Offset 0 -Count 512
-        $pt = @(Get-TcMbrPartitions $mbrEnd)
-        $codeOk = $true; for ($i = 0; $i -lt 0x1B8; $i++) { if ($mbrEnd[$i] -ne $bios.Mbr[$i]) { $codeOk = $false; break } }
-        if (-not $codeOk) { throw 'GRUB-Startcode im MBR wurde nach dem Setzen des Partitionstyps ueberschrieben - Legacy-BIOS-Start waere nicht moeglich.' }
-        if ($pt[0].Boot -ne 0x80) { throw 'Partition 1 ist nach dem Setzen des Partitionstyps nicht mehr aktiv.' }
-        Write-TcLog ('MBR geprueft: GRUB-Startcode vorhanden, Partition 1 aktiv (Typ 0x{0:X2}), Partition 2 Typ 0x{1:X2}.' -f $pt[0].Type, $pt[1].Type) 'OK'
+        Assert-TcMbrIntact -DiskNumber $diskNo -Mbr $bios.Mbr
 
         Set-TcProgress 100 'Fertig.'
         $summary = @"
@@ -944,16 +888,7 @@ Datentraeger:  $(if ($VhdxPath) { "VHDX $VhdxPath" } else { "$diskNo - $($disk.F
 Builder:       v$(Get-TcVersion)
 Partitionen:   MBR: TCBOOT (FAT32, aktiv, ISO-Inhalt) + TCDATA ($($p2.DriveLetter):, FAT32, beschreibbar)
 Start:         UEFI (mit und ohne Secure Boot) und Legacy-BIOS (GRUB $($grubBios.Version), Startsektoren geprueft)
-Cisco VPN:     $(if ($cisco) { "ja - $ciscoFile / $ciscoProf" } else { 'nicht gewaehlt (Kiosk verbindet direkt per RDP)' })
-VPN-Adresse:   $(if ($cisco) { $vpnAddr } else { '-' })
-RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)
-RDP-Anmeldung: $(Get-TcRdpLoginText $Cfg)
-Zertifikat:    $(if (Test-TcFlag $Cfg 'RdpCertIgnore') { 'WIRD NICHT GEPRUEFT - ein fremdes Geraet koennte sich als Firmen-PC ausgeben' } else { 'beim ersten Verbinden gemerkt, Aenderung muss bestaetigt werden' })
-Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS
-Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)
-Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })
-Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })
-Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })
+$(Get-TcSettingsText $Cfg)
 Build-ID:      $buildId
 
 ACHTUNG:
@@ -961,14 +896,772 @@ ACHTUNG:
  - reports\ enthaelt nach Installationen PRIVATE SSH-Schluessel (admin mit sudo).
 "@
         Write-TcLog 'Build abgeschlossen.' 'OK'
+        $script:TcLastDataRoot = $data
         return $summary
     } finally {
+        if ($selfCopy) { $script:TcRoot = $oldRoot; Remove-Item -LiteralPath $selfCopy -Recurse -Force -ErrorAction SilentlyContinue }
         if ($grubBios) { try { [IO.Directory]::Delete($grubBios.TempDir, $true) } catch { } }
         if ($isoMountedByUs) { try { Dismount-DiskImage -ImagePath $iso.Path -ErrorAction SilentlyContinue | Out-Null } catch { } }
         if ($vhdAttached) {
             try { Dismount-DiskImage -ImagePath $VhdxPath -ErrorAction SilentlyContinue | Out-Null; Write-TcLog "VHDX abgehaengt: $VhdxPath" } catch { }
         }
     }
+}
+
+function Write-TcReadme {
+    <# LIESMICH.txt auf TCDATA (Windows-Datei: UTF-8 mit BOM, CRLF). #>
+    param([Parameter(Mandatory)][string]$DataRoot, [string]$BuildId, [string]$XubuntuVersion, [bool]$AutoLogin)
+    $readme = @"
+XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $BuildId, Xubuntu $XubuntuVersion, Builder v$(Get-TcVersion))
+=================================================================================
+
+!!! WARNUNG: Dieser Stick LOESCHT OHNE RUECKFRAGE die interne Platte JEDES Rechners,
+!!! der von ihm startet (nach 15 Sekunden Warnung). Sicher verwahren und beschriften!
+
+!!! Unter reports\<hostname>\ liegt der PRIVATE SSH-SCHLUESSEL (admin_ed25519) fuer jeden
+!!! installierten Thin Client. Wer den Stick hat, kann sich als admin (sudo) anmelden.
+!!! Schluessel nach der Inbetriebnahme an einen sicheren Ort verschieben und hier loeschen.
+$(if ($AutoLogin) { @"
+
+!!! AUTOMATISCHE RDP-ANMELDUNG: autoinstall\rdp-autologin enthaelt das WINDOWS-PASSWORT
+!!! (nur Base64, also lesbar). Es liegt auch auf jedem installierten Thin Client.
+!!! Nach der LETZTEN Installation diese Datei loeschen; bei Verlust des Sticks Passwort aendern.
+"@ })
+
+Ordner:
+  autoinstall\   Konfiguration (thinclient.conf, Passwoerter nur als SHA-512-Hash)
+  payload\       Installations- und Kiosk-Skripte, ggf. Cisco-Paket und -Profil
+  reports\       Pro installiertem Geraet: report.txt, install.log, connect.cmd, Schluessel
+  builder\       Kopie des Builders fuer Stick-verwalten.cmd (funktioniert auch ohne Internet)
+
+UEBERSICHT aller installierten Thin Clients: Thin-Clients-Uebersicht.cmd doppelklicken
+  (Liste im Browser mit Verbinden, Log und Updates; laeuft nur auf diesem PC).
+STICK VERWALTEN: Stick-verwalten.cmd doppelklicken (fragt nach Adminrechten).
+  Einstellungen aendern, Builder aktualisieren, Sichern, Wiederherstellen, Neu bauen.
+  Aenderungen gelten nur fuer kuenftige Installationen.
+SSH-Zugriff auf ein Geraet: reports\<hostname>\connect.cmd doppelklicken.
+"@
+    [IO.File]::WriteAllText((Join-Path $DataRoot 'LIESMICH.txt'), ($readme -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding($true)))
+}
+
+function Assert-TcMbrIntact {
+    <# Nach dem Aendern des Partitionstyps: GRUB-Startcode (Bytes 0..0x1B7) und Boot-Flag von Partition 1
+       muessen wie vorher sein ($Mbr = Stand vorher). #>
+    param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][byte[]]$Mbr)
+    $mbrEnd = Get-TcDiskBytes -DiskNumber $DiskNumber -Offset 0 -Count 512
+    $pt = @(Get-TcMbrPartitions $mbrEnd)
+    for ($i = 0; $i -lt 0x1B8; $i++) {
+        if ($mbrEnd[$i] -ne $Mbr[$i]) { throw 'GRUB-Startcode im MBR wurde nach dem Setzen des Partitionstyps ueberschrieben - Legacy-BIOS-Start waere nicht moeglich.' }
+    }
+    if ($pt[0].Boot -ne 0x80) { throw 'Partition 1 ist nach dem Setzen des Partitionstyps nicht mehr aktiv.' }
+    Write-TcLog ('MBR geprueft: GRUB-Startcode vorhanden, Partition 1 aktiv (Typ 0x{0:X2}), Partition 2 Typ 0x{1:X2}.' -f $pt[0].Type, $pt[1].Type) 'OK'
+}
+
+function Get-TcSettingsText {
+    <# Einstellungen fuer Zusammenfassungen (ohne Passwoerter). #>
+    param([Parameter(Mandatory)]$Cfg)
+    $cisco = Test-TcCiscoEnabled $Cfg
+    @(
+        "Cisco VPN:     $(if ($cisco) { 'ja - ' + (Split-Path -Leaf $Cfg.CiscoPackage) + ' / ' + (Split-Path -Leaf $Cfg.CiscoProfile) } else { 'nicht gewaehlt (Kiosk verbindet direkt per RDP)' })",
+        "VPN-Adresse:   $(if ($cisco) { $Cfg.VpnAddress } else { '-' })",
+        "RDP:           $($Cfg.RdpServer)  Domaene: $(if ($Cfg.RdpDomain) { $Cfg.RdpDomain } else { '(keine)' })  Client: $($Cfg.RdpClient)",
+        "RDP-Anmeldung: $(Get-TcRdpLoginText $Cfg)",
+        "Zertifikat:    $(if (Test-TcFlag $Cfg 'RdpCertIgnore') { 'WIRD NICHT GEPRUEFT - ein fremdes Geraet koennte sich als Firmen-PC ausgeben' } else { 'beim ersten Verbinden gemerkt, Aenderung muss bestaetigt werden' })",
+        'Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS',
+        'Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)',
+        "Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })",
+        "Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })",
+        "Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })",
+        "Updates:       $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'bei der Installation einspielen (ca. 7 Minuten laenger)' } else { 'NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)' })"
+    ) -join "`n"
+}
+
+# =============================================================================
+#  Stick-Dateien schreiben (gemeinsam fuer Neubau und "Stick verwalten")
+# =============================================================================
+function Get-TcSourceId {
+    <# Autoinstall-Source-ID aus casper/install-sources.yaml der Boot-Partition (keine Annahme). #>
+    param([Parameter(Mandatory)][string]$BootRoot)
+    $srcYaml = Get-Content -LiteralPath (Join-Path $BootRoot 'casper\install-sources.yaml') -Raw
+    $ids = [regex]::Matches($srcYaml, '(?m)^\s*id:\s*(\S+)\s*$') | ForEach-Object { $_.Groups[1].Value }
+    if ($ids -contains 'xubuntu-desktop') { return 'xubuntu-desktop' }
+    throw "Source-ID 'xubuntu-desktop' nicht im ISO gefunden (vorhanden: $($ids -join ', '))."
+}
+
+function Write-TcBootFiles {
+    <# Boot-Partition: grub.cfg, autoinstall.yaml, md5sum.txt und (falls vorhanden) tcbios\grub\grub.cfg.
+       Gibt den Text von autoinstall.yaml zurueck. #>
+    param([Parameter(Mandatory)][string]$BootRoot, [Parameter(Mandatory)][string]$SrcDir, [Parameter(Mandatory)]$Cfg,
+          [Parameter(Mandatory)][string]$BuildId, [Parameter(Mandatory)][string]$SourceId, [Parameter(Mandatory)][string]$AdminHash)
+    $grub = (Get-Content -LiteralPath (Join-Path $SrcDir 'grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', $BuildId).Replace('@@PROTECT_INSTALLED@@', $(if ($Cfg.ProtectInstalled) { '1' } else { '0' }))
+    Write-TcLfFile -Path (Join-Path $BootRoot 'boot\grub\grub.cfg') -Text $grub
+    # md5sum.txt: Zeile fuer die geaenderte grub.cfg entfernen, damit die Medienpruefung nicht
+    # anschlaegt. Kein MD5 berechnen: Mit FIPS-Modus (Firmen-PCs) wirft .NET bei MD5 eine
+    # Ausnahme (Rueckmeldung 2026-12-10, "nicht Teil der FIPS-ueberprueften ... Algorithmen").
+    $md5Path = Join-Path $BootRoot 'md5sum.txt'
+    if (Test-Path -LiteralPath $md5Path) {
+        Write-TcLfFile -Path $md5Path -Text (Remove-TcMd5Entry -Text ([IO.File]::ReadAllText($md5Path)) -RelPath './boot/grub/grub.cfg')
+    }
+    $pkgs = @('openssh-server', 'unattended-upgrades', 'zenity', 'x11-xserver-utils')
+    if ($Cfg.RdpClient -eq 'remmina') { $pkgs += 'remmina', 'remmina-plugin-rdp' } else { $pkgs += 'freerdp3-x11' }
+    $ai = (Get-Content -LiteralPath (Join-Path $SrcDir 'autoinstall\autoinstall.yaml') -Raw).
+        Replace('@@SOURCE_ID@@', $SourceId).
+        Replace('@@ADMIN_HASH@@', $AdminHash).
+        Replace('@@PACKAGES@@', (($pkgs | ForEach-Object { "    - $_" }) -join "`n"))
+    if ($ai -match '@@') { throw 'Nicht ersetzte Platzhalter in autoinstall.yaml.' }
+    Write-TcLfFile -Path (Join-Path $BootRoot 'autoinstall.yaml') -Text $ai
+    if (Test-Path -LiteralPath (Join-Path $BootRoot 'tcbios\grub')) {
+        Write-TcLfFile -Path (Join-Path $BootRoot 'tcbios\grub\grub.cfg') -Text ([IO.File]::ReadAllText((Join-Path $SrcDir 'grub\grub-bios.cfg')))
+    }
+    Write-TcLog 'Boot-Partition: grub.cfg (Timeout 0, autoinstall), autoinstall.yaml, md5sum.txt geschrieben.' 'OK'
+    return $ai
+}
+
+function Copy-TcBuilder {
+    <# Kopie des Builders nach TCDATA\builder (fuer Stick-verwalten.cmd, auch ohne Internet). Erst in
+       builder.neu, dann austauschen. Laeuft der Builder schon von dort, bleibt die Kopie, wie sie ist. #>
+    param([Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$DataRoot)
+    $dst = Join-Path $DataRoot 'builder'
+    if ([IO.Path]::GetFullPath($From).TrimEnd('\') -ieq [IO.Path]::GetFullPath($dst).TrimEnd('\')) { return }
+    $tmp = Join-Path $DataRoot 'builder.neu'
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+    foreach ($f in 'Build-ThinClientStick.ps1', 'LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md') {
+        $p = Join-Path $From $f
+        if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $tmp -Force }
+    }
+    Copy-Item -LiteralPath (Join-Path $From 'src') -Destination $tmp -Recurse -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $tmp 'Build-ThinClientStick.ps1'))) { throw 'Builder-Kopie unvollstaendig.' }
+    if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
+    Rename-Item -LiteralPath $tmp -NewName 'builder'
+}
+
+function Write-TcDataFiles {
+    <# Daten-Partition: autoinstall\ (thinclient.conf, rdp-autologin, build-id), payload\, LIESMICH.txt,
+       Thin-Clients-Uebersicht.cmd, Stick-verwalten.cmd, builder\. reports\ bleibt unberuehrt.
+       Skript-Ordner werden vorher geleert: late.sh installiert jedes thinclient-*.sh, Dateien einer
+       aelteren Version duerfen nicht liegen bleiben. #>
+    param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][string]$SrcDir, [Parameter(Mandatory)]$Cfg,
+          [Parameter(Mandatory)][string]$BuildId, [Parameter(Mandatory)][string]$XubuntuVersion,
+          [Parameter(Mandatory)][string]$UserHash, [Parameter(Mandatory)][string]$AdminHash,
+          [AllowNull()][AllowEmptyString()][string]$RdpPwB64, [Parameter(Mandatory)][string]$AutoinstallText)
+    $cisco = Test-TcCiscoEnabled $Cfg
+    $auto = (Get-TcRdpLogin $Cfg) -eq 'auto'
+    if ($auto -and -not $RdpPwB64) { throw 'Automatische RDP-Anmeldung ohne Passwort.' }
+    $conf = New-TcConfText -Cfg $Cfg -BuildId $BuildId -XubuntuVersion $XubuntuVersion -UserHash $UserHash -AdminHash $AdminHash
+    Write-TcLfFile -Path (Join-Path $DataRoot 'autoinstall\thinclient.conf') -Text ($conf + "`n")
+    $rdpFile = Join-Path $DataRoot 'autoinstall\rdp-autologin'
+    if ($auto) {
+        Write-TcLfFile -Path $rdpFile -Text "$RdpPwB64`n"
+        Write-TcLog 'Automatische RDP-Anmeldung: Windows-Passwort liegt auf dem Stick (autoinstall\rdp-autologin) und danach auf jedem Thin Client. Stick sicher verwahren!' 'WARN'
+    } elseif (Test-Path -LiteralPath $rdpFile) {
+        Remove-Item -LiteralPath $rdpFile -Force
+        Write-TcLog 'Automatische RDP-Anmeldung aus: autoinstall\rdp-autologin vom Stick geloescht.' 'OK'
+    }
+    Write-TcLfFile -Path (Join-Path $DataRoot 'autoinstall\build-id') -Text "$BuildId`n"
+    Write-TcLfFile -Path (Join-Path $DataRoot 'autoinstall\autoinstall.yaml.INFO-KOPIE') -Text ("# INFO-KOPIE. Wirksam ist /autoinstall.yaml auf der Boot-Partition TCBOOT.`n" + $AutoinstallText)
+
+    foreach ($sub in 'scripts', 'kiosk', 'xfconf') {
+        $d = Join-Path $DataRoot "payload\$sub"
+        if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+        Get-ChildItem -LiteralPath (Join-Path $SrcDir "payload\$sub") -File | ForEach-Object {
+            Copy-TcLfFile -Source $_.FullName -Destination (Join-Path $d $_.Name)
+        }
+    }
+    # Windows-Dateien (CRLF bleibt erhalten): Uebersicht und Verwalten
+    $wd = Join-Path $DataRoot 'payload\windows'
+    if (Test-Path -LiteralPath $wd) { Remove-Item -LiteralPath $wd -Recurse -Force }
+    New-Item -ItemType Directory -Path $wd -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Thin-Clients-Uebersicht.ps1') -Destination $wd -Force
+    # Werkzeug fuer den Knopf RDP (die Uebersicht schickt es mit, auch an aeltere Geraete); LF wie alle Linux-Dateien
+    Copy-TcLfFile -Source (Join-Path $SrcDir 'payload\scripts\thinclient-rdp.sh') -Destination (Join-Path $wd 'thinclient-rdp.sh')
+    Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Thin-Clients-Uebersicht.cmd') -Destination $DataRoot -Force
+    Copy-Item -LiteralPath (Join-Path $SrcDir 'windows\Stick-verwalten.cmd') -Destination $DataRoot -Force
+    New-Item -ItemType Directory -Path (Join-Path $DataRoot 'reports') -Force | Out-Null
+
+    # Cisco: genau Paket + Profil der Einstellungen; liegen sie schon auf dem Stick, bleiben sie
+    $cdir = Join-Path $DataRoot 'payload\cisco'
+    if ($cisco) {
+        $cfull = [IO.Path]::GetFullPath($cdir).TrimEnd('\')
+        $files = @($Cfg.CiscoPackage, $Cfg.CiscoProfile)
+        $keep = @($files | Where-Object { ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($_))).TrimEnd('\') -ieq $cfull } | ForEach-Object { Split-Path -Leaf $_ })
+        New-Item -ItemType Directory -Path $cdir -Force | Out-Null
+        Get-ChildItem -LiteralPath $cdir -File | Where-Object { $keep -notcontains $_.Name } | Remove-Item -Force
+        foreach ($f in $files) { if ($keep -notcontains (Split-Path -Leaf $f)) { Copy-Item -LiteralPath $f -Destination $cdir -Force } }
+    } elseif (Test-Path -LiteralPath $cdir) {
+        Remove-Item -LiteralPath $cdir -Recurse -Force
+        Write-TcLog 'Cisco nicht mehr gewaehlt: payload\cisco vom Stick geloescht.' 'OK'
+    }
+    Copy-TcBuilder -From $script:TcRoot -DataRoot $DataRoot
+    Write-TcReadme -DataRoot $DataRoot -BuildId $BuildId -XubuntuVersion $XubuntuVersion -AutoLogin $auto
+}
+
+# =============================================================================
+#  Stick verwalten: Einstellungen lesen, Boot-Partition einbinden, neu schreiben
+# =============================================================================
+function ConvertTo-TcDataRoot {
+    <# "E:", "E:\", "E:\." -> "E:\"; andere Pfade (Tests) -> voller Pfad mit \ am Ende. #>
+    param([Parameter(Mandatory)][string]$Path)
+    if ($Path -match '^([A-Za-z]):(\\\.?)?$') { return "$($Matches[1].ToUpper()):\" }
+    return ([IO.Path]::GetFullPath($Path).TrimEnd('\') + '\')
+}
+
+function ConvertFrom-TcConfText {
+    <# thinclient.conf (KEY='wert', Bash-Quoting von New-TcConfText) -> Hashtable. #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    $h = @{}
+    foreach ($line in ($Text -split "`r?`n")) {
+        $m = [regex]::Match($line, '^(TC_[A-Z0-9_]+)=(.*)$')
+        if (-not $m.Success) { continue }
+        $v = $m.Groups[2].Value
+        if ($v.Length -ge 2 -and $v.StartsWith("'") -and $v.EndsWith("'")) { $v = $v.Substring(1, $v.Length - 2).Replace("'\''", "'") }
+        $h[$m.Groups[1].Value] = $v
+    }
+    return $h
+}
+
+function Read-TcStickSettings {
+    <# Einstellungen eines vorhandenen Sticks (TCDATA) als Konfiguration wie aus der GUI. Passwoerter
+       nur als Hash; das Windows-Passwort der automatischen Anmeldung bleibt Base64 (RdpPasswordB64).
+       Mit -ConfText/-RdpB64 aus einer Sicherung statt vom Stick. #>
+    param([Parameter(Mandatory)][string]$DataRoot, [string]$ConfText, [AllowNull()][AllowEmptyString()][string]$RdpB64)
+    if (-not $ConfText) {
+        $cf = Join-Path $DataRoot 'autoinstall\thinclient.conf'
+        if (-not (Test-Path -LiteralPath $cf)) { throw "Keine Stick-Konfiguration gefunden: $cf" }
+        $ConfText = [IO.File]::ReadAllText($cf)
+    }
+    if (-not $PSBoundParameters.ContainsKey('RdpB64')) {
+        $rf = Join-Path $DataRoot 'autoinstall\rdp-autologin'
+        $RdpB64 = if (Test-Path -LiteralPath $rf) { ([IO.File]::ReadAllText($rf)).Trim() } else { '' }
+    }
+    $c = ConvertFrom-TcConfText $ConfText
+    $get = { param($k, $d) if ($c.ContainsKey($k)) { [string]$c[$k] } else { [string]$d } }
+    $bool = { param($k, $d) $v = & $get $k ''; if ($v -eq '') { [bool]$d } else { $v -match '^(true|1)$' } }
+    foreach ($k in 'TC_ADMIN_HASH', 'TC_USER_HASH', 'TC_RDP_SERVER') { if (-not (& $get $k '')) { throw "thinclient.conf unvollstaendig: $k fehlt." } }
+    $client = (& $get 'TC_RDP_CLIENT' 'freerdp').ToLower()
+    $login = & $get 'TC_RDP_LOGIN' ''
+    if (-not $login) { $login = if ($client -eq 'remmina') { 'manual' } else { 'remember' } }
+    $cisco = & $bool 'TC_CISCO_ENABLED' ([bool](& $get 'TC_CISCO_FILE' ''))
+    $cdir = Join-Path $DataRoot 'payload\cisco'
+    $buildId = & $get 'TC_BUILD_ID' ''
+    $bf = Join-Path $DataRoot 'autoinstall\build-id'
+    if (-not $PSBoundParameters.ContainsKey('ConfText') -and (Test-Path -LiteralPath $bf)) { $buildId = ([IO.File]::ReadAllText($bf)).Trim() }
+    [pscustomobject]@{
+        DiskNumber = $null; DiskSizeBytes = $null
+        RdpServer = & $get 'TC_RDP_SERVER' ''; RdpDomain = & $get 'TC_RDP_DOMAIN' ''; RdpClient = $client
+        RdpLogin = $login; RdpUser = & $get 'TC_RDP_USER' ''; RdpPassword = ''; RdpPasswordB64 = [string]$RdpB64
+        RdpCertIgnore = & $bool 'TC_RDP_CERT_IGNORE' $false
+        AdminPassword = $null; UserPassword = $null
+        AdminPasswordHash = & $get 'TC_ADMIN_HASH' ''; UserPasswordHash = & $get 'TC_USER_HASH' ''
+        CiscoEnabled = $cisco; VpnAddress = & $get 'TC_VPN_ADDRESS' ''
+        CiscoPackage = $(if ($cisco -and (& $get 'TC_CISCO_FILE' '')) { Join-Path $cdir (& $get 'TC_CISCO_FILE' '') } else { '' })
+        CiscoProfile = $(if ($cisco -and (& $get 'TC_CISCO_PROFILE' '')) { Join-Path $cdir (& $get 'TC_CISCO_PROFILE' '') } else { '' })
+        ProtectInstalled = & $bool 'TC_PROTECT_INSTALLED' $true
+        LockTerminal = & $bool 'TC_LOCK_TERMINAL' $true
+        ReadOnlyMode = & $bool 'TC_READONLY' $false
+        InstallUpdates = & $bool 'TC_INSTALL_UPDATES' $true   # Sticks vor v0.4.0 haben immer aktualisiert
+        BuildId = $buildId; BuildDate = & $get 'TC_BUILD_DATE' ''
+        BuilderVersion = & $get 'TC_BUILDER_VERSION' '?'; XubuntuVersion = & $get 'TC_XUBUNTU_VERSION' '?'
+    }
+}
+
+function Get-TcStickDisk {
+    <# Datentraeger eines vorhandenen Sticks ueber die TCDATA-Partition. Nur USB oder virtuelle Test-Platte,
+       nie Boot-/Systemplatte. #>
+    param([Parameter(Mandatory)][string]$DataRoot)
+    if ($DataRoot -notmatch '^[A-Za-z]:\\$') { throw "Kein Laufwerk: $DataRoot" }
+    $p = Get-Partition -DriveLetter $DataRoot[0] -ErrorAction Stop
+    $d = Get-Disk -Number $p.DiskNumber
+    if ($d.IsBoot -or $d.IsSystem -or [string]$d.BusType -notin 'USB', 'File Backed Virtual') {
+        throw "Laufwerk $DataRoot liegt nicht auf einem USB-Stick (Datentraeger $($d.Number), $($d.BusType)) - Abbruch."
+    }
+    return $d
+}
+
+function Get-TcSticks {
+    <# Angeschlossene Thin-Client-Sticks: Volumes "TCDATA" mit autoinstall\thinclient.conf. #>
+    @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'TCDATA' } | Sort-Object DriveLetter | ForEach-Object {
+            $root = "$($_.DriveLetter):\"
+            if (Test-Path -LiteralPath (Join-Path $root 'autoinstall\thinclient.conf')) {
+                try {
+                    $d = Get-TcStickDisk $root
+                    $s = Read-TcStickSettings $root
+                    $n = @(Get-ChildItem -LiteralPath (Join-Path $root 'reports') -Directory -ErrorAction SilentlyContinue).Count
+                    [pscustomobject]@{
+                        DataRoot = $root; DiskNumber = [int]$d.Number; Settings = $s; Reports = $n
+                        Display = ('{0}  {1} ({2:N1} GB) - Xubuntu {3}, Builder v{4}, {5} Gerät(e) in reports' -f $root, ($d.FriendlyName -replace '\s+', ' ').Trim(), ($d.Size / 1GB), $s.XubuntuVersion, $s.BuilderVersion, $n)
+                    }
+                } catch { Write-TcLog "$root`: $($_.Exception.Message)" 'WARN' }
+            }
+        })
+}
+
+function Invoke-TcDiskpart {
+    param([Parameter(Mandatory)][string[]]$Lines)
+    $dp = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName ('tc-dp-' + [guid]::NewGuid().ToString('N') + '.txt')
+    Set-Content -LiteralPath $dp -Encoding ASCII -Value $Lines
+    $out = & diskpart.exe /s $dp 2>&1; $rc = $LASTEXITCODE; [IO.File]::Delete($dp)
+    return [pscustomobject]@{ Rc = $rc; Text = (($out | Where-Object { $_ }) -join ' | ') }
+}
+
+function Mount-TcBootPartition {
+    <# Gibt der Boot-Partition (TCBOOT, als EFI-Systempartition ausgeblendet) voruebergehend einen
+       Laufwerksbuchstaben und prueft, dass sie zu diesem Stick gehoert (.disk\tcboot-<Build-ID>).
+       Erst Add-PartitionAccessPath; klappt das nicht, Typ kurz auf FAT32 (0x0C) wie beim Bau. #>
+    param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][string]$BuildId)
+    $p1 = Get-Partition -DiskNumber $DiskNumber | Sort-Object Offset | Select-Object -First 1
+    $m = [pscustomobject]@{ DiskNumber = $DiskNumber; PartitionNumber = [int]$p1.PartitionNumber; Root = $null; Added = $false; TypeChanged = $false
+        Mbr = (Get-TcDiskBytes -DiskNumber $DiskNumber -Offset 0 -Count 512) }
+    if ([char]::IsLetter([char]$p1.DriveLetter)) { $m.Added = $true }   # war sichtbar -> am Ende trotzdem ausblenden
+    else {
+        try {
+            Add-PartitionAccessPath -DiskNumber $DiskNumber -PartitionNumber $p1.PartitionNumber -AssignDriveLetter -ErrorAction Stop
+            $m.Added = $true
+        } catch { Write-TcLog "Add-PartitionAccessPath: $($_.Exception.Message)" }
+        Start-Sleep -Seconds 2
+        $p1 = Get-Partition -DiskNumber $DiskNumber -PartitionNumber $m.PartitionNumber
+        if (-not [char]::IsLetter([char]$p1.DriveLetter)) {
+            $r = Invoke-TcDiskpart @("select disk $DiskNumber", "select partition $($m.PartitionNumber)", 'set id=0c override', 'assign')
+            Write-TcLog "diskpart (Boot-Partition einbinden): Code $($r.Rc)"
+            $m.Added = $true; $m.TypeChanged = $true
+            Start-Sleep -Seconds 3; Update-HostStorageCache
+            $p1 = Get-Partition -DiskNumber $DiskNumber -PartitionNumber $m.PartitionNumber
+        }
+        if (-not [char]::IsLetter([char]$p1.DriveLetter)) { Dismount-TcBootPartition $m; throw 'Die Boot-Partition des Sticks hat keinen Laufwerksbuchstaben bekommen.' }
+    }
+    $m.Root = "$($p1.DriveLetter):\"
+    Write-TcLog "Boot-Partition eingebunden als $($m.Root)$(if ($m.TypeChanged) { ' (Typ voruebergehend 0x0C)' })"
+    if (-not (Test-Path -LiteralPath (Join-Path $m.Root ".disk\tcboot-$BuildId"))) {
+        Dismount-TcBootPartition $m
+        throw "Die Boot-Partition gehoert nicht zu diesem Stick (Markierung tcboot-$BuildId fehlt) - Abbruch."
+    }
+    return $m
+}
+
+function Dismount-TcBootPartition {
+    <# Laufwerksbuchstaben wieder entfernen (TCBOOT ist immer versteckt), Typ zurueck auf EFI-
+       Systempartition, MBR pruefen. Erst Remove-PartitionAccessPath, sonst diskpart (Text ins Log). #>
+    param([Parameter(Mandatory)]$Mount)
+    $p1 = Get-Partition -DiskNumber $Mount.DiskNumber -PartitionNumber $Mount.PartitionNumber
+    if ([char]::IsLetter([char]$p1.DriveLetter)) {
+        $L = [char]$p1.DriveLetter
+        Write-VolumeCache -DriveLetter $L -ErrorAction SilentlyContinue
+        try { Remove-PartitionAccessPath -DiskNumber $Mount.DiskNumber -PartitionNumber $Mount.PartitionNumber -AccessPath "${L}:\" -ErrorAction Stop }
+        catch { Write-TcLog "Remove-PartitionAccessPath: $($_.Exception.Message)" }
+        Start-Sleep -Seconds 2
+        $p1 = Get-Partition -DiskNumber $Mount.DiskNumber -PartitionNumber $Mount.PartitionNumber
+        if ([char]::IsLetter([char]$p1.DriveLetter)) {
+            $r = Invoke-TcDiskpart @("select disk $($Mount.DiskNumber)", "select partition $($Mount.PartitionNumber)", "remove letter=$L")
+            Write-TcLog "diskpart (Buchstabe entfernen): Code $($r.Rc) $($r.Text)"
+            Start-Sleep -Seconds 2
+            $p1 = Get-Partition -DiskNumber $Mount.DiskNumber -PartitionNumber $Mount.PartitionNumber
+        }
+        if ([char]::IsLetter([char]$p1.DriveLetter)) { Write-TcLog "Boot-Partition hat noch den Buchstaben $($p1.DriveLetter): - bitte den Stick auswerfen (Dateien sind geschrieben)." 'WARN' }
+        else { Write-TcLog 'Boot-Partition wieder ausgeblendet.' 'OK' }
+    }
+    if ($Mount.TypeChanged) {
+        $r = Invoke-TcDiskpart @("select disk $($Mount.DiskNumber)", "select partition $($Mount.PartitionNumber)", 'set id=ef override')
+        Write-TcLog "diskpart (Typ zurueck auf 0xEF): Code $($r.Rc)"
+        Start-Sleep -Seconds 2
+    }
+    Assert-TcMbrIntact -DiskNumber $Mount.DiskNumber -Mbr $Mount.Mbr
+}
+
+function Get-TcRequiredSrc {
+    @('autoinstall\autoinstall.yaml', 'grub\grub.cfg', 'grub\grub-bios.cfg', 'grub\grub-bios-early.cfg', 'payload\scripts\early.sh', 'payload\scripts\late.sh', 'payload\scripts\progress.sh', 'payload\scripts\thinclient-rdp.sh',
+      'windows\Thin-Clients-Uebersicht.ps1', 'windows\Thin-Clients-Uebersicht.cmd', 'windows\Stick-verwalten.cmd')
+}
+
+function Get-TcCfgHashes {
+    <# Hashes fuer admin/user (neues Passwort -> neuer Hash, sonst bisheriger) und das Base64-Passwort der
+       automatischen RDP-Anmeldung. Leert die Klartext-Felder. #>
+    param([Parameter(Mandatory)]$Cfg)
+    if (-not (Test-TcSha512Crypt)) { throw 'SHA-512-crypt-Selbsttest fehlgeschlagen - Abbruch.' }
+    $admin = if ($Cfg.AdminPassword) { New-TcPasswordHash $Cfg.AdminPassword } else { Get-TcCfgValue $Cfg 'AdminPasswordHash' }
+    $user = if ($Cfg.UserPassword) { New-TcPasswordHash $Cfg.UserPassword } else { Get-TcCfgValue $Cfg 'UserPasswordHash' }
+    $Cfg.AdminPassword = $null; $Cfg.UserPassword = $null
+    foreach ($h in $admin, $user) { if ($h -notmatch '^\$6\$(rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Ungueltiger Passwort-Hash.' } }
+    $b64 = $null
+    if ((Get-TcRdpLogin $Cfg) -eq 'auto') {
+        $pw = Get-TcCfgValue $Cfg 'RdpPassword'
+        $b64 = if ($pw) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pw)) } else { Get-TcCfgValue $Cfg 'RdpPasswordB64' }
+        if (-not $b64) { throw 'Automatische RDP-Anmeldung: Passwort fehlt.' }
+    }
+    if ($Cfg.PSObject.Properties['RdpPassword']) { $Cfg.RdpPassword = $null }
+    return [pscustomobject]@{ Admin = $admin; User = $user; RdpB64 = $b64 }
+}
+
+function Invoke-TcStickUpdate {
+    <# Schreibt Einstellungen, Skripte und Builder-Kopie auf einen VORHANDENEN Stick neu. ISO-Inhalt,
+       Build-ID, Legacy-BIOS-Start und reports\ bleiben. Wirkt nur auf kuenftige Installationen. #>
+    param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)]$Cfg)
+    $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    $src = Join-Path $script:TcRoot 'src'
+    foreach ($f in Get-TcRequiredSrc) { if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "Projektdatei fehlt: src\$f" } }
+    $cur = Read-TcStickSettings $DataRoot
+    if ($cur.BuildId -notmatch '^\d{8}-\d{6}-[0-9a-f]{6}$') { throw "Build-ID des Sticks ungueltig: '$($cur.BuildId)'" }
+    Write-TcLog "Stick verwalten: $DataRoot, Build-ID $($cur.BuildId), Xubuntu $($cur.XubuntuVersion), Builder v$($cur.BuilderVersion) -> v$(Get-TcVersion)"
+    Set-TcProgress 5 'Pruefe Einstellungen ...'
+    $disk = Get-TcStickDisk $DataRoot
+    if (-not $Cfg.PSObject.Properties['DiskNumber']) { $Cfg | Add-Member -NotePropertyName DiskNumber -NotePropertyValue $null }
+    $Cfg.DiskNumber = [int]$disk.Number
+    $errs = Test-TcConfig $Cfg      # gibt die Liste als EIN Objekt zurueck - nicht in @() packen
+    if ($errs.Count) { throw ('Einstellungen ungueltig: ' + ($errs -join ' ')) }
+    $h = Get-TcCfgHashes $Cfg
+    Write-TcLog ('RDP-Anmeldung: {0}' -f (Get-TcRdpLoginText $Cfg))
+    Set-TcProgress 20 'Binde Boot-Partition ein ...'
+    $m = Mount-TcBootPartition -DiskNumber $disk.Number -BuildId $cur.BuildId
+    try {
+        $sourceId = Get-TcSourceId $m.Root
+        Set-TcProgress 40 'Schreibe Boot-Partition ...'
+        $ai = Write-TcBootFiles -BootRoot $m.Root -SrcDir $src -Cfg $Cfg -BuildId $cur.BuildId -SourceId $sourceId -AdminHash $h.Admin
+        Set-TcProgress 60 'Schreibe Daten-Partition ...'
+        Write-TcDataFiles -DataRoot $DataRoot -SrcDir $src -Cfg $Cfg -BuildId $cur.BuildId -XubuntuVersion $cur.XubuntuVersion -UserHash $h.User -AdminHash $h.Admin -RdpPwB64 $h.RdpB64 -AutoinstallText $ai
+    } finally {
+        Set-TcProgress 90 'Blende Boot-Partition aus ...'
+        Dismount-TcBootPartition $m
+    }
+    Write-VolumeCache -DriveLetter $DataRoot[0] -ErrorAction SilentlyContinue
+    Write-TcLog 'Stick aktualisiert.' 'OK'
+    Set-TcProgress 100 'Fertig.'
+    return @"
+Stick aktualisiert ($DataRoot).
+
+Builder:       v$($cur.BuilderVersion) -> v$(Get-TcVersion)
+Xubuntu:       $($cur.XubuntuVersion) (unveraendert)
+$(Get-TcSettingsText $Cfg)
+Build-ID:      $($cur.BuildId) (unveraendert)
+
+Gilt nur fuer kuenftige Installationen. Bereits installierte Thin Clients bleiben, wie sie sind.
+"@
+}
+
+function New-TcPrivateTempDir {
+    <# Ordner unter %TEMP%, den nur der aktuelle Benutzer lesen kann (fuer Schluessel und Sicherungen). #>
+    param([string]$Prefix = 'tc')
+    $dir = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    & icacls.exe $dir /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" 2>$null | Out-Null
+    if ($LASTEXITCODE) { & icacls.exe $dir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null }
+    return $dir
+}
+
+# =============================================================================
+#  Sicherung: ZIP im Speicher, AES-256-CBC + HMAC-SHA256, Schluessel per PBKDF2-SHA256
+# =============================================================================
+function Get-TcBackupKeys {
+    param([string]$Password, [byte[]]$Salt, [int]$Iterations)
+    $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($Password, $Salt, $Iterations, [Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $k = $kdf.GetBytes(64) } finally { $kdf.Dispose() }
+    return @{ Enc = [byte[]]$k[0..31]; Mac = [byte[]]$k[32..63] }
+}
+
+function Protect-TcBytes {
+    <# Format: "TCBAK1" | Runden (Int32 LE) | Salt 16 | IV 16 | AES-256-CBC-Daten | HMAC-SHA256 (32) ueber alles davor. #>
+    param([Parameter(Mandatory)][byte[]]$Data, [Parameter(Mandatory)][string]$Password, [int]$Iterations = 600000)
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    $salt = New-Object byte[] 16; $iv = New-Object byte[] 16
+    $rng.GetBytes($salt); $rng.GetBytes($iv); $rng.Dispose()
+    $k = Get-TcBackupKeys -Password $Password -Salt $salt -Iterations $Iterations
+    $aes = New-Object Security.Cryptography.AesCryptoServiceProvider
+    try {
+        $aes.KeySize = 256; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $k.Enc; $aes.IV = $iv
+        $enc = $aes.CreateEncryptor(); $ct = $enc.TransformFinalBlock($Data, 0, $Data.Length); $enc.Dispose()
+    } finally { $aes.Dispose() }
+    $ms = New-Object IO.MemoryStream
+    $hdr = [Text.Encoding]::ASCII.GetBytes('TCBAK1')
+    $ms.Write($hdr, 0, 6); $ms.Write([BitConverter]::GetBytes([int]$Iterations), 0, 4)
+    $ms.Write($salt, 0, 16); $ms.Write($iv, 0, 16); $ms.Write($ct, 0, $ct.Length)
+    $hmac = New-Object Security.Cryptography.HMACSHA256(, $k.Mac)
+    $mac = $hmac.ComputeHash($ms.ToArray()); $hmac.Dispose()
+    $ms.Write($mac, 0, 32)
+    return , $ms.ToArray()
+}
+
+function Unprotect-TcBytes {
+    param([Parameter(Mandatory)][byte[]]$Blob, [Parameter(Mandatory)][string]$Password)
+    if ($Blob.Length -lt 6 + 4 + 16 + 16 + 16 + 32 -or [Text.Encoding]::ASCII.GetString($Blob, 0, 6) -ne 'TCBAK1') { throw 'Keine Sicherung dieses Programms (Dateianfang passt nicht).' }
+    $it = [BitConverter]::ToInt32($Blob, 6)
+    if ($it -lt 100000 -or $it -gt 10000000) { throw 'Sicherung beschaedigt (Rundenzahl).' }
+    $salt = [byte[]]$Blob[10..25]; $iv = [byte[]]$Blob[26..41]
+    $k = Get-TcBackupKeys -Password $Password -Salt $salt -Iterations $it
+    $hmac = New-Object Security.Cryptography.HMACSHA256(, $k.Mac)
+    $mac = $hmac.ComputeHash($Blob, 0, $Blob.Length - 32); $hmac.Dispose()
+    $diff = 0; for ($i = 0; $i -lt 32; $i++) { $diff = $diff -bor ($mac[$i] -bxor $Blob[$Blob.Length - 32 + $i]) }
+    if ($diff -ne 0) { throw 'Falsches Passwort oder Sicherung beschaedigt.' }
+    $aes = New-Object Security.Cryptography.AesCryptoServiceProvider
+    try {
+        $aes.KeySize = 256; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $k.Enc; $aes.IV = $iv
+        $dec = $aes.CreateDecryptor(); $plain = $dec.TransformFinalBlock($Blob, 42, $Blob.Length - 42 - 32); $dec.Dispose()
+    } finally { $aes.Dispose() }
+    return , $plain
+}
+
+function Test-TcBackupEntryName {
+    <# Nur diese Pfade duerfen in einer Sicherung stehen (kein .., keine Laufwerke). #>
+    param([string]$Name)
+    if ($Name -match '(^|/)\.\.?(/|$)' -or $Name -match '[\\:*?"<>|\x00-\x1f]') { return $false }
+    return $Name -match '^(sicherung\.txt|autoinstall/(thinclient\.conf|rdp-autologin)|payload/cisco/[A-Za-z0-9._+-]+|reports/[^/]+(/[^/]+)*)$'
+}
+
+function New-TcBackupBytes {
+    <# ZIP (im Speicher) mit Einstellungen, reports\ (mit Schluesseln) und Cisco-Dateien eines Sticks. #>
+    param([Parameter(Mandatory)][string]$DataRoot)
+    Add-Type -AssemblyName System.IO.Compression
+    $files = New-Object System.Collections.Generic.List[object]
+    foreach ($f in 'autoinstall\thinclient.conf', 'autoinstall\rdp-autologin') {
+        $p = Join-Path $DataRoot $f; if (Test-Path -LiteralPath $p) { $files.Add(@($p, $f.Replace('\', '/'))) }
+    }
+    foreach ($sub in 'reports', 'payload\cisco') {
+        $base = Join-Path $DataRoot $sub
+        if (Test-Path -LiteralPath $base) {
+            Get-ChildItem -LiteralPath $base -Recurse -File -Force | ForEach-Object { $files.Add(@($_.FullName, ($sub + $_.FullName.Substring($base.Length)).Replace('\', '/'))) }
+        }
+    }
+    if (-not ($files | Where-Object { $_[1] -eq 'autoinstall/thinclient.conf' })) { throw 'Keine Stick-Konfiguration gefunden.' }
+    $s = Read-TcStickSettings $DataRoot
+    $n = @(Get-ChildItem -LiteralPath (Join-Path $DataRoot 'reports') -Directory -ErrorAction SilentlyContinue).Count
+    $info = "Sicherung eines Thin-Client-Sticks`nErstellt: $(Get-Date -Format 'yyyy-MM-dd HH:mm')`nBuilder: v$(Get-TcVersion)`nStick: Build $($s.BuildId), Xubuntu $($s.XubuntuVersion)`nGeraete in reports: $n`n"
+    $ms = New-Object IO.MemoryStream
+    $zip = New-Object IO.Compression.ZipArchive($ms, [IO.Compression.ZipArchiveMode]::Create, $true)
+    try {
+        $files.Insert(0, @($null, 'sicherung.txt'))
+        foreach ($f in $files) {
+            if (-not (Test-TcBackupEntryName $f[1])) { throw "Unerwarteter Dateiname: $($f[1])" }
+            [byte[]]$b = if ($f[0]) { [IO.File]::ReadAllBytes($f[0]) } else { [Text.Encoding]::UTF8.GetBytes($info) }
+            $e = $zip.CreateEntry($f[1], [IO.Compression.CompressionLevel]::Optimal)
+            $st = $e.Open(); $st.Write($b, 0, $b.Length); $st.Dispose()
+        }
+    } finally { $zip.Dispose() }
+    return [pscustomobject]@{ Bytes = $ms.ToArray(); Files = $files.Count; Devices = $n }
+}
+
+function Save-TcBackup {
+    <# Verschluesselte Sicherung schreiben und zur Kontrolle wieder entschluesseln. #>
+    param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    if ($Password.Length -lt 12) { throw 'Passwort fuer die Sicherung: mindestens 12 Zeichen.' }
+    $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    Set-TcProgress 10 'Packe Einstellungen und Reports ...'
+    $z = New-TcBackupBytes $DataRoot
+    Set-TcProgress 40 'Verschluessele ...'
+    $blob = Protect-TcBytes -Data $z.Bytes -Password $Password
+    [IO.File]::WriteAllBytes($Path, $blob)
+    Set-TcProgress 70 'Pruefe die Sicherung ...'
+    $chk = Unprotect-TcBytes -Blob ([IO.File]::ReadAllBytes($Path)) -Password $Password
+    if ($chk.Length -ne $z.Bytes.Length) { throw 'Kontrolle der Sicherung fehlgeschlagen.' }
+    Set-TcProgress 100 'Fertig.'
+    Write-TcLog ("Sicherung geschrieben: $Path ({0:N0} KB, {1} Dateien, {2} Geraet(e))" -f ($blob.Length / 1KB), $z.Files, $z.Devices) 'OK'
+    return @"
+Sicherung erstellt und geprueft:
+$Path
+
+Inhalt: Einstellungen, $($z.Devices) Geraet(e) aus reports\ (mit privaten SSH-Schluesseln)$(if (Test-Path -LiteralPath (Join-Path $DataRoot 'payload\cisco')) { ', Cisco-Paket und -Profil' }).
+Verschluesselt mit AES-256; ohne das Passwort ist sie nicht lesbar.
+Das Passwort wird nirgends gespeichert - ohne Passwort keine Wiederherstellung.
+"@
+}
+
+function Expand-TcBackup {
+    <# Entschluesselt eine Sicherung in einen Ordner (nur erlaubte Pfade) und gibt die Einstellungen
+       daraus zurueck (Cisco-Pfade zeigen in diesen Ordner). #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password, [Parameter(Mandatory)][string]$Dir)
+    Add-Type -AssemblyName System.IO.Compression
+    $plain = Unprotect-TcBytes -Blob ([IO.File]::ReadAllBytes($Path)) -Password $Password
+    $zip = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $plain)), [IO.Compression.ZipArchiveMode]::Read)
+    $conf = $null; $b64 = ''; $n = 0
+    try {
+        foreach ($e in $zip.Entries) {
+            if ($e.FullName.EndsWith('/')) { continue }
+            if (-not (Test-TcBackupEntryName $e.FullName)) { throw "Sicherung enthaelt unerwarteten Pfad: $($e.FullName)" }
+            $st = $e.Open(); $m = New-Object IO.MemoryStream; $st.CopyTo($m); $st.Dispose(); $b = $m.ToArray()
+            switch ($e.FullName) {
+                'autoinstall/thinclient.conf' { $conf = [Text.Encoding]::UTF8.GetString($b) }
+                'autoinstall/rdp-autologin' { $b64 = ([Text.Encoding]::UTF8.GetString($b)).Trim() }
+                'sicherung.txt' { }
+                default {
+                    $t = Join-Path $Dir $e.FullName.Replace('/', '\')
+                    if (-not ([IO.Path]::GetFullPath($t)).StartsWith(([IO.Path]::GetFullPath($Dir).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw "Pfad ausserhalb: $($e.FullName)" }
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $t) -Force | Out-Null
+                    [IO.File]::WriteAllBytes($t, $b); $n++
+                }
+            }
+        }
+    } finally { $zip.Dispose() }
+    if (-not $conf) { throw 'Sicherung enthaelt keine Einstellungen.' }
+    $cfg = Read-TcStickSettings -DataRoot $Dir -ConfText $conf -RdpB64 $b64
+    if ((Test-TcCiscoEnabled $cfg) -and -not ((Test-Path -LiteralPath $cfg.CiscoPackage) -and (Test-Path -LiteralPath $cfg.CiscoProfile))) {
+        throw 'Sicherung: Cisco ist gewaehlt, aber Paket oder Profil fehlen.'
+    }
+    Write-TcLog "Sicherung entschluesselt: $n Dateien." 'OK'
+    return $cfg
+}
+
+function Copy-TcReports {
+    <# reports\ aus einem Ordner auf den Stick zusammenfuehren (gleichnamige Dateien werden ersetzt). #>
+    param([Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$DataRoot)
+    $src = Join-Path $From 'reports'
+    if (-not (Test-Path -LiteralPath $src)) { return 0 }
+    $dst = Join-Path $DataRoot 'reports'
+    New-Item -ItemType Directory -Path $dst -Force | Out-Null
+    $n = 0
+    Get-ChildItem -LiteralPath $src -Recurse -File -Force | ForEach-Object {
+        $t = Join-Path $dst $_.FullName.Substring($src.Length + 1)
+        New-Item -ItemType Directory -Path (Split-Path -Parent $t) -Force | Out-Null
+        Copy-Item -LiteralPath $_.FullName -Destination $t -Force; $n++
+    }
+    return $n
+}
+
+function Restore-TcBackup {
+    <# Sicherung auf einen vorhandenen Stick: reports\ zusammenfuehren, Einstellungen und Cisco-Dateien
+       uebernehmen. Build-ID und ISO des Sticks bleiben. #>
+    param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    $dir = New-TcPrivateTempDir 'tc-restore'
+    try {
+        Set-TcProgress 5 'Entschluessele die Sicherung ...'
+        $cfg = Expand-TcBackup -Path $Path -Password $Password -Dir $dir
+        $n = Copy-TcReports -From $dir -DataRoot $DataRoot
+        Write-TcLog "reports\: $n Dateien aus der Sicherung zurueckgespielt." 'OK'
+        $sum = Invoke-TcStickUpdate -DataRoot $DataRoot -Cfg $cfg
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    return "Sicherung zurueckgespielt ($n Dateien in reports\).`n`n$sum"
+}
+
+# =============================================================================
+#  Aktualisieren (neues Builder-Release) und Neubau (neues Xubuntu)
+# =============================================================================
+function ConvertTo-TcVersion {
+    param([string]$Text)
+    $t = ([string]$Text).Trim().TrimStart('v')
+    if ($t -match '^\d+\.\d+$') { $t += '.0' }
+    try { return [version]$t } catch { return [version]'0.0.0' }
+}
+
+function Get-TcLatestRelease {
+    <# Neuestes Release auf GitHub (auch Vorabversionen) mit ZIP und SHA-256 aus der API. #>
+    $all = Invoke-RestMethod 'https://api.github.com/repos/thefrozn/xubuntu-thinclient-builder/releases' -UseBasicParsing -TimeoutSec 60
+    $rel = @($all | ForEach-Object { $_ } | Where-Object { -not $_.draft })
+    if ($rel.Count -eq 0) { throw 'Keine Version auf GitHub gefunden.' }
+    $r = $rel[0]
+    $a = @($r.assets | Where-Object { $_.name -like 'xubuntu-thinclient-builder-*.zip' })
+    if ($a.Count -eq 0) { throw "Version $($r.tag_name) hat keine ZIP-Datei." }
+    $digest = if ($a[0].PSObject.Properties['digest']) { [string]$a[0].digest } else { '' }
+    return [pscustomobject]@{ Tag = [string]$r.tag_name; Version = (ConvertTo-TcVersion $r.tag_name); Name = [string]$a[0].name; Url = [string]$a[0].browser_download_url; Digest = $digest }
+}
+
+function Get-TcUpdateInfo {
+    <# Was gibt es Neues? Builder-Release auf GitHub und Xubuntu-LTS (ohne Download). #>
+    param([Parameter(Mandatory)][string]$DataRoot)
+    $s = Read-TcStickSettings (ConvertTo-TcDataRoot $DataRoot)
+    $info = [pscustomobject]@{ BuilderNew = $false; StickOld = ((ConvertTo-TcVersion $s.BuilderVersion) -lt (ConvertTo-TcVersion (Get-TcVersion))); XubuntuNew = $false; Text = '' }
+    $lines = @()
+    Set-TcProgress 20 'Frage GitHub nach der neuesten Version ...'
+    try {
+        $r = Get-TcLatestRelease
+        $info.BuilderNew = $r.Version -gt (ConvertTo-TcVersion (Get-TcVersion))
+        $lines += "Builder:  dieses Programm v$(Get-TcVersion), auf GitHub $($r.Tag)$(if ($info.BuilderNew) { '  -> NEUER' } else { '  (aktuell)' })"
+        if ((ConvertTo-TcVersion $s.BuilderVersion) -lt (ConvertTo-TcVersion (Get-TcVersion))) { $lines += "          Der Stick wurde mit v$($s.BuilderVersion) geschrieben." }
+    } catch { $lines += "Builder:  GitHub nicht erreichbar ($($_.Exception.Message))" }
+    Set-TcProgress 60 'Frage cdimage.ubuntu.com nach Xubuntu ...'
+    try {
+        $x = Get-TcLatestLts
+        $info.XubuntuNew = (ConvertTo-TcVersion $x.Version) -gt (ConvertTo-TcVersion $s.XubuntuVersion)
+        $lines += "Xubuntu:  auf dem Stick $($s.XubuntuVersion), neueste LTS $($x.Version)$(if ($info.XubuntuNew) { '  -> NEUER (dafuer Neu bauen)' } else { '  (aktuell)' })"
+    } catch { $lines += "Xubuntu:  nicht pruefbar ($($_.Exception.Message))" }
+    Set-TcProgress 100 'Fertig.'
+    $info.Text = $lines -join "`n"
+    Write-TcLog ($info.Text -replace "`n", ' | ')
+    return $info
+}
+
+function Update-TcBuilder {
+    <# Laedt das neueste Release, prueft die SHA-256-Pruefsumme (Pflicht) und laesst den NEUEN Builder den
+       Stick neu schreiben (-ApplyTo). Einstellungen, Reports und Schluessel bleiben. #>
+    param([Parameter(Mandatory)][string]$DataRoot)
+    $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    $r = Get-TcLatestRelease
+    if ($r.Digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'GitHub liefert fuer die Download-Datei keine Pruefsumme - Aktualisierung abgebrochen.' }
+    $want = $Matches[1].ToUpperInvariant()
+    $dir = New-TcPrivateTempDir 'tc-update'
+    try {
+        $zip = Join-Path $dir $r.Name
+        Set-TcProgress 10 "Lade $($r.Name) ..."
+        Write-TcLog "Lade $($r.Url)"
+        $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+        try { Invoke-WebRequest -Uri $r.Url -OutFile $zip -UseBasicParsing -TimeoutSec 600 } finally { $ProgressPreference = $pp }
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $want) { throw 'Pruefsumme der Download-Datei stimmt nicht - Abbruch, am Stick wurde nichts geaendert.' }
+        Write-TcLog "Pruefsumme (SHA-256) stimmt: $($r.Name)" 'OK'
+        $x = Join-Path $dir 'x'
+        Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
+        $ps1 = @(Get-ChildItem -LiteralPath $x -Recurse -Filter 'Build-ThinClientStick.ps1' | Select-Object -First 1)
+        if (-not $ps1) { throw 'Build-ThinClientStick.ps1 nicht in der Download-Datei.' }
+        Get-ChildItem -LiteralPath $x -Recurse -File | Unblock-File
+        Set-TcProgress 40 "Schreibe den Stick mit $($r.Tag) neu ..."
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try {
+            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $ps1[0].FullName -ApplyTo $DataRoot.TrimEnd('\') 2>&1 |
+                ForEach-Object { if ("$_" -match '^\d\d:\d\d:\d\d \[') { if ($script:TcSync) { $script:TcSync.Log.Enqueue("$_") } else { Write-Host "$_" } } }
+            $rc = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $eap }
+        if ($rc -ne 0) { throw "Der neue Builder ($($r.Tag)) meldet einen Fehler (Code $rc). Details siehe Log." }
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    Set-TcProgress 100 'Fertig.'
+    $s = Read-TcStickSettings $DataRoot
+    return "Stick auf $($r.Tag) aktualisiert (Builder laut Stick: v$($s.BuilderVersion)).`nEinstellungen, Reports und Schluessel sind geblieben.`nGilt fuer kuenftige Installationen.`n`nStick-verwalten.cmd startet ab jetzt die neue Version."
+}
+
+function Invoke-TcRebuild {
+    <# Neubau mit dem neuesten Xubuntu: Stick wird GELOESCHT und neu geschrieben, Einstellungen und
+       reports\ bleiben. Reports und Cisco-Dateien liegen dafuer kurz in einem nur fuer den aktuellen
+       Benutzer lesbaren Ordner unter %TEMP%; geht der Neubau schief, bleibt der Ordner und das Log nennt ihn. #>
+    param([Parameter(Mandatory)][string]$DataRoot)
+    $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    $cfg = Read-TcStickSettings $DataRoot
+    $disk = Get-TcStickDisk $DataRoot
+    if ([string]$disk.BusType -ne 'USB') { throw 'Neu bauen geht nur mit einem USB-Stick.' }
+    $cfg.DiskNumber = [int]$disk.Number; $cfg.DiskSizeBytes = [int64]$disk.Size
+    $errs = Test-TcConfig $cfg
+    if ($errs.Count) { throw ('Einstellungen auf dem Stick ungueltig, kein Neubau: ' + ($errs -join ' ')) }
+    $stash = New-TcPrivateTempDir 'tc-neubau'
+    $ok = $false
+    try {
+        $rep = Join-Path $DataRoot 'reports'
+        if (Test-Path -LiteralPath $rep) { Copy-Item -LiteralPath $rep -Destination $stash -Recurse -Force }
+        if (Test-TcCiscoEnabled $cfg) {
+            $cd = Join-Path $stash 'cisco'; New-Item -ItemType Directory -Path $cd -Force | Out-Null
+            Copy-Item -LiteralPath $cfg.CiscoPackage, $cfg.CiscoProfile -Destination $cd -Force
+            $cfg.CiscoPackage = Join-Path $cd (Split-Path -Leaf $cfg.CiscoPackage); $cfg.CiscoProfile = Join-Path $cd (Split-Path -Leaf $cfg.CiscoProfile)
+        }
+        $nBefore = @(Get-ChildItem -LiteralPath $stash -Recurse -File -Force | Where-Object { $_.FullName -notlike "$stash\cisco\*" }).Count
+        Write-TcLog "Neubau: Einstellungen und $nBefore Report-Dateien zwischengespeichert ($stash)."
+        $script:TcLastDataRoot = $null
+        $sum = Invoke-TcBuild -Cfg $cfg
+        $newRoot = $script:TcLastDataRoot
+        if (-not $newRoot) { throw 'Neue Daten-Partition nicht gefunden.' }
+        $n = Copy-TcReports -From $stash -DataRoot $newRoot
+        if ($n -ne $nBefore) { throw "Reports unvollstaendig zurueckgespielt ($n von $nBefore)." }
+        Write-VolumeCache -DriveLetter $newRoot[0] -ErrorAction SilentlyContinue
+        Write-TcLog "Neubau: $n Report-Dateien zurueckgespielt." 'OK'
+        $ok = $true
+        return "$sum`nReports:       $n Dateien uebernommen"
+    } finally {
+        if ($ok) { Remove-Item -LiteralPath $stash -Recurse -Force -ErrorAction SilentlyContinue }
+        else { Write-TcLog "Neubau nicht abgeschlossen. Reports und Schluessel liegen noch in $stash - sichern, dann den Ordner loeschen." 'WARN' }
+    }
+}
+
+function Invoke-TcBuildFromBackup {
+    <# Neuer Stick aus einer Sicherung: bauen, danach reports\ der Sicherung aufspielen. #>
+    param([Parameter(Mandatory)]$Cfg, [Parameter(Mandatory)][string]$RestoreDir)
+    try {
+        $script:TcLastDataRoot = $null
+        $sum = Invoke-TcBuild -Cfg $Cfg
+        $n = Copy-TcReports -From $RestoreDir -DataRoot $script:TcLastDataRoot
+        Write-VolumeCache -DriveLetter $script:TcLastDataRoot[0] -ErrorAction SilentlyContinue
+        Write-TcLog "Aus der Sicherung: $n Report-Dateien aufgespielt." 'OK'
+        return "$sum`nAus Sicherung: $n Report-Dateien uebernommen"
+    } finally { Remove-Item -LiteralPath $RestoreDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # =============================================================================
@@ -1032,7 +1725,8 @@ function Test-TcConfig {
     }
     if ($login -eq 'auto') {
         $rp = Get-TcCfgValue $Cfg 'RdpPassword'
-        if ($rp.Length -lt 8) { $e.Add('RDP-Passwort fuer die automatische Anmeldung: mindestens 8 Zeichen.') }
+        if ($rp -eq '' -and (Get-TcCfgValue $Cfg 'RdpPasswordB64')) { }   # bisheriges Passwort (Stick/Sicherung) bleibt
+        elseif ($rp.Length -lt 8) { $e.Add('RDP-Passwort fuer die automatische Anmeldung: mindestens 8 Zeichen.') }
         elseif ($rp -match '[\x00-\x1f]') { $e.Add('RDP-Passwort enthaelt Steuerzeichen.') }
     }
     foreach ($u in 'Admin', 'User') {
@@ -1060,7 +1754,7 @@ function Test-TcConfig {
 function Start-TcBuildRunspace {
     <# Startet Invoke-TcBuild in einem eigenen Runspace (wie im Fenster, damit es reagiert).
        Gibt @{ Ps; Handle; Sync } zurueck. Auch fuer den Test des Fenster-Wegs (TC_BUILD_VIA_RUNSPACE=1). #>
-    param([Parameter(Mandatory)]$Cfg, [string]$VhdxPath, [int]$VhdxSizeGB = 16)
+    param($Cfg, [string]$VhdxPath, [int]$VhdxSizeGB = 16, [string]$Call = 'Invoke-TcBuild -Cfg $args[0]', [object[]]$More = @())
     $sync = [hashtable]::Synchronized(@{ Log = New-Object System.Collections.Concurrent.ConcurrentQueue[string]; Percent = 0; Status = ''; Done = $false; Error = $null; Summary = $null })
     $script:TcSync = $sync
     $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open()
@@ -1078,19 +1772,25 @@ Set-StrictMode -Version 2.0
 # Die Funktionen verwenden $script:...; im Runspace liegen die Werte global -> in Skript-Scope holen
 $script:TcSync = $TcSync; $script:TcRoot = $TcRoot; $script:TcCacheDir = $TcCacheDir
 $script:TcLogDir = $TcLogDir; $script:TcLogFile = $TcLogFile
-try { $TcSync.Summary = Invoke-TcBuild -Cfg $args[0] }
+try { $TcSync.Summary = @(@@CALL@@)[-1] }
 catch { $TcSync.Error = $_.Exception.Message; Write-TcLog ("ABBRUCH: " + $_.Exception.Message + " (" + $_.InvocationInfo.PositionMessage + ")") 'ERROR' }
 finally { $TcSync.Done = $true }
-'@).AddArgument($Cfg)
+'@.Replace('@@CALL@@', $Call)).AddArgument($Cfg)
+    foreach ($a in $More) { [void]$ps.AddArgument($a) }
     return @{ Ps = $ps; Handle = $ps.BeginInvoke(); Sync = $sync }
 }
 
 function Show-TcGui {
+    <# Fenster zum Bauen. Mit -Stick (aus Get-TcSticks): Einstellungen eines vorhandenen Sticks aendern,
+       vorbelegt, ohne Loeschen; leere Passwortfelder = bisheriges Passwort bleibt. #>
+    param($Stick)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
+    $script:TcKeep = $null; $script:TcRestoreDir = $null
+    if ($Stick) { $script:TcKeep = $Stick.Settings }
 
     $form = New-Object Windows.Forms.Form
-    $form.Text = "Xubuntu Thin-Client-Stick erstellen (v$(Get-TcVersion))"
+    $form.Text = $(if ($Stick) { "Einstellungen des Sticks $($Stick.DataRoot) aendern (v$(Get-TcVersion))" } else { "Xubuntu Thin-Client-Stick erstellen (v$(Get-TcVersion))" })
     $form.Size = New-Object Drawing.Size(820, 990)
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
@@ -1107,7 +1807,9 @@ function Show-TcGui {
     $cbDisk.Location = New-Object Drawing.Point(20, $y); $cbDisk.Size = New-Object Drawing.Size(640, 24); $form.Controls.Add($cbDisk)
     $btnRefresh = New-Object Windows.Forms.Button; $btnRefresh.Text = 'Aktualisieren'; $btnRefresh.Location = New-Object Drawing.Point(670, ($y - 1)); $btnRefresh.Size = New-Object Drawing.Size(115, 26); $form.Controls.Add($btnRefresh)
     $y += 30
-    $chkExt = New-Object Windows.Forms.CheckBox; $chkExt.Text = 'Auch externe USB-Festplatten anzeigen (Vorsicht!)'; $chkExt.Location = New-Object Drawing.Point(20, $y); $chkExt.Size = New-Object Drawing.Size(500, 22); $form.Controls.Add($chkExt)
+    $chkExt = New-Object Windows.Forms.CheckBox; $chkExt.Text = 'Auch externe USB-Festplatten anzeigen (Vorsicht!)'; $chkExt.Location = New-Object Drawing.Point(20, $y); $chkExt.Size = New-Object Drawing.Size(370, 22); $form.Controls.Add($chkExt)
+    $btnManage = New-Object Windows.Forms.Button; $btnManage.Text = 'Vorhandenen Stick verwalten ...'; $btnManage.Location = New-Object Drawing.Point(395, ($y - 2)); $btnManage.Size = New-Object Drawing.Size(195, 26); $form.Controls.Add($btnManage)
+    $btnFromBak = New-Object Windows.Forms.Button; $btnFromBak.Text = 'Aus Sicherung laden ...'; $btnFromBak.Location = New-Object Drawing.Point(595, ($y - 2)); $btnFromBak.Size = New-Object Drawing.Size(190, 26); $form.Controls.Add($btnFromBak)
     $y += 24
     $chkConfirm = New-Object Windows.Forms.CheckBox; $chkConfirm.Text = 'Ich bestätige: ALLE DATEN auf dem gewählten Stick werden unwiderruflich GELÖSCHT.'
     $chkConfirm.ForeColor = [Drawing.Color]::DarkRed; $chkConfirm.Font = New-Object Drawing.Font('Segoe UI', 9, [Drawing.FontStyle]::Bold)
@@ -1138,7 +1840,7 @@ function Show-TcGui {
     $y += 32
 
     # --- Passwoerter ---
-    Add-Header '3. Passwörter (mind. 8 Zeichen; werden nur als SHA-512-Hash gespeichert)' $y; $y += 26
+    $lblPwHdr = New-Object Windows.Forms.Label; $lblPwHdr.Text = '3. Passwörter (mind. 8 Zeichen; werden nur als SHA-512-Hash gespeichert)'; $lblPwHdr.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold); $lblPwHdr.Location = New-Object Drawing.Point(12, $y); $lblPwHdr.Size = New-Object Drawing.Size(780, 22); $form.Controls.Add($lblPwHdr); $y += 26
     Add-Label 'Passwort "admin":' 20 $y | Out-Null; $tbA1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbA2 = Add-TextBox 535 $y 220 -Password; $y += 30
     Add-Label 'Passwort "user":' 20 $y | Out-Null; $tbU1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbU2 = Add-TextBox 535 $y 220 -Password; $y += 38
 
@@ -1159,6 +1861,9 @@ function Show-TcGui {
     $chkTerm = New-Object Windows.Forms.CheckBox; $chkTerm.Checked = $true
     $chkTerm.Text = 'Terminal für den Kiosk-Benutzer "user" sperren, auch Strg+Alt+T (empfohlen)'
     $chkTerm.Location = New-Object Drawing.Point(20, $y); $chkTerm.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkTerm); $y += 24
+    $chkUpd = New-Object Windows.Forms.CheckBox; $chkUpd.Checked = $false
+    $chkUpd.Text = 'Updates schon bei der Installation einspielen (ca. 7 Minuten länger; sonst später über die Übersichtsseite)'
+    $chkUpd.Location = New-Object Drawing.Point(20, $y); $chkUpd.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkUpd); $y += 24
     $chkReadOnly = New-Object Windows.Forms.CheckBox; $chkReadOnly.Checked = $false
     $chkReadOnly.Text = 'Nur-Lesen-Modus: Änderungen am Thin Client sind nach jedem Neustart weg (keine automatischen Updates!)'
     $chkReadOnly.Location = New-Object Drawing.Point(20, $y); $chkReadOnly.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkReadOnly); $y += 32
@@ -1192,6 +1897,20 @@ function Show-TcGui {
     # RDP-Anmeldung: Benutzername nur bei "fest"/"automatisch", Passwort nur bei "automatisch".
     # Remmina kann weder merken noch automatisch anmelden.
     $script:TcLoginWarned = $false
+    # Vorbelegen aus vorhandenem Stick oder Sicherung (leere Passwortfelder = bisheriges Passwort bleibt)
+    $prefill = {
+        param($s)
+        if ($s.RdpLogin -eq 'auto') { $script:TcLoginWarned = $true }
+        $tbRdp.Text = $s.RdpServer; $tbDom.Text = $s.RdpDomain
+        $cbClient.SelectedIndex = $(if ($s.RdpClient -eq 'remmina') { 1 } else { 0 })
+        $cbLogin.SelectedIndex = [math]::Max(0, [array]::IndexOf(@('manual', 'remember', 'fixed', 'auto'), [string]$s.RdpLogin))
+        $tbRdpUser.Text = $s.RdpUser
+        $chkCertIgnore.Checked = [bool]$s.RdpCertIgnore
+        $chkCisco.Checked = [bool]$s.CiscoEnabled; $tbVpn.Text = $s.VpnAddress; $tbPkg.Text = $s.CiscoPackage; $tbProf.Text = $s.CiscoProfile
+        $chkProtect.Checked = [bool]$s.ProtectInstalled; $chkTerm.Checked = [bool]$s.LockTerminal; $chkReadOnly.Checked = [bool]$s.ReadOnlyMode; $chkUpd.Checked = [bool]$s.InstallUpdates
+        $lblPwHdr.Text = '3. Passwörter (leer lassen = bisheriges Passwort bleibt; neu: mind. 8 Zeichen)'
+    }
+    if ($Stick) { & $prefill $Stick.Settings }
     $loginToggle = {
         if ($cbClient.SelectedIndex -eq 1 -and $cbLogin.SelectedIndex -in 1, 3) { $cbLogin.SelectedIndex = 0 }
         $tbRdpUser.Enabled = $cbLogin.SelectedIndex -in 2, 3
@@ -1218,18 +1937,51 @@ function Show-TcGui {
     })
     & $refresh
     if ($VhdxPath) { $cbDisk.Items.Clear(); [void]$cbDisk.Items.Add("TESTMODUS: VHDX $VhdxPath ($VhdxSizeGB GB) - kein USB-Stick"); $cbDisk.SelectedIndex = 0; $cbDisk.Enabled = $false; $btnRefresh.Enabled = $false; $chkExt.Enabled = $false }
-
+    if ($Stick) {
+        $cbDisk.Items.Clear(); [void]$cbDisk.Items.Add("$($Stick.Display)  - nichts wird gelöscht"); $cbDisk.SelectedIndex = 0
+        foreach ($c in $cbDisk, $btnRefresh, $chkExt, $btnManage, $btnFromBak) { $c.Enabled = $false }
+        $chkConfirm.Visible = $false
+        $btnBuild.Text = 'Einstellungen speichern'
+    }
+    $btnManage.Add_Click({
+        if ($script:TcBusy) { return }
+        Show-TcManageGui
+        $script:TcBusy = $false; $script:TcSync = $null
+        & $refresh
+    })
+    $btnFromBak.Add_Click({
+        if ($script:TcBusy) { return }
+        $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak|Alle Dateien (*.*)|*.*'
+        if ($d.ShowDialog() -ne 'OK') { return }
+        $pw = Read-TcPasswordDialog -Title 'Sicherung öffnen' -Text "Passwort der Sicherung $(Split-Path -Leaf $d.FileName):"
+        if (-not $pw) { return }
+        $dir = New-TcPrivateTempDir 'tc-restore'
+        $form.Cursor = 'WaitCursor'
+        try { $s = Expand-TcBackup -Path $d.FileName -Password $pw -Dir $dir }
+        catch {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Sicherung nicht lesbar', 'OK', 'Error'); return
+        } finally { $form.Cursor = 'Default'; $pw = $null }
+        if ($script:TcRestoreDir) { Remove-Item -LiteralPath $script:TcRestoreDir -Recurse -Force -ErrorAction SilentlyContinue }
+        $script:TcRestoreDir = $dir; $script:TcKeep = $s
+        & $prefill $s
+        $n = @(Get-ChildItem -LiteralPath (Join-Path $dir 'reports') -Directory -ErrorAction SilentlyContinue).Count
+        [void][Windows.Forms.MessageBox]::Show(("Einstellungen aus der Sicherung übernommen.`n`n" +
+                "Passwortfelder leer lassen = Passwörter aus der Sicherung bleiben.`n" +
+                "Nach dem Bau werden $n Gerät(e) in reports\ aufgespielt (mit SSH-Schlüsseln).`n`nJetzt den Stick auswählen und bestätigen."), 'Sicherung geladen', 'OK', 'Information')
+    })
     $script:TcBusy = $false
     $form.Add_FormClosing({ param($s, $e) if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist. Ein Abbruch würde einen unbrauchbaren Stick hinterlassen.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true } })
+    $form.Add_FormClosed({ if ($script:TcRestoreDir) { Remove-Item -LiteralPath $script:TcRestoreDir -Recurse -Force -ErrorAction SilentlyContinue; $script:TcRestoreDir = $null } })
 
     $timer = New-Object Windows.Forms.Timer; $timer.Interval = 250
     $btnBuild.Add_Click({
         $disk = $null
-        if (-not $VhdxPath) {
+        if (-not $VhdxPath -and -not $Stick) {
             if ($cbDisk.SelectedIndex -ge 0 -and $cbDisk.SelectedIndex -lt $script:TcDiskList.Count) { $disk = $script:TcDiskList[$cbDisk.SelectedIndex] }
         }
         $errs = New-Object System.Collections.Generic.List[string]
-        if (-not $VhdxPath -and -not $chkConfirm.Checked) { $errs.Add('Bitte bestätigen, dass der Stick gelöscht wird.') }
+        if (-not $VhdxPath -and -not $Stick -and -not $chkConfirm.Checked) { $errs.Add('Bitte bestätigen, dass der Stick gelöscht wird.') }
         if ($tbA1.Text -ne $tbA2.Text) { $errs.Add('Die Passwörter für admin stimmen nicht überein.') }
         if ($tbU1.Text -ne $tbU2.Text) { $errs.Add('Die Passwörter für user stimmen nicht überein.') }
         $cfg = [pscustomobject]@{
@@ -1244,12 +1996,14 @@ function Show-TcGui {
             AdminPassword = $tbA1.Text; UserPassword = $tbU1.Text
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
-            ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked
+            ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked; InstallUpdates = $chkUpd.Checked; RdpPasswordB64 = ''
         }
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }
         if ($errs.Count) { [void][Windows.Forms.MessageBox]::Show(($errs -join "`n"), 'Bitte prüfen', 'OK', 'Warning'); return }
 
-        if (-not $VhdxPath) {
+        if ($Stick) {
+            if ([Windows.Forms.MessageBox]::Show("Einstellungen auf dem Stick $($Stick.DataRoot) ändern?`n`nNichts wird gelöscht. Gilt nur für künftige Installationen; bereits installierte Thin Clients bleiben, wie sie sind.", 'Einstellungen speichern', 'YesNo', 'Question') -ne 'Yes') { return }
+        } elseif (-not $VhdxPath) {
             $vols = Get-TcDiskVolumesText $disk.Number
             $q = "Wirklich ALLE Daten löschen?`n`n$($disk.Display)`nLaufwerke: $vols`n`nDieser Vorgang kann nicht rückgängig gemacht werden."
             if ([Windows.Forms.MessageBox]::Show($q, 'Letzte Bestätigung', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
@@ -1257,9 +2011,8 @@ function Show-TcGui {
         foreach ($t in $tbA1, $tbA2, $tbU1, $tbU2, $tbRdpPw) { $t.Text = '' }
 
         # Hintergrund-Runspace, damit das Fenster reagiert
-        $bg = Start-TcBuildRunspace -Cfg $cfg -VhdxPath $VhdxPath -VhdxSizeGB $VhdxSizeGB
-        $script:TcBusy = $true
-        foreach ($c in $btnBuild, $btnClose, $cbDisk, $btnRefresh, $chkCisco) { $c.Enabled = $false }
+        if ($Stick) { $bg = Start-TcBuildRunspace -Cfg $cfg -Call 'Invoke-TcStickUpdate -DataRoot $args[1] -Cfg $args[0]' -More @($Stick.DataRoot) }
+
         $script:TcHandle = $bg.Handle; $script:TcPs = $bg.Ps
         $timer.Start()
     })
@@ -1273,13 +2026,204 @@ function Show-TcGui {
             $timer.Stop(); $script:TcBusy = $false
             try { $script:TcPs.EndInvoke($script:TcHandle) } catch { }
             $script:TcPs.Runspace.Close(); $script:TcPs.Dispose()
-            $btnClose.Enabled = $true; $btnBuild.Enabled = $true; $chkCisco.Enabled = $true; if (-not $VhdxPath) { $cbDisk.Enabled = $true; $btnRefresh.Enabled = $true }
+            $btnClose.Enabled = $true; $btnBuild.Enabled = $true; $chkCisco.Enabled = $true; if (-not $VhdxPath -and -not $Stick) { $cbDisk.Enabled = $true; $btnRefresh.Enabled = $true; $btnManage.Enabled = $true; $btnFromBak.Enabled = $true }
             if ($s.Error) { [void][Windows.Forms.MessageBox]::Show("Fehler:`n`n$($s.Error)`n`nDetails im Log:`n$($script:TcLogFile)", 'Abbruch', 'OK', 'Error') }
             else { [void][Windows.Forms.MessageBox]::Show($s.Summary, 'Zusammenfassung', 'OK', 'Information') }
             $script:TcSync = $null
         }
     })
 
+    [void]$form.ShowDialog()
+}
+
+function Read-TcPasswordDialog {
+    <# Kleines Passwortfenster. Mit -Confirm zweimal eingeben, mindestens 12 Zeichen. $null = Abbruch. #>
+    param([string]$Title, [string]$Text, [switch]$Confirm)
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $f = New-Object Windows.Forms.Form
+    $f.Text = $Title; $f.StartPosition = 'CenterParent'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.Font = New-Object Drawing.Font('Segoe UI', 9); $f.Size = New-Object Drawing.Size(480, $(if ($Confirm) { 245 } else { 175 }))
+    $l = New-Object Windows.Forms.Label; $l.Text = $Text; $l.Location = New-Object Drawing.Point(14, 12); $l.Size = New-Object Drawing.Size(440, 36); $f.Controls.Add($l)
+    $t1 = New-Object Windows.Forms.TextBox; $t1.UseSystemPasswordChar = $true; $t1.Location = New-Object Drawing.Point(14, 52); $t1.Size = New-Object Drawing.Size(435, 24); $f.Controls.Add($t1)
+    $y = 86; $t2 = $null
+    if ($Confirm) {
+        $l2 = New-Object Windows.Forms.Label; $l2.Text = 'Wiederholen:'; $l2.Location = New-Object Drawing.Point(14, $y); $l2.Size = New-Object Drawing.Size(200, 20); $f.Controls.Add($l2)
+        $t2 = New-Object Windows.Forms.TextBox; $t2.UseSystemPasswordChar = $true; $t2.Location = New-Object Drawing.Point(14, ($y + 22)); $t2.Size = New-Object Drawing.Size(435, 24); $f.Controls.Add($t2)
+        $hint = New-Object Windows.Forms.Label; $hint.Text = 'Mindestens 12 Zeichen. Ohne dieses Passwort ist die Sicherung nicht lesbar - gut aufbewahren.'
+        $hint.ForeColor = [Drawing.Color]::DimGray; $hint.Location = New-Object Drawing.Point(14, ($y + 52)); $hint.Size = New-Object Drawing.Size(440, 20); $f.Controls.Add($hint)
+        $y += 80
+    }
+    $ok = New-Object Windows.Forms.Button; $ok.Text = 'OK'; $ok.DialogResult = 'OK'; $ok.Location = New-Object Drawing.Point(270, $y); $ok.Size = New-Object Drawing.Size(85, 28); $f.Controls.Add($ok)
+    $ca = New-Object Windows.Forms.Button; $ca.Text = 'Abbrechen'; $ca.DialogResult = 'Cancel'; $ca.Location = New-Object Drawing.Point(364, $y); $ca.Size = New-Object Drawing.Size(85, 28); $f.Controls.Add($ca)
+    $f.AcceptButton = $ok; $f.CancelButton = $ca
+    try {
+        while ($true) {
+            if ($f.ShowDialog() -ne 'OK') { return $null }
+            if ($Confirm) {
+                if ($t1.Text -ne $t2.Text) { [void][Windows.Forms.MessageBox]::Show('Die beiden Eingaben stimmen nicht überein.', $Title, 'OK', 'Warning'); continue }
+                if ($t1.Text.Length -lt 12) { [void][Windows.Forms.MessageBox]::Show('Bitte mindestens 12 Zeichen.', $Title, 'OK', 'Warning'); continue }
+            } elseif (-not $t1.Text) { continue }
+            return $t1.Text
+        }
+    } finally { $f.Dispose() }
+}
+
+function Show-TcManageGui {
+    <# Stick verwalten: Einstellungen aendern, Updates, Sichern, Wiederherstellen, Neu bauen. #>
+    param([string]$DataRoot)
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $form = New-Object Windows.Forms.Form
+    $form.Text = "Thin-Client-Stick verwalten (v$(Get-TcVersion))"
+    $form.Size = New-Object Drawing.Size(820, 760)
+    $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
+    $form.Font = New-Object Drawing.Font('Segoe UI', 9)
+    $hdr = { param($text, $yy) $l = New-Object Windows.Forms.Label; $l.Text = $text; $l.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold); $l.Location = New-Object Drawing.Point(12, $yy); $l.Size = New-Object Drawing.Size(780, 22); $form.Controls.Add($l) }
+
+    $y = 12
+    & $hdr '1. Stick' $y; $y += 26
+    $cb = New-Object Windows.Forms.ComboBox; $cb.DropDownStyle = 'DropDownList'; $cb.Location = New-Object Drawing.Point(20, $y); $cb.Size = New-Object Drawing.Size(640, 24); $form.Controls.Add($cb)
+    $btnFind = New-Object Windows.Forms.Button; $btnFind.Text = 'Neu suchen'; $btnFind.Location = New-Object Drawing.Point(670, ($y - 1)); $btnFind.Size = New-Object Drawing.Size(115, 26); $form.Controls.Add($btnFind)
+    $y += 32
+    $lblInfo = New-Object Windows.Forms.Label; $lblInfo.Location = New-Object Drawing.Point(20, $y); $lblInfo.Size = New-Object Drawing.Size(765, 66); $form.Controls.Add($lblInfo)
+    $y += 72
+    & $hdr '2. Aufgaben (Änderungen gelten nur für künftige Installationen)' $y; $y += 28
+    $rows = @(
+        @('Einstellungen ändern ...', 'RDP-Server, Anmeldung, Passwörter, Cisco, Schutz, Nur-Lesen'),
+        @('Nach Updates suchen', 'Neue Version dieses Programms (GitHub) und neues Xubuntu prüfen und einspielen'),
+        @('Sichern ...', 'Verschlüsselte Datei: Einstellungen, Reports mit SSH-Schlüsseln, Cisco-Dateien'),
+        @('Wiederherstellen ...', 'Sicherung auf diesen Stick zurückspielen (Einstellungen ersetzt, Reports ergänzt)'),
+        @('Neu bauen ...', 'Stick LÖSCHEN und mit neuestem Xubuntu neu schreiben; Einstellungen und Reports bleiben')
+    )
+    $btns = @()
+    foreach ($r in $rows) {
+        $b = New-Object Windows.Forms.Button; $b.Text = $r[0]; $b.Location = New-Object Drawing.Point(20, $y); $b.Size = New-Object Drawing.Size(200, 30); $form.Controls.Add($b)
+        $l = New-Object Windows.Forms.Label; $l.Text = $r[1]; $l.Location = New-Object Drawing.Point(232, ($y + 7)); $l.Size = New-Object Drawing.Size(555, 20); $form.Controls.Add($l)
+        $btns += $b; $y += 36
+    }
+    $bSet, $bUpd, $bBak, $bRes, $bNew = $btns
+    $y += 6
+    $btnClose = New-Object Windows.Forms.Button; $btnClose.Text = 'Schließen'; $btnClose.Location = New-Object Drawing.Point(20, $y); $btnClose.Size = New-Object Drawing.Size(110, 30); $form.Controls.Add($btnClose)
+    $lblStatus = New-Object Windows.Forms.Label; $lblStatus.Location = New-Object Drawing.Point(145, ($y + 7)); $lblStatus.Size = New-Object Drawing.Size(640, 20); $form.Controls.Add($lblStatus)
+    $y += 38
+    $bar = New-Object Windows.Forms.ProgressBar; $bar.Location = New-Object Drawing.Point(20, $y); $bar.Size = New-Object Drawing.Size(765, 20); $form.Controls.Add($bar); $y += 28
+    $tbLog = New-Object Windows.Forms.TextBox; $tbLog.Multiline = $true; $tbLog.ReadOnly = $true; $tbLog.ScrollBars = 'Vertical'
+    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (712 - $y - 20)); $form.Controls.Add($tbLog)
+
+    # --- Verhalten ---
+    $script:TcSticks = @()
+    $cur = { if ($cb.SelectedIndex -ge 0 -and $cb.SelectedIndex -lt $script:TcSticks.Count) { $script:TcSticks[$cb.SelectedIndex] } else { $null } }
+    $showInfo = {
+        $s = & $cur
+        foreach ($b in $btns) { $b.Enabled = [bool]$s -and -not $script:TcBusy }
+        if (-not $s) { $lblInfo.Text = 'Kein Thin-Client-Stick gefunden. Stick einstecken und "Neu suchen" klicken.'; return }
+        $c = $s.Settings
+        $lblInfo.Text = ("Stick-Build {0} vom {1}: Xubuntu {2}, geschrieben mit Version v{3} (dieses Programm: v{4})`n" +
+            "RDP-Server {5} ({6}) - {7}`nCisco VPN: {8}; Nur-Lesen: {9}; Geräte in reports: {10}") -f $c.BuildId, $c.BuildDate, $c.XubuntuVersion, $c.BuilderVersion, (Get-TcVersion),
+            $c.RdpServer, $c.RdpClient, (Get-TcRdpLoginText $c), $(if ($c.CiscoEnabled) { 'ja' } else { 'nein' }), $(if ($c.ReadOnlyMode) { 'EIN' } else { 'aus' }), $s.Reports
+    }
+    $load = {
+        $keepRoot = $(if (& $cur) { (& $cur).DataRoot } elseif ($DataRoot) { ConvertTo-TcDataRoot $DataRoot } else { '' })
+        $cb.Items.Clear()
+        $script:TcSticks = @(Get-TcSticks)
+        foreach ($s in $script:TcSticks) { [void]$cb.Items.Add($s.Display) }
+        if ($script:TcSticks.Count) {
+            $i = 0
+            for ($k = 0; $k -lt $script:TcSticks.Count; $k++) { if ($script:TcSticks[$k].DataRoot -eq $keepRoot) { $i = $k } }
+            $cb.SelectedIndex = $i
+        } else { [void]$cb.Items.Add('(kein Thin-Client-Stick gefunden)'); $cb.SelectedIndex = 0 }
+        & $showInfo
+    }
+    $cb.Add_SelectedIndexChanged({ & $showInfo })
+    $btnFind.Add_Click({ & $load })
+    $btnClose.Add_Click({ $form.Close() })
+
+    $script:TcBusy = $false; $script:TcAfter = $null
+    $form.Add_FormClosing({ param($s, $e) if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true } })
+    $timer = New-Object Windows.Forms.Timer; $timer.Interval = 250
+    $run = {
+        param([string]$Call, [object[]]$More, $After)
+        $script:TcAfter = $After
+        $bg = Start-TcBuildRunspace -Call $Call -More $More
+        $script:TcBusy = $true
+        foreach ($c in @($btns) + @($cb, $btnFind, $btnClose)) { $c.Enabled = $false }
+        $script:TcHandle = $bg.Handle; $script:TcPs = $bg.Ps
+        $timer.Start()
+    }
+    $timer.Add_Tick({
+        $s = $script:TcSync; if (-not $s) { return }
+        $line = $null
+        while ($s.Log.TryDequeue([ref]$line)) { $tbLog.AppendText($line + "`r`n") }
+        $bar.Value = [math]::Max(0, [math]::Min(100, [int]$s.Percent)); $lblStatus.Text = $s.Status
+        if ($s.Done) {
+            $timer.Stop(); $script:TcBusy = $false
+            try { $script:TcPs.EndInvoke($script:TcHandle) } catch { }
+            $script:TcPs.Runspace.Close(); $script:TcPs.Dispose()
+            $script:TcSync = $null
+            foreach ($c in $cb, $btnFind, $btnClose) { $c.Enabled = $true }
+            & $load
+            if ($s.Error) { [void][Windows.Forms.MessageBox]::Show("Fehler:`n`n$($s.Error)`n`nDetails im Log:`n$($script:TcLogFile)", 'Abbruch', 'OK', 'Error') }
+            elseif ($script:TcAfter) { $a = $script:TcAfter; $script:TcAfter = $null; & $a $s.Summary }
+            else { [void][Windows.Forms.MessageBox]::Show([string]$s.Summary, 'Fertig', 'OK', 'Information') }
+        }
+    })
+
+    $bSet.Add_Click({
+        $s = & $cur; if (-not $s) { return }
+        Show-TcGui -Stick $s
+        $script:TcBusy = $false; $script:TcSync = $null
+        & $load
+    })
+    $bUpd.Add_Click({
+        $s = & $cur; if (-not $s) { return }
+        & $run 'Get-TcUpdateInfo -DataRoot $args[1]' @($s.DataRoot) {
+            param($info)
+            $root = (& $cur).DataRoot
+            if ($info.BuilderNew) {
+                $q = "$($info.Text)`n`nJetzt die neue Version herunterladen (Prüfsumme wird geprüft) und den Stick $root damit neu schreiben?`n`nEinstellungen, Reports und Schlüssel bleiben. Das Xubuntu auf dem Stick bleibt."
+                if ([Windows.Forms.MessageBox]::Show($q, 'Neue Version', 'YesNo', 'Question') -eq 'Yes') { & $run 'Update-TcBuilder -DataRoot $args[1]' @($root) $null }
+            } elseif ($info.StickOld) {
+                $q = "$($info.Text)`n`nDen Stick $root jetzt mit dieser Version (v$(Get-TcVersion)) neu schreiben?`n`nEinstellungen, Reports und Schlüssel bleiben."
+                if ([Windows.Forms.MessageBox]::Show($q, 'Stick aktualisieren', 'YesNo', 'Question') -eq 'Yes') { & $run 'Invoke-TcStickUpdate -DataRoot $args[1] -Cfg (Read-TcStickSettings $args[1])' @($root) $null }
+            } elseif ($info.XubuntuNew) {
+                [void][Windows.Forms.MessageBox]::Show("$($info.Text)`n`nFür das neue Xubuntu ""Neu bauen ..."" wählen (vorher am besten sichern).", 'Neues Xubuntu', 'OK', 'Information')
+            } else { [void][Windows.Forms.MessageBox]::Show("$($info.Text)`n`nAlles aktuell.", 'Updates', 'OK', 'Information') }
+        }
+    })
+    $bBak.Add_Click({
+        $s = & $cur; if (-not $s) { return }
+        $d = New-Object Windows.Forms.SaveFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak'
+        $d.FileName = 'thinclient-stick-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.tcbak'
+        $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+        if ($d.ShowDialog() -ne 'OK') { return }
+        if ($d.FileName.StartsWith($s.DataRoot, [StringComparison]::OrdinalIgnoreCase)) { [void][Windows.Forms.MessageBox]::Show('Bitte nicht auf demselben Stick sichern - geht er verloren, ist die Sicherung mit weg.', 'Sichern', 'OK', 'Warning'); return }
+        $pw = Read-TcPasswordDialog -Title 'Sicherung verschlüsseln' -Text 'Passwort für die Sicherung (schützt die SSH-Schlüssel der Thin Clients):' -Confirm
+        if (-not $pw) { return }
+        & $run 'Save-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
+        $pw = $null
+    })
+    $bRes.Add_Click({
+        $s = & $cur; if (-not $s) { return }
+        $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak|Alle Dateien (*.*)|*.*'
+        $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+        if ($d.ShowDialog() -ne 'OK') { return }
+        $q = "Sicherung $(Split-Path -Leaf $d.FileName) auf den Stick $($s.DataRoot) zurückspielen?`n`nDie Einstellungen des Sticks werden durch die aus der Sicherung ersetzt, die Reports werden ergänzt. Das Xubuntu auf dem Stick bleibt."
+        if ([Windows.Forms.MessageBox]::Show($q, 'Wiederherstellen', 'YesNo', 'Question') -ne 'Yes') { return }
+        $pw = Read-TcPasswordDialog -Title 'Sicherung öffnen' -Text "Passwort der Sicherung $(Split-Path -Leaf $d.FileName):"
+        if (-not $pw) { return }
+        & $run 'Restore-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
+        $pw = $null
+    })
+    $bNew.Add_Click({
+        $s = & $cur; if (-not $s) { return }
+        $q = ("Der Stick $($s.DataRoot) wird GELÖSCHT und mit dem neuesten Xubuntu neu geschrieben.`n`n" +
+            "Einstellungen und Reports (mit SSH-Schlüsseln) bleiben: Sie werden dafür kurz auf diesem PC zwischengespeichert " +
+            "(nur für dich lesbar) und danach wieder gelöscht.`n`nEmpfehlung: vorher ""Sichern ..."".`n`nJetzt neu bauen?")
+        if ([Windows.Forms.MessageBox]::Show($q, 'Neu bauen', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+        & $run 'Invoke-TcRebuild -DataRoot $args[1]' @($s.DataRoot) $null
+    })
+
+    & $load
     [void]$form.ShowDialog()
 }
 
@@ -1296,6 +2240,8 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 # Relative Pfade VOR der Rechteanhebung absolut machen (die erhoehte Sitzung startet in System32)
 if ($ConfigFile) { $ConfigFile = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($ConfigFile); $PSBoundParameters['ConfigFile'] = $ConfigFile }
 if ($VhdxPath) { $VhdxPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($VhdxPath); $PSBoundParameters['VhdxPath'] = $VhdxPath }
+if ($ApplyTo -and -not $isAdmin) { Write-Host '-ApplyTo braucht Adminrechte.' -ForegroundColor Red; exit 1 }
+if ($DataRoot) { $DataRoot = ConvertTo-TcDataRoot $DataRoot; $PSBoundParameters['DataRoot'] = $DataRoot.TrimEnd('\') }
 if (-not $isAdmin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA')
     if ($NoGui) { $argList += '-NoExit' }      # Konsolenausgabe/Zusammenfassung sichtbar lassen
@@ -1313,6 +2259,15 @@ if (-not $isAdmin) {
 New-Item -ItemType Directory -Path $script:TcLogDir -Force | Out-Null
 $script:TcLogFile = Join-Path $script:TcLogDir ('build-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 if ($VhdxPath) { $VhdxPath = [IO.Path]::GetFullPath($VhdxPath); if ($VhdxPath -notmatch '\.vhdx$') { throw 'VhdxPath muss auf .vhdx enden.' } }
+
+if ($ApplyTo) {
+    try {
+        $root = ConvertTo-TcDataRoot $ApplyTo
+        $summary = Invoke-TcStickUpdate -DataRoot $root -Cfg (Read-TcStickSettings $root)
+        Write-Host "`n$summary" -ForegroundColor Green; exit 0
+    } catch { Write-TcLog "ABBRUCH: $($_.Exception.Message)" 'ERROR'; exit 1 }
+}
+if ($Manage) { Show-TcManageGui -DataRoot $DataRoot; exit 0 }
 
 if ($NoGui) {
     if (-not $ConfigFile) { throw '-NoGui benoetigt -ConfigFile <json>.' }

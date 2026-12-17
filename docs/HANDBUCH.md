@@ -51,22 +51,58 @@ aller Geräte, für die unter `reports\` ein Login liegt:
 | Installation | Ergebnis (erfolgreich, mit Warnungen, fehlgeschlagen) und Datum |
 | Version | Version des Builders, mit dem installiert wurde |
 | IP-Adresse | IP am Installationstag (kann sich per DHCP ändern) |
-| Nur-Lesen | Stand am Installationstag |
+| Nur-Lesen | Stand am Installationstag (den aktuellen zeigt der Knopf **Nur-Lesen**) |
 | Erreichbar | Wird beim Öffnen geprüft (SSH-Port 22): erst die IP, dann der Gerätename |
 | **Verbinden** | SSH-Fenster als `admin`, wie `connect.cmd` |
 | **Log** | Report, Status und alle Diagnose-Logs im Browser |
-| **Updates** | SSH-Fenster, das alle Updates einspielt und danach einen Neustart anbietet. Fragt nach dem Passwort von `admin`. Bei Geräten im Nur-Lesen-Modus gesperrt. |
+| **Updates** | SSH-Fenster, das alle Updates einspielt und danach einen Neustart anbietet. Fragt nach dem Passwort von `admin`. Ist der Nur-Lesen-Modus an, bietet es zuerst an, ihn auszuschalten und neu zu starten (siehe unten). |
+| **Nur-Lesen** | SSH-Fenster: zeigt den Modus jetzt und beim nächsten Start, `e` schaltet ein, `a` aus. **Wirkt erst nach einem Neustart**, den das Fenster danach anbietet. |
+| **RDP** | SSH-Fenster mit Menü: RDP-Server, Domäne, Anmeldeart, Benutzername, Passwort für die automatische Anmeldung speichern oder löschen, Zertifikat prüfen, Programm (FreeRDP/Remmina). Wirkt nach einem Neustart. Im Nur-Lesen-Modus wird direkt auf die Platte geschrieben; Nur-Lesen bleibt an. |
 
 - Die Seite läuft nur auf deinem PC, nicht im Netz. Das schwarze Fenster offen lassen; Schließen
   beendet die Übersicht.
 - Sicherheitsupdates spielen die Geräte ohne Nur-Lesen-Modus ohnehin täglich selbst ein. Der Knopf ist
   für „jetzt sofort, alles, mit Neustart“.
+- **Updates bei Geräten im Nur-Lesen-Modus:** 1. **Updates** klicken und das Ausschalten bestätigen,
+  das Gerät startet neu. 2. Nach dem Neustart noch einmal **Updates**. 3. Mit **Nur-Lesen** und `e`
+  wieder einschalten und neu starten.
+- **Nach einer Installation ohne Updates** (Standard, siehe [Installation](INSTALLATION.md)): einmal
+  **Updates** klicken. Geräte ohne Nur-Lesen-Modus holen die Sicherheitsupdates sonst innerhalb eines
+  Tages selbst, Geräte im Nur-Lesen-Modus nie.
 - Verbinden und Updates prüfen den Fingerabdruck des Geräts (aus `known_hosts` auf dem Stick), auch
   wenn sich die IP geändert hat. Passt er nicht, bricht SSH ab: Dann wurde das Gerät neu installiert
   oder unter der Adresse antwortet ein anderes.
 - **Mehrere Sticks:** Die `reports`-Ordner, `Thin-Clients-Uebersicht.cmd` und `payload\windows\` in
   einen gemeinsamen Ordner kopieren und die `.cmd` dort starten.
 - Geräte ohne Login (fehlgeschlagene Installationen) stehen unter der Liste, mit Link zum Log.
+
+## Stick verwalten
+
+Einstellungen ändern, auf eine neue Version bringen, sichern: Dafür musst du den Stick nicht neu
+erstellen. Doppelklicke auf dem Stick `Stick-verwalten.cmd` (fragt nach Adminrechten). Es startet die
+Kopie des Programms, die im Ordner `builder\` auf dem Stick liegt, und funktioniert auch ohne Internet.
+
+![Fenster „Thin-Client-Stick verwalten“](bilder/stick-verwalten.png)
+
+| Knopf | Was passiert |
+|---|---|
+| **Einstellungen ändern** | Das bekannte Fenster, vorbelegt mit den Einstellungen des Sticks. Passwortfelder leer lassen = das bisherige Passwort bleibt. Nichts wird gelöscht. |
+| **Nach Updates suchen** | Fragt GitHub nach einer neuen Version und cdimage.ubuntu.com nach einem neuen Xubuntu. Eine neue Version wird geladen, die Prüfsumme geprüft, dann schreibt die neue Version Skripte und Einstellungen auf den Stick. |
+| **Sichern** | Verschlüsselte Datei (`.tcbak`) mit Einstellungen, `reports\` samt SSH-Schlüsseln und Cisco-Dateien. Du vergibst ein Passwort (mindestens 12 Zeichen); ohne dieses Passwort ist die Sicherung nicht lesbar. |
+| **Wiederherstellen** | Spielt eine Sicherung auf den Stick: Einstellungen werden ersetzt, Reports ergänzt. |
+| **Neu bauen** | **Löscht den Stick** und schreibt ihn mit dem neuesten Xubuntu neu. Einstellungen und Reports bleiben. |
+
+- Änderungen gelten nur für **künftige Installationen**. Bereits installierte Thin Clients bleiben,
+  wie sie sind. Für sie gibt es die [Übersicht](#übersicht-aller-thin-clients) (Updates) und SSH.
+- Das Xubuntu auf dem Stick bleibt bei allem außer „Neu bauen“ unverändert.
+- **Sticks aus v0.3.9 oder älter** haben noch kein `Stick-verwalten.cmd`. Neueste Version laden,
+  `Stick-erstellen.cmd` starten und oben **„Vorhandenen Stick verwalten …“** wählen. Danach liegen
+  Programm und `Stick-verwalten.cmd` auf dem Stick.
+- **Neuer Stick aus einer Sicherung** (z. B. Stick verloren): `Stick-erstellen.cmd`, oben
+  **„Aus Sicherung laden …“**. Das Fenster wird mit den Einstellungen aus der Sicherung gefüllt;
+  nach dem Bau landen die Reports auf dem neuen Stick.
+- Sicherung nicht auf dem Stick selbst ablegen, sondern z. B. in einem Passwort-Tresor oder auf
+  einem Firmenlaufwerk.
 
 ## Per SSH verbinden
 
@@ -100,6 +136,28 @@ oder später als `admin`:
 
 Die Änderung wirkt ab dem nächsten Neustart. Sie bleibt auch im Nur-Lesen-Modus erhalten.
 
+## RDP-Einstellungen ändern
+
+Am einfachsten über die [Übersicht](#übersicht-aller-thin-clients), Knopf **RDP**. Per SSH als `admin`
+geht dasselbe mit `thinclient-rdp`:
+
+| Befehl | Wirkung |
+|---|---|
+| `thinclient-rdp status` | zeigt alle RDP-Einstellungen |
+| `sudo thinclient-rdp set server firmen-pc.local:3390` | RDP-Server (optional mit Port) |
+| `sudo thinclient-rdp set domain FIRMA` | Domäne (`-` = keine) |
+| `sudo thinclient-rdp set login remember` | `manual`, `remember`, `fixed` oder `auto` |
+| `sudo thinclient-rdp set user 'FIRMA\max'` | Benutzername für `fixed`/`auto` |
+| `sudo thinclient-rdp password` | Windows-Passwort für `auto` speichern (zweimal eingeben) |
+| `sudo thinclient-rdp password-remove` | gespeichertes Passwort löschen |
+| `sudo thinclient-rdp set cert check` | Zertifikat prüfen (`ignore` = nicht prüfen, unsicher) |
+| `sudo thinclient-rdp set client freerdp` | Programm (`remmina` nur mit `manual`/`fixed`) |
+
+Wirkt ab dem nächsten Neustart (oder `user` ab- und wieder anmelden). Im Nur-Lesen-Modus schreibt
+das Werkzeug zusätzlich auf die echte Platte; die Änderung bleibt also erhalten, ohne Nur-Lesen
+auszuschalten. Die Übersicht schickt das Werkzeug selbst mit, deshalb geht der Knopf auch bei
+Geräten, die vor v0.4.0 installiert wurden.
+
 ## Nur-Lesen-Modus
 
 Die Platte des Thin Clients wird nur gelesen. Alle Änderungen landen im RAM und sind nach einem
@@ -113,6 +171,9 @@ nächsten Start:
 | `thinclient-readonly status` | zeigt den Modus jetzt und beim nächsten Start |
 | `sudo thinclient-readonly on` | Nur-Lesen-Modus einschalten |
 | `sudo thinclient-readonly off` | ausschalten, z. B. für Wartung |
+
+Bequemer geht beides über die [Übersicht](#übersicht-aller-thin-clients) (Knöpfe **Nur-Lesen** und
+**Updates**).
 
 **Updates einspielen (am besten jeden Monat):**
 

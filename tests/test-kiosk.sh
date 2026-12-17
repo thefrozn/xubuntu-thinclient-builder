@@ -17,6 +17,7 @@ ok()   { echo "OK   $1"; }
 bad()  { echo "FAIL $1"; FAIL=1; }
 has()   { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1 (fehlt: '$2')"; fi; }
 hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1 (unerwartet: '$2')"; else ok "$1"; fi; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (erwartet '$2', ist '$3')"; fi; }
 
 # ---- Attrappen ---------------------------------------------------------------
 B="$W/bin"; mkdir -p "$B"
@@ -336,6 +337,57 @@ rcrun check;  has "check: Wert false"             "TC_RDP_CERT_IGNORE=false" "$W
 printf "TC_RDP_SERVER=x\n" > "$W/rc.conf"; rcrun ignore
 has   "fehlender Schalter wird ergaenzt"        "TC_RDP_CERT_IGNORE=true" "$W/rc.conf"
 rcrun falsch; [ $? = 2 ] && ok "falscher Aufruf -> Code 2" || bad "falscher Aufruf nicht abgelehnt"
+
+echo "--- thinclient-rdp (RDP-Einstellungen am Geraet, Knopf RDP der Uebersicht) ---"
+RD_SH="$ROOT/src/payload/scripts/thinclient-rdp.sh"
+RD="$W/rd"; mkdir -p "$RD/base/etc/thinclient" "$RD/etc"
+printf "TC_CISCO_ENABLED=false\nTC_RDP_SERVER=alt.firma.local\nTC_RDP_DOMAIN=FIRMA\nTC_RDP_CLIENT=freerdp\nTC_RDP_LOGIN=remember\nTC_RDP_USER=''\nTC_RDP_CERT_IGNORE=false\n" > "$RD/tc.conf"
+echo "BOOT_IMAGE=/vmlinuz ro quiet" > "$RD/cmdline"
+rdrun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
+rdval() { ( set -a; . "$RD/tc.conf"; eval "printf '%s' \"\$$1\"" ); }
+rdrun status; has "status: Server"                 "RDP-Server    : alt.firma.local" "$RD/out"
+has   "status: gemerkt"                          "Benutzername wird gemerkt" "$RD/out"
+rdrun set server neu.firma.local:3390; check "Server mit Port gesetzt" "neu.firma.local:3390" "$(rdval TC_RDP_SERVER)"
+rdrun set server 'x;reboot'; check "Server mit Sonderzeichen abgelehnt (Exit 1)" 1 $?
+check "Server unveraendert" "neu.firma.local:3390" "$(rdval TC_RDP_SERVER)"
+rdrun set domain -; check "Domaene geleert" "" "$(rdval TC_RDP_DOMAIN)"
+rdrun set domain firma.local; check "Domaene gesetzt" "firma.local" "$(rdval TC_RDP_DOMAIN)"
+rdrun set user 'FIRMA\Max Muster'; check "Benutzer mit Backslash und Leerzeichen" 'FIRMA\Max Muster' "$(rdval TC_RDP_USER)"
+rdrun set user 'a"b'; check "Benutzer mit Anfuehrungszeichen abgelehnt" 1 $?
+rdrun set login auto; check "Anmeldung auto" auto "$(rdval TC_RDP_LOGIN)"
+has   "auto: Warnung"                            "ACHTUNG: Mit automatischer Anmeldung" "$RD/out"
+has   "auto ohne Passwort: Hinweis"              "kein Passwort" "$RD/out"
+rdrun set client remmina; check "Remmina bei auto abgelehnt" 1 $?
+rdrun set login falsch; check "falsche Anmeldeart abgelehnt" 1 $?
+printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1
+check "Passwort gespeichert (Base64)" "GeheimesPw1" "$(base64 -d "$RD/pw")"
+hasnt "Passwort nicht in der Ausgabe"            "GeheimesPw1" "$RD/out"
+hasnt "Passwort nicht in der conf"               "GeheimesPw1" "$RD/tc.conf"
+has   "status: Passwort gespeichert"             "Passwort      : gespeichert" "$RD/out"
+printf 'GeheimesPw1\nAnderesPw22\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "verschiedene Eingaben -> Exit 1" 1 $?
+check "altes Passwort bleibt" "GeheimesPw1" "$(base64 -d "$RD/pw")"
+printf 'kurz\nkurz\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/gibtsnicht" bash "$RD_SH" password > "$RD/out" 2>&1; check "zu kurz -> Exit 1" 1 $?
+rdrun set cert ignore; check "Zertifikat nicht pruefen" true "$(rdval TC_RDP_CERT_IGNORE)"
+has   "cert ignore: Warnung"                     "Man-in-the-Middle" "$RD/out"
+rdrun password-remove; [ ! -e "$RD/pw" ] && ok "Passwort geloescht" || bad "Passwortdatei noch da"
+has   "auto ohne Passwort: Hinweis nach Loeschen" "Besser: set login fixed" "$RD/out"
+n=$(grep -c '^TC_RDP_SERVER=' "$RD/tc.conf"); check "jeder Schluessel genau einmal" 1 "$n"
+check "andere Werte bleiben" false "$(rdval TC_CISCO_ENABLED)"
+rdrun set farbe rot; check "unbekannte Einstellung -> Code 2" 2 $?
+bash "$RD_SH" set server x > "$RD/out" 2>&1; [ $? = 1 ] && grep -q "sudo" "$RD/out" && ok "ohne root abgelehnt" || bad "ohne root nicht abgelehnt"
+# Nur-Lesen-Modus: echte Platte (BASE) wird mit geaendert
+echo "BOOT_IMAGE=/vmlinuz ro rd.overlay=tmpfs:size=50%" > "$RD/cmdline"
+mkdir -p "$(dirname "$RD/base$RD/tc.conf")"; cp "$RD/tc.conf" "$RD/base$RD/tc.conf"
+rorun() { TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" "$@" > "$RD/out" 2>&1; }
+rorun set server ro.firma.local; check "Nur-Lesen: Exit 0" 0 $?
+check "Nur-Lesen: laufendes System geaendert" "ro.firma.local" "$(rdval TC_RDP_SERVER)"
+has   "Nur-Lesen: echte Platte geaendert"        "TC_RDP_SERVER=ro.firma.local" "$RD/base$RD/tc.conf"
+check "Nur-Lesen: Platte rw und wieder ro" "remount,rw remount,ro" "$(tr '\n' ' ' < "$RD/base.mounts" | sed 's/ $//')"
+has   "Nur-Lesen: Hinweis"                       "bleibt nach dem Neustart" "$RD/out"
+printf 'GeheimesPw1\nGeheimesPw1\n' | TC_RDP_TEST=1 TC_RDP_CONF="$RD/tc.conf" TC_RDP_PWFILE="$RD/pw" TC_RDP_CMDLINE="$RD/cmdline" TC_RDP_BASE="$RD/base" bash "$RD_SH" password > "$RD/out" 2>&1
+check "Nur-Lesen: Passwort auch auf der Platte" "GeheimesPw1" "$(base64 -d "$RD/base$RD/pw" 2>/dev/null)"
+rorun password-remove
+[ ! -e "$RD/base$RD/pw" ] && [ ! -e "$RD/pw" ] && ok "Nur-Lesen: Passwort beidseitig geloescht" || bad "Passwort noch vorhanden"
 
 echo "--- MIT Cisco: Server hinter dem VPN nicht erreichbar -> Meldung, kein RDP ---"
 run_kiosk g2 true "127.0.0.1:1" --once 30 TC_KIOSK_CISCO_BASE="$CB"

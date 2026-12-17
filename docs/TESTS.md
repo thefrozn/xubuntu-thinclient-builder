@@ -170,6 +170,29 @@ ist v0.3.2 noch nicht getestet.
 
 ![Übersichtsseite mit dem installierten Test-Thin-Client](bilder/test-uebersicht.png)
 
+### UEFI + Secure Boot · Stick verwalten · Fortschrittsanzeige · Updates später (v0.4.0)
+
+- **Stick verwalten** an einem Stick aus v0.3.9 (am Windows-PC, Programm als Administrator):
+  - „Vorhandenen Stick verwalten“ → aktualisiert auf v0.4.0: `builder\` und `Stick-verwalten.cmd`
+    liegen auf dem Stick, SSH-Schlüssel und Reports unverändert, Startbereich (MBR) unverändert.
+  - **Einstellungen ändern** (Schutz und Terminal-Sperre aus): danach steht es so in der
+    Konfiguration und im Startmenü des Sticks; die Boot-Partition ist wieder ausgeblendet.
+  - **Sichern** und **Wiederherstellen**: alle 39 Dateien (Reports, Schlüssel, Einstellungen)
+    byte-gleich zurück; falsches Passwort und veränderte Sicherung werden erkannt.
+  - **Neu bauen** vom Programm auf dem Stick selbst: Stick gelöscht und mit Xubuntu 26.04.1 neu
+    geschrieben, alle 39 Report-Dateien unverändert zurück (Prüfsummen verglichen), keine Reste im
+    Temp-Ordner.
+- Installation vom verwalteten Stick: Report „Builder v0.4.0“, die geänderte Einstellung (Terminal
+  frei) ist angekommen, Stick-Prüfung OK, Gerät schaltet aus.
+- **Fortschrittsanzeige:** Nach dem Countdown steht „THIN CLIENT WIRD INSTALLIERT“ mit Schritt 1–6,
+  Laufzeit und Gerätename; die Installation läuft dabei ohne Hänger durch, am Ende kommt der Report.
+- **Updates später** (neuer Standard): Installation 13 statt 18,5 Minuten (2 Kerne, 4 GB). Der
+  Update-Schritt dauert 3 Sekunden, die Sperre wird danach wieder entfernt, der Report sagt „Updates:
+  NICHT bei der Installation“.
+- Noch nicht am Gerät getestet (Ergebnisse folgen): Knöpfe **RDP** und **Nur-Lesen** der Übersicht.
+
+![Fortschrittsanzeige während der Installation (Gerätename durch Platzhalter ersetzt)](bilder/test-fortschritt.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
@@ -191,8 +214,11 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
   Installationsskripte mit nachgebildetem System (UEFI und BIOS, Nur-Lesen, Terminal-Sperre, Fehlerfälle).
 - `tests/test-helpers.sh`: Auswahl der Zielplatte (welche Platte gelöscht wird), die Umschalter
   am Gerät (Nur-Lesen, Terminal-Sperre, Speichern im Nur-Lesen-Modus), die Cisco-Installation
-  (Paketformate, nur VPN-Modul) und die Monitor-Anordnung.
-- `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert).
+  (Paketformate, nur VPN-Modul), die Monitor-Anordnung sowie Fortschrittsanzeige und Update-Sperre.
+- `tests/test-kiosk.sh`: Kiosk-Ablauf (Warten, Anmeldung, Fehlermeldungen, Cisco simuliert) und die
+  RDP-Werkzeuge am Gerät (`thinclient-rdpcert`, `thinclient-rdp`, auch im Nur-Lesen-Modus).
+- `tests/Test-StickVerwalten.ps1`: Stick verwalten (Einstellungen lesen und schreiben, Passwörter
+  behalten, Sicherung verschlüsseln und prüfen, Aktualisieren nur mit Prüfsumme).
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.
 
 ## Nicht getestet

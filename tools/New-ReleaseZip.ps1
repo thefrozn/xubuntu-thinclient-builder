@@ -20,7 +20,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $a = [IO.Compression.ZipFile]::OpenRead($zip); $fail = @()
 try {
     $names = $a.Entries | ForEach-Object FullName
-    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'src/windows/Thin-Clients-Uebersicht.ps1', 'src/windows/Thin-Clients-Uebersicht.cmd', 'LICENSE') {
+    foreach ($p in 'Build-ThinClientStick.ps1', 'Stick-erstellen.cmd', 'src/autoinstall/autoinstall.yaml', 'src/windows/Thin-Clients-Uebersicht.ps1', 'src/windows/Thin-Clients-Uebersicht.cmd', 'src/windows/Stick-verwalten.cmd', 'LICENSE') {
         if ($names -notcontains "$name/$p") { $fail += "fehlt: $p" }
     }
     foreach ($e in $a.Entries | Where-Object { $_.Length -gt 0 }) {

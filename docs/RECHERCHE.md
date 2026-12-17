@@ -88,6 +88,20 @@ Quelle: https://packages.ubuntu.com/resolute/
   `groupmod -n admin` um. Danach werden auch subuid/subgid und AccountsService angepasst.
   Den Benutzer `user` legt `late.sh` selbst per `useradd` an.
 
+### Updates bei der Installation überspringen (geprüft 2026-12-17)
+- Subiquity-Doku (autoinstall-reference): `updates` nur `security` (Standard) oder `all`, kein Wert
+  zum Überspringen. Quelltext (`subiquity/server/controllers/install.py`, main): postinstall ruft
+  `run_unattended_upgrades` auf, wenn `has_network`; es schreibt
+  `/target/etc/apt/apt.conf.d/zzzz-temp-installer-unattended-upgrade` (Allowed-Origins) und startet
+  `unattended-upgrades -v` im Ziel.
+- unattended-upgrades README: `Unattended-Upgrade::Package-Blacklist` ist eine Liste regulärer
+  Ausdrücke; passende Pakete werden nicht aktualisiert.
+- VM-Test tc-test (UEFI+SB, 2 Kerne, 4 GB): mit Sperre `".*"` lief der Update-Schritt 3 s statt
+  6,5 min; Installation gesamt 13 statt 18,5 min. Rund 420 Pakete waren seit 26.04.1 neuer. Der
+  Download ist nicht der Engpass (≈ 20 MB/s), sondern das Einspielen.
+- Start bis Installer ≈ 45 s; der Installer startet parallel zum Live-Desktop. Ohne Desktop zu starten
+  brächte kaum Zeit und ist nicht geprüft (der Installer hängt am Snap `ubuntu-desktop-bootstrap`).
+
 ## Offen: muss in der VM oder auf echter Hardware geprüft werden
 1. ~~Startet der Xubuntu-Live-Desktop den Installer bei Autoinstall automatisch?~~ **Geprüft
    2026-12-05 (tc-test):** Es erscheint KEIN Installer-Fenster, nur der Live-Desktop. Der

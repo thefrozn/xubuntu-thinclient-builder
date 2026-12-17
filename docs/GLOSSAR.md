@@ -21,6 +21,8 @@ Neue Begriffe kommen zuerst hierher.
   mitgeschickt.
 - **Firmen-PC:** Der Rechner oder Server, auf dem gearbeitet wird. Der Thin Client zeigt nur dessen
   Bildschirm.
+- **Fortschrittsanzeige:** Bildschirm „THIN CLIENT WIRD INSTALLIERT“ während der Installation, mit
+  Schritt 1 bis 6, Laufzeit und Gerätename. Danach kommt der Report.
 - **FreeRDP / Remmina:** Zwei RDP-Programme unter Linux. Standard ist FreeRDP.
 - **GRUB:** Der Bootloader, der Linux startet. Auf dem Stick liegt für Legacy-BIOS GNU GRUB 2.12.
 - **Kiosk:** Der Thin Client zeigt nach dem Start nur die Anmeldung am Firmen-PC, sonst nichts.
@@ -36,11 +38,17 @@ Neue Begriffe kommen zuerst hierher.
   Verbinden und fragt nach, wenn es sich ändert. Die Prüfung lässt sich abschalten (unsicher: dann
   fällt nicht auf, wenn sich ein anderes Gerät als Firmen-PC ausgibt, „Man-in-the-Middle“).
 - **Secure Boot:** UEFI-Funktion, die nur signierte Bootloader startet. Der Stick startet damit.
+- **Sicherung (`.tcbak`):** Verschlüsselte Datei mit Einstellungen, Reports und SSH-Schlüsseln eines
+  Sticks. Wird in „Stick verwalten“ erstellt und mit eigenem Passwort geöffnet.
 - **SSH:** Verschlüsselter Fernzugang zur Kommandozeile des Thin Clients.
 - **Stick-Partitionen:** `TCBOOT` (versteckt, Startdateien) und `TCDATA` (sichtbar, Konfiguration und
   Reports).
+- **Stick verwalten:** `Stick-verwalten.cmd` auf dem Stick. Einstellungen ändern, Updates einspielen,
+  sichern, wiederherstellen oder mit neuem Xubuntu neu bauen, ohne von vorn anzufangen.
 - **Terminal-Sperre:** `user` kann kein Terminal öffnen, `admin` schon.
 - **Thin Client:** Ein kleiner, meist alter PC, der nur als Bildschirm für den Firmen-PC dient.
+- **thinclient-rdp:** Werkzeug auf dem Thin Client, ändert die RDP-Einstellungen (Knopf **RDP** der
+  Übersicht).
 - **Übersichtsseite:** `Thin-Clients-Uebersicht.cmd` auf dem Stick. Zeigt alle installierten Geräte im
   Browser, mit Verbinden, Log und Updates per Klick. Läuft nur auf dem eigenen PC.
 - **UEFI:** Die moderne Firmware von PCs, Nachfolger des BIOS.

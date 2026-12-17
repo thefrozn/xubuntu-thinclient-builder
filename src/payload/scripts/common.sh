@@ -158,7 +158,88 @@ conf_load() {
 # ---------------------------------------------------------------------------
 TC_PREV_VT=""
 
+# ---------------------------------------------------------------------------
+# Fortschrittsanzeige waehrend der Installation (Textkonsole $TC_VT). Ohne sie sieht man nur den
+# Live-Desktop und kann nicht erkennen, dass installiert wird (Rueckmeldung 2026-12-17).
+# progress.sh zeichnet alle 3 s; vt_begin/vt_begin_fit (Report, Fehler) beenden sie.
+# ---------------------------------------------------------------------------
+TC_PROGRESS_STEPS=6
+
+# Aktueller Schritt als "<Nummer>|<Text>". Quelle: letzte "start: subiquity/Install/install/..."-Zeile
+# im Installer-Log und die letzte Schrittzeile von late.sh.
+progress_phase() {
+    local f last ls
+    f="$(ls -t "$TC_INSTALLER_LOGDIR"/subiquity-server-debug.log* 2>/dev/null | head -n1 || true)"
+    last=""
+    [ -n "$f" ] && last="$(grep -o 'start: subiquity/Install/install/[A-Za-z0-9_/.-]*' "$f" 2>/dev/null | tail -n1 || true)"
+    ls="$(grep -h '\[late\.sh\] --- ' "$TC_LOGS_RAM/late.log" 2>/dev/null | tail -n1 | sed -e 's/.*\[late\.sh\] --- //' -e 's/ ---$//' || true)"
+    if [ -n "$ls" ]; then echo "6|Thin Client wird eingerichtet: $ls"; return; fi
+    case "$last" in
+        *postinstall*)        echo "5|Abschliessende Einrichtung (Sprachpakete, ggf. Updates)" ;;
+        *system-upgrade*)     echo "4|Updates werden installiert" ;;
+        *stage-curthooks*)    echo "4|System wird eingerichtet (Kernel, Bootloader)" ;;
+        *stage-extract*)      echo "3|Xubuntu wird auf die Platte kopiert" ;;
+        *stage-partitioning*) echo "2|Platte wird vorbereitet" ;;
+        *)                    echo "1|Installation wird vorbereitet" ;;
+    esac
+}
+
+# Einmal zeichnen. $1 = Startzeit (Sekunden seit 1970), $2 = Drehzeichen-Index
+progress_draw() {
+    local t0="$1" k="$2" p n txt min bar i spin host
+    p="$(progress_phase)"; n="${p%%|*}"; txt="${p#*|}"
+    min=$(( ( $(date +%s) - t0 ) / 60 ))
+    host="$(state_load; echo "${TC_HOSTNAME:-}")"
+    bar=""; for i in $(seq 1 "$TC_PROGRESS_STEPS"); do if [ "$i" -le "$n" ]; then bar="$bar######"; else bar="$bar......"; fi; done
+    spin='|/-\'; spin="${spin:$(( k % 4 )):1}"
+    vt_print '\033[H\033[1;97;44m\033[K  THIN CLIENT WIRD INSTALLIERT\033[K\n\033[K\033[0m\n'
+    vt_print "\033[1;93m  Bitte NICHT ausschalten und den Stick NICHT abziehen.\033[0m\033[K\n\033[K\n"
+    vt_print "\033[1;97m  Geraet       : ${host:-?}\033[K\n"
+    vt_print "  Laeuft seit  : $min Min. (meist 15 bis 30 Min.)\033[K\n\033[K\n"
+    vt_print "  Schritt $n von $TC_PROGRESS_STEPS : $txt\033[K\n\033[K\n"
+    # Drehzeichen als Text (%s), nicht ueber %b: sonst wird "\\" + "\033[K" zu sichtbarem Text
+    printf '  [%s]  %s\033[K\n\033[K\n\033[0m' "$bar" "$spin" >> "$TC_TTY" 2>/dev/null || true
+    vt_print "  Danach erscheint hier der Report, dann schaltet sich das Geraet aus.\033[K\n"
+    vt_print "  Den Stick erst abziehen, wenn das Geraet aus ist.\033[K\n\033[J"
+}
+
+# Anzeige im Hintergrund starten, vom Installer geloest (alle geerbten Dateideskriptoren zu, sonst
+# wartet Subiquity auf das Ende der early-commands).
+# Updates bei der Installation ueberspringen (TC_INSTALL_UPDATES='false'). Subiquity kennt dafuer
+# keinen Schalter (updates: nur security|all); es ruft in postinstall unattended-upgrades im
+# Zielsystem auf. Eine Sperrliste ".*" (Package-Blacklist = Liste regulaerer Ausdruecke) laesst
+# es nichts aktualisieren. Die Datei kommt nach dem Kopieren des Systems (Schritt >= 4) ins Ziel;
+# late.sh entfernt sie als Erstes wieder. Greift das nicht, laufen die Updates wie bisher.
+TC_SKIP_UPDATES_FILE="etc/apt/apt.conf.d/99thinclient-skip-install-updates"
+skip_updates_tick() {   # $1 = aktuelle Schrittnummer; Rueckgabe 0 = nichts mehr zu tun
+    local tgt="${TC_TARGET:-/target}"
+    [ -e "$TC_RUN/updates-skipped" ] && return 0
+    grep -qx "TC_INSTALL_UPDATES='false'" "$TC_CONF" 2>/dev/null || return 0
+    [ "$1" -ge 4 ] && [ "$1" -le 5 ] && [ -d "$tgt/etc/apt/apt.conf.d" ] || return 1
+    printf '%s\n' '// Thin Client: Updates erst nach der Installation (entfernt von late.sh)' \
+        'Unattended-Upgrade::Package-Blacklist { ".*"; };' > "$tgt/$TC_SKIP_UPDATES_FILE" || return 1
+    date '+%H:%M:%S' > "$TC_RUN/updates-skipped"
+}
+
+progress_start() {
+    rm -f "$TC_RUN/progress.stop"
+    ( exec </dev/null >/dev/null 2>&1
+      for fd in /proc/$BASHPID/fd/*; do n="${fd##*/}"; [ "$n" -gt 2 ] 2>/dev/null && eval "exec $n>&-"; done
+      exec setsid -f /bin/bash "$(dirname "${BASH_SOURCE[0]}")/progress.sh" ) || true
+}
+
+progress_stop() {
+    local pid
+    [ -f "$TC_RUN/progress.pid" ] || return 0
+    : > "$TC_RUN/progress.stop" 2>/dev/null || true
+    pid="$(cat "$TC_RUN/progress.pid" 2>/dev/null || true)"
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+    rm -f "$TC_RUN/progress.pid"
+    sleep 0.3
+}
+
 vt_begin() {
+    progress_stop
     TC_PREV_VT="$(fgconsole 2>/dev/null || true)"
     local font
     font="$(ls /usr/share/consolefonts/*TerminusBold32x16.psf.gz 2>/dev/null | head -n1 || true)"
@@ -171,6 +252,7 @@ vt_begin() {
 # Wie vt_begin, waehlt aber die groesste Terminus-Schrift, bei der mind. $1 Zeilen passen.
 vt_begin_fit() {
     local need="$1" f rows
+    progress_stop
     TC_PREV_VT="$(fgconsole 2>/dev/null || true)"
     setterm --blank 0 --powerdown 0 --cursor off >> "$TC_TTY" 2>/dev/null || true
     chvt "$TC_VT" 2>/dev/null || true

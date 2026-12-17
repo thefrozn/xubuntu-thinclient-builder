@@ -74,8 +74,9 @@ try {
     Check 'Startseite: fehlgeschlagene Installation unter "Ohne Login"' ($i.Text -match 'Ohne Login[^<]*<a href="/log\?id=_unbekannt-20261212-1010')
     Check 'Startseite: kein Schluessel' ($i.Text -notmatch 'GEHEIMERSCHLUESSEL|PRIVATE KEY')
     Check 'Startseite: Text wird maskiert (kein fremdes Skript)' ($i.Text -notmatch '<script>alert' -and $i.Text -match '&lt;script&gt;alert')
-    Check 'Startseite: Updates bei Nur-Lesen gesperrt' ($i.Text -match '(?s)data-id="hp-t630-4g-16g-c3d4".*?<button disabled[^>]*>Updates')
+    Check 'Startseite: Updates auch bei Nur-Lesen (Skript bietet Ausschalten an)' ($i.Text -match 'data-a="update" data-id="hp-t630-4g-16g-c3d4"' -and $i.Text -notmatch '<button disabled')
     Check 'Startseite: Updates sonst aktiv' ($i.Text -match 'data-a="update" data-id="dell-n5105-8g-64g-a1b2"')
+    Check 'Startseite: Knopf Nur-Lesen je Geraet' (([regex]::Matches($i.Text, 'data-a="readonly" data-id=')).Count -eq 3 -and $i.Text -match 'wirkt erst nach einem Neustart')
     Check 'Startseite: Version und Datum' ($i.Text -match 'v0\.3\.9' -and $i.Text -match '14\.12\.2026 09:41')
     $l = Req GET "/log?id=dell-n5105-8g-64g-a1b2&t=$tok"
     Check 'Log-Seite: Report und Logliste' ($l.Code -eq 200 -and $l.Text -match 'THIN-CLIENT-INSTALLATIONSREPORT' -and $l.Text -match 'skripte\\late\.log')
@@ -94,7 +95,12 @@ try {
     $ph = @{ host = "127.0.0.1:$port"; 'x-tc-token' = $tok }
     Check 'Unbekannte Aktion -> 400' ((Req POST '/run?a=rm&id=dell-n5105-8g-64g-a1b2' $ph).Code -eq 400)
     Check 'Aktion fuer Geraet ohne Login -> 404' ((Req POST '/run?a=connect&id=_unbekannt-20261212-1010' $ph).Code -eq 404)
-    Check 'Updates bei Nur-Lesen -> 400' ((Req POST '/run?a=update&id=hp-t630-4g-16g-c3d4' $ph).Code -eq 400)
+    Remove-Item $dry -ErrorAction SilentlyContinue
+    $rr = Req POST '/run?a=update&id=hp-t630-4g-16g-c3d4' $ph
+    Check 'Updates bei Nur-Lesen-Geraet: Fenster wird geoeffnet' ($rr.Code -eq 200 -and (Get-Content $dry -Raw) -match '-Run update ')
+    Remove-Item $dry -ErrorAction SilentlyContinue
+    $rr = Req POST '/run?a=readonly&id=hp-t630-4g-16g-c3d4' $ph
+    Check 'Nur-Lesen: Fenster gestartet, Hinweis auf Neustart' ($rr.Code -eq 200 -and $rr.Text -match 'Neustart' -and (Get-Content $dry -Raw) -match '-Run readonly -Dir ".*hp-t630-4g-16g-c3d4"')
     if (Test-Path $dry) { Remove-Item $dry }
     $rc = Req POST '/run?a=connect&id=dell-n5105-8g-64g-a1b2' $ph
     $dl = if (Test-Path $dry) { Get-Content $dry -Raw } else { '' }
@@ -131,7 +137,7 @@ try {
     Check 'SSH: temporaerer Schluessel wieder geloescht' ($after -eq $before) "$before -> $after"
     $b64 = [regex]::Match($sl, 'echo ([A-Za-z0-9+/=]+) \| base64 -d').Groups[1].Value
     $us = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
-    Check 'Update-Skript: verweigert im Nur-Lesen-Modus' ($us -match 'rd\\\.overlay' -and $us -match 'exit 3')
+    Check 'Update-Skript: im Nur-Lesen-Modus erst Ausschalten + Neustart anbieten, sonst Abbruch' ($us -match 'rd\\\.overlay' -and $us -match 'exit 3' -and $us -match 'thinclient-readonly off && sudo systemctl reboot')
     Check 'Update-Skript: apt full-upgrade, wartet auf Sperre, fragt vor Neustart' ($us -match 'full-upgrade' -and $us -match 'DPkg::Lock::Timeout' -and $us -match 'Jetzt neu starten\?')
     Check 'Update-Skript: LF, kein Passwort im Skript' ($us -notmatch "`r" -and $us -notmatch 'PASSWORD|passwd')
     $bash = @('C:\Program Files\Git\bin\bash.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -139,6 +145,68 @@ try {
         $tf = Join-Path $w 'upd.sh'; [IO.File]::WriteAllText($tf, $us)
         & $bash -n ($tf -replace '\\', '/') 2>&1 | Out-Null
         Check 'Update-Skript: bash -n ohne Fehler' ($LASTEXITCODE -eq 0)
+    }
+    Remove-Item $dry -ErrorAction SilentlyContinue
+    Invoke-TcRun -Action readonly -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address '127.0.0.1' *> $null
+    $sl2 = Get-Content $dry -Raw
+    $b64r = [regex]::Match($sl2, 'echo ([A-Za-z0-9+/=]+) \| base64 -d').Groups[1].Value
+    $rs = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64r))
+    Check 'Nur-Lesen-Skript: mit Terminal (-t), status, on/off, Warnung Neustart, fragt vor Neustart' ($sl2 -match '\| -t \| admin@127\.0\.0\.1 \|' -and $rs -match 'thinclient-readonly' -and $rs.Contains('"$RO" status') -and $rs -match 'm=on' -and $rs -match 'm=off' -and $rs -match 'wirkt erst nach einem NEUSTART' -and $rs -match 'Jetzt neu starten, damit es wirkt\?')
+    Check 'Nur-Lesen-Skript: LF, kein Passwort' ($rs -notmatch "`r" -and $rs -notmatch 'PASSWORD|passwd')
+    if ($bash) {
+        $tf = Join-Path $w 'ro.sh'; [IO.File]::WriteAllText($tf, $rs)
+        & $bash -n ($tf -replace '\\', '/') 2>&1 | Out-Null
+        Check 'Nur-Lesen-Skript: bash -n ohne Fehler' ($LASTEXITCODE -eq 0)
+        # Ablauf mit Attrappen: Eingabe "a" (aus) und "n" (kein Neustart)
+        $fb = Join-Path $w 'fakebin'; New-Item -ItemType Directory $fb -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $fb 'sudo'), ('#!/bin/bash' + "`n" + 'echo SUDO "$*"' + "`n"))
+        [IO.File]::WriteAllText((Join-Path $fb 'tro'), ('#!/bin/bash' + "`n" + 'echo TRO "$*"' + "`n"))
+        $rs2 = $rs.Replace('RO=/usr/local/sbin/thinclient-readonly', 'RO=' + ((Join-Path $fb 'tro') -replace '\\', '/'))
+        [IO.File]::WriteAllText($tf, $rs2)
+        $inp = Join-Path $w 'ro-input.txt'; [IO.File]::WriteAllText($inp, "a`nn`n")
+        $fbu = $fb -replace '\\', '/'
+        $runner = Join-Path $w 'ro-run.sh'
+        [IO.File]::WriteAllText($runner, ("chmod +x '$fbu'/*`n" + 'PATH="$(cygpath -u ' + "'$fbu'" + '):$PATH"' + "`n" + "bash '$(($tf -replace '\\', '/'))' < '$(($inp -replace '\\', '/'))'`n"))
+        $o = & $bash ($runner -replace '\\', '/') 2>&1 | Out-String
+        Check 'Nur-Lesen-Skript: "a" -> sudo thinclient-readonly off, kein Neustart' ($o -match 'TRO status' -and $o -match 'SUDO .*tro off' -and $o -notmatch 'reboot' -and $o -match 'wirkt beim naechsten Start') $o
+    }
+
+    # --- RDP-Einstellungen (Knopf RDP, Werkzeug thinclient-rdp wird mitgeschickt) ---
+    Check 'Startseite: Knopf RDP je Geraet' (([regex]::Matches($i.Text, 'data-a="rdp" data-id=')).Count -eq 3)
+    Remove-Item $dry -ErrorAction SilentlyContinue
+    $rr = Req POST '/run?a=rdp&id=hp-t630-4g-16g-c3d4' $ph
+    Check 'RDP: Fenster gestartet (auch bei Nur-Lesen-Geraet)' ($rr.Code -eq 200 -and (Get-Content $dry -Raw) -match '-Run rdp -Dir ".*hp-t630-4g-16g-c3d4"')
+    $sd = Join-Path $w 'stick-payload'; New-Item -ItemType Directory (Join-Path $sd 'windows'), (Join-Path $sd 'scripts') -Force | Out-Null
+    $toolSrc = Join-Path $root 'src\payload\scripts\thinclient-rdp.sh'
+    Copy-Item $toolSrc (Join-Path $sd 'scripts\thinclient-rdp.sh')
+    $rsc = Get-TcRdpScript -Dir (Join-Path $sd 'windows')
+    $emb = [regex]::Match($rsc, "echo '([A-Za-z0-9+/=]*)' \| base64 -d").Groups[1].Value
+    $want = ([IO.File]::ReadAllText($toolSrc)) -replace "`r", ''
+    Check 'RDP-Skript: Werkzeug aus payload\scripts eingebettet (LF, unveraendert)' ($emb -and [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($emb)) -eq $want)
+    Copy-Item $toolSrc (Join-Path $sd 'windows\thinclient-rdp.sh')
+    Check 'RDP-Skript: Kopie neben der Uebersicht wird auch gefunden' ((Get-TcRdpScript -Dir (Join-Path $sd 'windows')) -match "echo '[A-Za-z0-9+/=]{100,}'")
+    $rsn = Get-TcRdpScript -Dir (Join-Path $w 'leer\windows')
+    Check 'RDP-Skript ohne Werkzeug: nimmt das des Geraets' ($rsn -match "echo '' \| base64 -d" -and $rsn -match 'TOOL=/usr/local/sbin/thinclient-rdp')
+    Check 'RDP-Skript: Hinweis Nur-Lesen, Warnung Passwort, fragt vor Neustart' ($rsc -match 'Nur-Lesen-Modus ist an' -and $rsc -match 'Jeder, der' -and $rsc -match 'Jetzt neu starten, damit es wirkt\?' -and $rsc -notmatch '@@TOOL@@')
+    Check 'RDP-Skript: kein Passwort im Skript, LF beim Senden' (($rsc -replace "`r`n", "`n") -notmatch "`r" -and $rsc -cnotmatch 'PASSWORD|passwd|GeheimesPw')
+    if ($bash) {
+        $tf3 = Join-Path $w 'rdp.sh'; [IO.File]::WriteAllText($tf3, ($rsc -replace "`r`n", "`n"))
+        & $bash -n ($tf3 -replace '\\', '/') 2>&1 | Out-Null
+        Check 'RDP-Skript: bash -n ohne Fehler' ($LASTEXITCODE -eq 0)
+        # Ablauf: sudo-Attrappe fuehrt das eingebettete Werkzeug im Testmodus gegen eine Test-conf aus
+        $cf = Join-Path $w 'rdp-tc.conf'
+        [IO.File]::WriteAllText($cf, "TC_RDP_SERVER=alt.example.com`nTC_RDP_DOMAIN=FIRMA`nTC_RDP_CLIENT=freerdp`nTC_RDP_LOGIN=remember`nTC_RDP_USER=''`nTC_RDP_CERT_IGNORE=false`n")
+        $fb2 = Join-Path $w 'fakebin2'; New-Item -ItemType Directory $fb2 -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $fb2 'sudo'), ('#!/bin/bash' + "`n" + 'echo "SUDO $*"' + "`n" + 'exec "$@"' + "`n"))
+        $inp3 = Join-Path $w 'rdp-input.txt'; [IO.File]::WriteAllText($inp3, "1`nneu.example.com:3390`n2`n`n7`nn`n0`nn`n")
+        $cfu = $cf -replace '\\', '/'
+        $run3 = Join-Path $w 'rdp-run.sh'
+        [IO.File]::WriteAllText($run3, ("chmod +x '$($fb2 -replace '\\', '/')'/*`n" + 'PATH="$(cygpath -u ' + "'$($fb2 -replace '\\', '/')'" + '):$PATH"' + "`n" +
+            "export TC_RDP_TEST=1 TC_RDP_CONF='$cfu' TC_RDP_PWFILE='$cfu.pw' TC_RDP_BASE='$cfu.gibtsnicht'`n" +
+            "bash '$(($tf3 -replace '\\', '/'))' < '$(($inp3 -replace '\\', '/'))'`n"))
+        $o3 = & $bash ($run3 -replace '\\', '/') 2>&1 | Out-String
+        $c3 = [IO.File]::ReadAllText($cf)
+        Check 'RDP-Ablauf: Server, Domaene leer, Zertifikat aus gesetzt; kein Neustart' ($c3 -match "(?m)^TC_RDP_SERVER=neu\.example\.com:3390$" -and $c3 -match "(?m)^TC_RDP_DOMAIN=''$" -and $c3 -match "(?m)^TC_RDP_CERT_IGNORE=true$" -and $o3 -match 'Man-in-the-Middle' -and $o3 -notmatch 'reboot' -and $o3 -match 'Kein Neustart') $o3
     }
     $bad = $false; try { Invoke-TcRun -Action connect -Dir (Join-Path $rep 'dell-n5105-8g-64g-a1b2') -Address 'x;rm -rf /' *> $null } catch { $bad = $true }
     Check 'SSH: Adresse mit Sonderzeichen abgelehnt' $bad
@@ -172,7 +240,7 @@ try {
     Check 'Uebersicht.cmd: ASCII, CRLF' ($cmd -notmatch '[^\x00-\x7F]' -and ([regex]::Matches($cmd, "(?<!`r)`n")).Count -eq 0)
     Check 'Uebersicht.cmd: startet das Skript mit reports\ daneben' ($cmd -match [regex]::Escape('-File "%TCDIR%payload\windows\Thin-Clients-Uebersicht.ps1" -Reports "%TCDIR%reports"'))
     $b = [IO.File]::ReadAllText((Join-Path $root 'Build-ThinClientStick.ps1'))
-    Check 'Stick-Bau kopiert .cmd nach TCDATA und .ps1 nach payload\windows' ($b -match [regex]::Escape("Copy-Item -LiteralPath (Join-Path `$src 'windows\Thin-Clients-Uebersicht.cmd') -Destination `$data") -and $b -match [regex]::Escape("(Join-Path `$data 'payload\windows\')"))
+    Check 'Stick-Bau kopiert .cmd nach TCDATA und .ps1 nach payload\windows' ($b -match [regex]::Escape("Copy-Item -LiteralPath (Join-Path `$SrcDir 'windows\Thin-Clients-Uebersicht.cmd') -Destination `$DataRoot") -and $b -match [regex]::Escape("Copy-Item -LiteralPath (Join-Path `$SrcDir 'windows\Thin-Clients-Uebersicht.ps1') -Destination `$wd") -and $b -match [regex]::Escape("`$wd = Join-Path `$DataRoot 'payload\windows'"))
     $pe = $null; [void][Management.Automation.Language.Parser]::ParseFile($ue, [ref]$null, [ref]$pe)
     Check 'Uebersicht.ps1: ohne Syntaxfehler' ($pe.Count -eq 0)
 } finally {

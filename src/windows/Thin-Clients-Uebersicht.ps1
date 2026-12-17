@@ -18,14 +18,14 @@
 
     Aufruf (sonst nur intern):
       Thin-Clients-Uebersicht.ps1 [-Reports <ordner>] [-NoBrowser] [-Port <n>]
-      Thin-Clients-Uebersicht.ps1 -Run connect|update -Dir <reports\name> -Addr <ip|name>
+      Thin-Clients-Uebersicht.ps1 -Run connect|update|readonly|rdp -Dir <reports\name> -Addr <ip|name>
     Windows PowerShell 5.1, nur Bordmittel, keine Adminrechte. Datei nur ASCII.
 #>
 param(
     [string]$Reports = '',
     [switch]$NoBrowser,
     [int]$Port = 0,
-    [ValidateSet('', 'connect', 'update')][string]$Run = '',
+    [ValidateSet('', 'connect', 'update', 'readonly', 'rdp')][string]$Run = '',
     [string]$Dir = '',
     [string]$Addr = ''
 )
@@ -41,7 +41,17 @@ $script:UpdateScript = @'
 echo "=== Updates fuer $(hostname) ==="
 if grep -qE '(^| )rd\.overlay(=| |$)' /proc/cmdline; then
     echo "Der Nur-Lesen-Modus ist eingeschaltet - Updates waeren nach dem Neustart wieder weg."
-    echo "Zuerst ausschalten: sudo thinclient-readonly off, neu starten, dann erneut Updates."
+    echo "So geht es:"
+    echo "  1. Nur-Lesen-Modus jetzt ausschalten - der Thin Client startet neu."
+    echo "  2. Danach erneut auf 'Updates' klicken."
+    echo "  3. Zum Schluss mit 'Nur-Lesen' wieder einschalten (wieder mit Neustart)."
+    printf 'Nur-Lesen-Modus jetzt ausschalten und neu starten? Laufende RDP-Sitzung wird getrennt. [j/N] '
+    read -r a; a="${a%$'\r'}"
+    case "$a" in
+        j|J|ja|Ja|JA) echo "sudo fragt nach dem Passwort von admin."
+                      sudo /usr/local/sbin/thinclient-readonly off && sudo systemctl reboot; exit $? ;;
+    esac
+    echo "Nichts geaendert."
     exit 3
 fi
 echo "sudo fragt nach dem Passwort von admin."
@@ -54,10 +64,103 @@ if [ "$rc" -ne 0 ]; then echo; echo "FEHLER: Updates mit Code $rc beendet."; exi
 echo
 echo "Updates fertig."
 [ -e /var/run/reboot-required ] && echo "Ein Neustart ist noetig, damit alle Updates wirken."
+[ -e /etc/dracut.conf.d/50-thinclient-readonly.conf ] && echo "War der Nur-Lesen-Modus vorher an: jetzt mit 'Nur-Lesen' wieder einschalten."
 printf 'Jetzt neu starten? Laufende RDP-Sitzung wird getrennt. [j/N] '
-read -r a
+read -r a; a="${a%$'\r'}"
 case "$a" in j|J|ja|Ja|JA) sudo systemctl reboot ;; *) echo "Kein Neustart." ;; esac
 '@
+
+# Befehl fuer "Nur-Lesen" (ein/aus; wirkt erst nach einem Neustart, siehe thinclient-readonly)
+$script:ReadOnlyScript = @'
+#!/bin/bash
+echo "=== Nur-Lesen-Modus von $(hostname) ==="
+RO=/usr/local/sbin/thinclient-readonly
+[ -x "$RO" ] || { echo "thinclient-readonly fehlt auf diesem Geraet."; exit 4; }
+"$RO" status
+echo
+echo "Nur-Lesen EIN: Aenderungen am Thin Client sind nach jedem Neustart weg (auch Updates)."
+echo "Nur-Lesen AUS: normal beschreibbar - noetig fuer Updates."
+echo "ACHTUNG: Die Umstellung wirkt erst nach einem NEUSTART des Thin Clients."
+printf 'e = einschalten, a = ausschalten, Enter = nichts aendern: '
+read -r a; a="${a%$'\r'}"
+case "$a" in e|E) m=on ;; a|A) m=off ;; *) echo "Nichts geaendert."; exit 0 ;; esac
+echo "sudo fragt nach dem Passwort von admin. Einschalten kann beim ersten Mal 1-2 Minuten dauern."
+sudo "$RO" "$m" || { echo "FEHLER beim Umschalten."; exit 1; }
+printf 'Jetzt neu starten, damit es wirkt? Laufende RDP-Sitzung wird getrennt. [j/N] '
+read -r b; b="${b%$'\r'}"
+case "$b" in j|J|ja|Ja|JA) sudo systemctl reboot ;; *) echo "Kein Neustart - wirkt beim naechsten Start." ;; esac
+'@
+
+# Befehl fuer "RDP" (Einstellungen aendern). @@TOOL@@ wird durch das Werkzeug thinclient-rdp (Base64)
+# ersetzt, das neben diesem Skript bzw. unter payload\scripts\ liegt - so geht es auch mit Geraeten,
+# die vor v0.4.0 installiert wurden. Fehlt es, wird das Werkzeug auf dem Geraet benutzt.
+$script:RdpScript = @'
+#!/bin/bash
+echo "=== RDP-Einstellungen von $(hostname) ==="
+TOOL="$(mktemp)"; trap 'rm -f "$TOOL"' EXIT
+echo '@@TOOL@@' | base64 -d > "$TOOL" 2>/dev/null
+if [ ! -s "$TOOL" ]; then
+    TOOL=/usr/local/sbin/thinclient-rdp
+    [ -x "$TOOL" ] || { echo "thinclient-rdp fehlt auf diesem Geraet und auf dem Stick - Stick aktualisieren."; exit 4; }
+fi
+if grep -qE '(^| )rd\.overlay(=| |$)' /proc/cmdline 2>/dev/null; then
+    echo "HINWEIS: Der Nur-Lesen-Modus ist an. Aenderungen werden zusaetzlich direkt auf die Platte"
+    echo "         geschrieben und bleiben nach dem Neustart erhalten. Nur-Lesen bleibt an."
+fi
+echo "sudo fragt nach dem Passwort von admin."
+sudo bash "$TOOL" status || exit 1
+ask() { printf '%s' "$1"; IFS= read -r v; v="${v%$'\r'}"; }
+changed=0
+while true; do
+    echo
+    echo "  1 RDP-Server            2 Domaene              3 Anmeldeart        4 Benutzername"
+    echo "  5 Passwort fuer automatische Anmeldung speichern   6 gespeichertes Passwort loeschen"
+    echo "  7 Zertifikat pruefen    8 Programm (FreeRDP/Remmina)                0 fertig"
+    ask 'Auswahl: '
+    case "$v" in
+        1) ask 'Neuer RDP-Server (z. B. firmen-pc.local oder 192.0.2.10:3390): '
+           sudo bash "$TOOL" set server "$v" && changed=1 ;;
+        2) ask 'Neue Domaene (leer = keine): '; [ -n "$v" ] || v=-
+           sudo bash "$TOOL" set domain "$v" && changed=1 ;;
+        3) echo "  m = Benutzername und Passwort eingeben   r = Benutzername merken (nur FreeRDP)"
+           echo "  f = Benutzername fest vorgeben           a = AUTOMATISCH (Windows-Passwort auf dem Geraet!)"
+           ask 'Anmeldeart: '
+           case "$v" in m|M) v=manual ;; r|R) v=remember ;; f|F) v=fixed ;; a|A) v=auto ;; *) echo "Nichts geaendert."; continue ;; esac
+           sudo bash "$TOOL" set login "$v" && changed=1 ;;
+        4) ask 'Benutzername (z. B. max, FIRMA\max oder max@example.com; leer = keiner): '; [ -n "$v" ] || v=-
+           sudo bash "$TOOL" set user "$v" && changed=1 ;;
+        5) echo "ACHTUNG: Das Windows-Passwort liegt dann (nur Base64-kodiert) auf dem Thin Client. Jeder, der"
+           echo "         das Geraet einschaltet, ist am Firmen-PC angemeldet."
+           sudo bash "$TOOL" password && changed=1 ;;
+        6) sudo bash "$TOOL" password-remove && changed=1 ;;
+        7) ask 'p = Zertifikat pruefen (empfohlen), n = NICHT pruefen (unsicher): '
+           case "$v" in p|P) v=check ;; n|N) v=ignore ;; *) echo "Nichts geaendert."; continue ;; esac
+           sudo bash "$TOOL" set cert "$v" && changed=1 ;;
+        8) ask 'f = FreeRDP (empfohlen), r = Remmina: '
+           case "$v" in f|F) v=freerdp ;; r|R) v=remmina ;; *) echo "Nichts geaendert."; continue ;; esac
+           sudo bash "$TOOL" set client "$v" && changed=1 ;;
+        0|'') break ;;
+        *) echo "Bitte 0 bis 8." ;;
+    esac
+done
+[ "$changed" = 1 ] || { echo "Nichts geaendert."; exit 0; }
+printf 'Jetzt neu starten, damit es wirkt? Laufende RDP-Sitzung wird getrennt. [j/N] '
+read -r b; b="${b%$'\r'}"
+case "$b" in j|J|ja|Ja|JA) sudo systemctl reboot ;; *) echo "Kein Neustart - wirkt beim naechsten Start (oder user ab- und wieder anmelden)." ;; esac
+'@
+
+function Get-TcRdpScript {
+    <# RDP-Skript mit eingebettetem thinclient-rdp (falls auf dem Stick vorhanden). #>
+    param([string]$Dir = $PSScriptRoot)
+    $tool = ''
+    foreach ($p in (Join-Path $Dir 'thinclient-rdp.sh'), (Join-Path (Split-Path -Parent $Dir) 'scripts\thinclient-rdp.sh')) {
+        if (Test-Path -LiteralPath $p) {
+            $raw = [IO.File]::ReadAllBytes($p); $tool = [Convert]::ToBase64String([byte[]]@($raw | Where-Object { $_ -ne 13 }))
+            break
+        }
+    }
+    return $script:RdpScript.Replace('@@TOOL@@', $tool)
+}
 
 function Get-TcField([string]$Text, [string]$Name) {
     $m = [regex]::Match($Text, '(?m)^' + [regex]::Escape($Name) + '\s*:\s*(.*?)\s*$')
@@ -165,7 +268,7 @@ function Get-TcIndexHtml {
             $ver = if ($c.Version) { 'v' + (ConvertTo-TcHtmlText $c.Version) } else { '&ndash;' }
             $ip = if ($c.Ip) { ConvertTo-TcHtmlText $c.Ip } else { '&ndash;' }
             $ro = if ($c.ReadOnly) { 'ein' } else { 'aus' }
-            $upd = if ($c.ReadOnly) { "<button disabled title=""Nur-Lesen-Modus: Updates erst nach sudo thinclient-readonly off"">Updates</button>" } else { "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort)"">Updates</button>" }
+            $upd = "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort; im Nur-Lesen-Modus wird zuerst das Ausschalten angeboten)"">Updates</button>" + "<button data-a=""readonly"" data-id=""$id"" title=""Nur-Lesen-Modus ein- oder ausschalten (wirkt erst nach einem Neustart)"">Nur-Lesen</button>" + "<button data-a=""rdp"" data-id=""$id"" title=""RDP-Einstellungen aendern: Server, Domaene, Anmeldung, Zertifikat (auch im Nur-Lesen-Modus)"">RDP</button>"
             [void]$sb.Append("<tr data-id=""$id""><td><span class=""name"">$(ConvertTo-TcHtmlText $c.Id)</span><span class=""m"">$(ConvertTo-TcHtmlText $c.Model)</span></td>")
             [void]$sb.Append("<td class=""s-$($c.State)""><span class=""dot""></span>$stateLabel<span class=""m"">$date</span></td><td>$ver</td><td class=""ip"">$ip</td><td class=""ro"">$ro</td>")
             [void]$sb.Append("<td class=""reach r-wait"">&hellip;</td><td style=""white-space:nowrap""><button class=""primary"" data-a=""connect"" data-id=""$id"" title=""SSH-Fenster als admin"">Verbinden</button><a class=""btn"" href=""/log?id=$id&amp;t=$t"" target=""_blank"">Log</a>$upd</td></tr>")
@@ -282,7 +385,7 @@ function Invoke-TcRun {
     <# Laeuft im eigenen Fenster: Schluessel in einen geschuetzten Temp-Ordner, ssh, aufraeumen. #>
     param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address)
     $name = Split-Path -Leaf $Dir
-    $host.UI.RawUI.WindowTitle = "$name - $(if ($Action -eq 'update') { 'Updates' } else { 'SSH als admin' })"
+    $host.UI.RawUI.WindowTitle = "$name - $(@{ update = 'Updates'; readonly = 'Nur-Lesen-Modus'; rdp = 'RDP-Einstellungen'; connect = 'SSH als admin' }[$Action])"
     if ($Address -notmatch '^[A-Za-z0-9.-]+$' -or $name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Adresse oder Geraetename ungueltig' }
     $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
     if (-not $ssh -and -not $script:DryRun) { throw 'OpenSSH-Client fehlt (Windows-Einstellungen > Optionale Features > OpenSSH-Client).' }
@@ -297,8 +400,9 @@ function Invoke-TcRun {
         if ($LASTEXITCODE) { & icacls.exe $key /grant:r "$($env:USERNAME):R" | Out-Null }
         # Host-Schluessel immer gegen den Eintrag mit dem Geraetenamen pruefen (auch bei neuer IP)
         $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$kh", '-o', "HostKeyAlias=$name", '-o', 'StrictHostKeyChecking=yes')
-        if ($Action -eq 'update') {
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script:UpdateScript -replace "`r`n", "`n")))
+        if ($Action -in 'update', 'readonly', 'rdp') {
+            $scr = switch ($Action) { 'update' { $script:UpdateScript } 'readonly' { $script:ReadOnlyScript } default { Get-TcRdpScript } }
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($scr -replace "`r`n", "`n")))
             $sshArgs += @('-t', "admin@$Address", "f=`$(mktemp) && echo $b64 | base64 -d > `$f && bash `$f; rc=`$?; rm -f `$f; exit `$rc")
         } else {
             $sshArgs += @("admin@$Address")
@@ -379,13 +483,12 @@ function Invoke-TcRequest {
             if (-not $isPost) { return (& $r 405 $txt 'Nur POST') }
             if (-not $cl -or -not $cl.Login) { return (& $r 404 $txt 'Unbekanntes Geraet oder kein Login') }
             $a = $query['a']
-            if ($a -notin 'connect', 'update') { return (& $r 400 $txt 'Unbekannte Aktion') }
-            if ($a -eq 'update' -and $cl.ReadOnly) { return (& $r 400 $txt 'Nur-Lesen-Modus: Updates erst nach "sudo thinclient-readonly off" und Neustart.') }
+            if ($a -notin 'connect', 'update', 'readonly', 'rdp') { return (& $r 400 $txt 'Unbekannte Aktion') }
             $addr = $cl.Ip
             if ($State.Reach -and $State.Reach.ContainsKey($cl.Id) -and $State.Reach[$cl.Id].ok) { $addr = $State.Reach[$cl.Id].addr }
             if (-not $addr) { $addr = $cl.Id }
             Start-TcRunner -Action $a -Client $cl -Address $addr
-            $what = if ($a -eq 'update') { 'Fenster fuer Updates geoeffnet' } else { 'SSH-Fenster geoeffnet' }
+            $what = @{ update = 'Fenster fuer Updates geoeffnet'; readonly = 'Fenster fuer den Nur-Lesen-Modus geoeffnet (Umstellung wirkt erst nach einem Neustart)'; rdp = 'Fenster fuer die RDP-Einstellungen geoeffnet'; connect = 'SSH-Fenster geoeffnet' }[$a]
             return (& $r 200 $txt "$what (admin@$addr).")
         }
         default { return (& $r 404 $txt 'Nicht gefunden') }

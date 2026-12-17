@@ -224,6 +224,8 @@ for i in $(seq 15 -1 1); do
     vt_print "\033[0;1;91m  ABBRECHEN: JETZT AUSSCHALTEN (Netzschalter gedrueckt halten).\033[0m\n"
     sleep 1
 done
-vt_end
-log "Countdown abgelaufen - Installation beginnt."
+# Kein vt_end: Konsole 8 bleibt sichtbar und zeigt ab jetzt den Fortschritt (sonst nur Live-Desktop)
+vt_print '\033[0m\033[2J\033[H'
+progress_start
+log "Countdown abgelaufen - Installation beginnt, Fortschrittsanzeige gestartet."
 exit 0

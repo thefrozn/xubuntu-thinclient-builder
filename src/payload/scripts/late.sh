@@ -30,6 +30,21 @@ log "Cisco: TC_CISCO_ENABLED=${TC_CISCO_ENABLED:-false} -> $CISCO_ACTION ${CISCO
 log "===== late.sh gestartet (Host $TC_HOSTNAME) ====="
 [ -d "$T/etc" ] || die "Zielsystem ist nicht unter $T eingehaengt."
 
+# Updates bei der Installation uebersprungen? (progress.sh hat dazu eine Sperrliste fuer
+# unattended-upgrades ins Zielsystem gelegt.) Sperre ZUERST entfernen - sonst bekaeme der Thin Client
+# nie automatische Sicherheitsupdates.
+rm -f "$T/$TC_SKIP_UPDATES_FILE"
+[ -e "$T/$TC_SKIP_UPDATES_FILE" ] && die "Update-Sperre $TC_SKIP_UPDATES_FILE konnte nicht entfernt werden."
+if [ "${TC_INSTALL_UPDATES:-true}" = false ] && [ -e "$TC_RUN/updates-skipped" ]; then
+    UPD_TEXT="NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)"
+    log "Updates bei der Installation uebersprungen ($(cat "$TC_RUN/updates-skipped")), Sperre entfernt."
+elif [ "${TC_INSTALL_UPDATES:-true}" = false ]; then
+    UPD_TEXT="bei der Installation eingespielt (Ueberspringen hat nicht gegriffen)"
+    log "Updates sollten uebersprungen werden, die Sperre wurde aber nie gesetzt - Updates sind eingespielt."
+else
+    UPD_TEXT="bei der Installation eingespielt"
+fi
+
 # Datei im Zielsystem mit Inhalt (stdin) anlegen: write_file <pfad> <modus>
 write_file() {
     install -D -m "$2" /dev/null "$T$1"
@@ -453,6 +468,7 @@ else
 fi
 # Umschalter fuer die Pruefung des RDP-Server-Zertifikats (wirkt auf thinclient.conf)
 install -D -m 0755 "$SCRIPTS/thinclient-rdpcert.sh" "$T/usr/local/sbin/thinclient-rdpcert" || warn "thinclient-rdpcert konnte nicht installiert werden"
+install -D -m 0755 "$SCRIPTS/thinclient-rdp.sh" "$T/usr/local/sbin/thinclient-rdp" || warn "thinclient-rdp konnte nicht installiert werden"
 RO_TEXT="aus (einschalten: sudo thinclient-readonly on)"
 if [ "${TC_READONLY:-false}" = true ]; then
     if [ "$CISCO_STATUS" = error ]; then
@@ -536,6 +552,7 @@ else
 fi
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
+echo "Updates           : $UPD_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
     echo "WARNUNGEN         :"

@@ -397,6 +397,69 @@ hasnt "1 Monitor: kein right-of" "right-of" "$CALLS"
 printf 'Screen 0\nDP-1 disconnected\n' > "$W/xr"; : > "$CALLS"; bash "$DS" 0; check "kein Monitor: Exit 0" 0 $?
 check "kein Monitor: kein xrandr-Aufruf" 0 "$(wc -l < "$CALLS" | tr -d ' ')"
 
+# =============================== G. Fortschrittsanzeige ======================
+echo "--- G. Fortschrittsanzeige (progress.sh) ---"
+G="$W/g"; mkdir -p "$G/run/logs" "$G/inst"
+PE=(TC_RUN="$G/run" TC_LOGS_RAM="$G/run/logs" TC_INSTALLER_LOGDIR="$G/inst" TC_TTY="$G/tty" TC_DATA="$G/data")
+phase() { env "${PE[@]}" bash -c ". '$SCR/common.sh'; TC_LOGS_RAM='$G/run/logs'; progress_phase"; }
+IL="$G/inst/subiquity-server-debug.log.123"
+check "ohne Installer-Log: Schritt 1" "1|Installation wird vorbereitet" "$(phase)"
+add() { echo "2026-12-17 12:31:00,000 DEBUG root:38 start: subiquity/Install/install/$1: x" >> "$IL"; }
+add configure_apt;                                                               check "apt: Schritt 1" 1 "$(phase | cut -d'|' -f1)"
+add curtin_install/run_curtin_step/cmd-install/stage-partitioning/builtin;        check "Partitionierung: Schritt 2" 2 "$(phase | cut -d'|' -f1)"
+add curtin_install/run_curtin_step/cmd-install/stage-extract/builtin;             check "Kopieren: Schritt 3" "3|Xubuntu wird auf die Platte kopiert" "$(phase)"
+add curtin_install/run_curtin_step/cmd-install/stage-curthooks/builtin/cmd-curthooks/install-grub; check "curthooks: Schritt 4" 4 "$(phase | cut -d'|' -f1)"
+add postinstall;                                                                 check "postinstall: Schritt 5" 5 "$(phase | cut -d'|' -f1)"
+echo "2026-12-17 12:48:00 [late.sh] --- SSH einrichten ---" >> "$G/run/logs/late.log"
+check "late.sh-Schritt: Schritt 6 mit Name" "6|Thin Client wird eingerichtet: SSH einrichten" "$(phase)"
+printf 'TC_HOSTNAME=tc-muster\n' > "$G/run/state.env"
+env "${PE[@]}" TC_PROGRESS_ONCE=1 bash "$SCR/progress.sh"; check "progress.sh einmal: Exit 0" 0 $?
+has "Anzeige: Titel" "THIN CLIENT WIRD INSTALLIERT" "$G/tty"
+has "Anzeige: Warnung" "NICHT ausschalten" "$G/tty"
+has "Anzeige: Geraetename" "tc-muster" "$G/tty"
+has "Anzeige: Schritt" "Schritt 6 von 6 : Thin Client wird eingerichtet: SSH einrichten" "$G/tty"
+has "Anzeige: Balken voll" "[####################################]" "$G/tty"
+[ -e "$G/run/progress.pid" ] && bad "PID-Datei bleibt liegen" || ok "PID-Datei entfernt"
+check "keine Zeile breiter als 80 Zeichen" 0 "$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$G/tty" | awk 'length > 80' | grep -vc 'SSH einrichten')"
+# Laufende Anzeige wird von vt_begin (Report/Fehler) beendet
+: > "$G/tty"; rm -f "$G/run/progress.stop"
+env "${PE[@]}" bash "$SCR/progress.sh" & PP=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$G/run/progress.pid" ] && break; sleep 0.2; done
+has "laeuft: PID-Datei" "$PP" "$G/run/progress.pid"
+env "${PE[@]}" bash -c ". '$SCR/common.sh'; vt_begin" 2>/dev/null
+sleep 0.5; kill -0 "$PP" 2>/dev/null && { bad "vt_begin beendet progress.sh nicht"; kill "$PP"; } || ok "vt_begin beendet progress.sh"
+wait "$PP" 2>/dev/null
+[ -e "$G/run/progress.pid" ] && bad "PID-Datei nach Stopp noch da" || ok "PID-Datei nach Stopp entfernt"
+# Drehzeichen "\" (Durchlauf 3) darf die Steuersequenz danach nicht als Text ausgeben
+for k in 0 1 2 3; do
+    : > "$G/tty"; env "${PE[@]}" bash -c ". '$SCR/common.sh'; progress_draw $(date +%s) $k"
+    hasnt "Drehzeichen $k: keine sichtbare Steuersequenz" '033[' "$G/tty"
+done
+has "Drehzeichen 3 ist ein Backslash" ']  \' "$G/tty"
+
+# Update-Sperre (Updates erst nach der Installation)
+SK="$G/target/etc/apt/apt.conf.d/99thinclient-skip-install-updates"
+tick() { env "${PE[@]}" TC_TARGET="$G/target" bash -c ". '$SCR/common.sh'; skip_updates_tick $1"; }
+mkdir -p "$G/data/autoinstall"; rm -f "$G/run/updates-skipped"
+echo "TC_INSTALL_UPDATES='true'" > "$G/data/autoinstall/thinclient.conf"; mkdir -p "$G/target/etc/apt/apt.conf.d"
+tick 4; check "Updates gewaehlt: nichts zu tun (0)" 0 $?
+[ -e "$SK" ] && bad "Sperre trotz Updates gesetzt" || ok "Updates gewaehlt: keine Sperre"
+echo "TC_INSTALL_UPDATES='false'" > "$G/data/autoinstall/thinclient.conf"
+tick 3; check "Schritt 3 (System wird noch kopiert): noch nicht (1)" 1 $?
+[ -e "$SK" ] && bad "Sperre zu frueh gesetzt" || ok "Schritt 3: keine Sperre"
+tick 4; check "Schritt 4: gesetzt (0)" 0 $?
+has "Sperre: Blacklist .*" 'Unattended-Upgrade::Package-Blacklist { ".*"; };' "$SK"
+[ -s "$G/run/updates-skipped" ] && ok "Merker fuer late.sh gesetzt" || bad "Merker fehlt"
+rm -f "$SK"; tick 5; check "einmal gesetzt: nicht erneut (0)" 0 $?
+[ -e "$SK" ] && bad "Sperre doppelt gesetzt" || ok "nicht erneut gesetzt"
+rm -f "$G/run/updates-skipped"; tick 6; check "Schritt 6 (late.sh laeuft): zu spaet, nicht setzen (1)" 1 $?
+[ -e "$SK" ] && bad "Sperre nach postinstall gesetzt" || ok "Schritt 6: keine Sperre"
+grep -q 'skip_updates_tick' "$SCR/progress.sh" && ok "progress.sh setzt die Sperre" || bad "progress.sh ruft skip_updates_tick nicht"
+grep -q 'TC_SKIP_UPDATES_FILE' "$SCR/late.sh" && ok "late.sh entfernt die Sperre" || bad "late.sh kennt die Sperre nicht"
+
+grep -q 'progress_start' "$SCR/early.sh" && ok "early.sh startet die Anzeige" || bad "early.sh startet die Anzeige nicht"
+check "early.sh: kein vt_end nach dem Countdown" 0 "$(sed -n '/Warnung mit Countdown/,$p' "$SCR/early.sh" | grep -c '^vt_end')"
+
 echo
 if [ "$FAIL" = 0 ]; then echo "Alle Tests bestanden"; else echo "Es gibt Fehler"; fi
 exit "$FAIL"

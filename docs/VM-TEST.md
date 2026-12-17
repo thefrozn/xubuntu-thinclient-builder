@@ -46,7 +46,8 @@ Das legt eine VM der Generation 2 an (UEFI, Secure Boot mit „Microsoft UEFI CA
 
 ## 4. Was du sehen solltest
 
-1. Kein GRUB-Menü. Der Live-Desktop startet, der Installer läuft von selbst.
+1. Kein GRUB-Menü. Der Live-Desktop startet, der Installer läuft von selbst. Nach dem Countdown
+   steht „THIN CLIENT WIRD INSTALLIERT“ mit Schritt 1 bis 6 am Bildschirm.
 2. Der rote Countdown nennt als Zielplatte `/dev/sda` (64 GB). Die Stick-VHDX wird als Boot-Medium
    erkannt und ausgeschlossen.
 3. Nach der Installation steht der Report mit Countdown (10:00) am Bildschirm, darunter

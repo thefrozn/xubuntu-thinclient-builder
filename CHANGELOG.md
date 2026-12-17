@@ -2,6 +2,34 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.4.0 (2026-12-17)
+
+- **Neu: Stick verwalten.** `Stick-verwalten.cmd` auf dem Stick öffnet ein Fenster mit fünf Aufgaben:
+  **Einstellungen ändern** (vorbelegt, Passwörter bleiben ohne Neueingabe), **Nach Updates suchen**
+  (neue Version von GitHub mit Prüfsumme, neues Xubuntu), **Sichern** (verschlüsselte `.tcbak`-Datei mit
+  Einstellungen, Reports und SSH-Schlüsseln), **Wiederherstellen** und **Neu bauen** (neuestes Xubuntu,
+  Einstellungen und Reports bleiben). Nichts davon ändert bereits installierte Thin Clients. Siehe
+  [Handbuch](docs/HANDBUCH.md#stick-verwalten) und [Sicherheit](docs/SICHERHEIT.md).
+- Der Stick enthält jetzt eine Kopie des Programms (`builder\`), damit das Verwalten auch ohne Internet
+  geht.
+- Im Fenster zum Stick-Bau: **„Vorhandenen Stick verwalten …“** (auch für Sticks aus v0.3.9 und älter)
+  und **„Aus Sicherung laden …“** (neuer Stick mit Einstellungen und Reports aus einer Sicherung).
+- Beim Schreiben werden alte Skripte vorher entfernt, damit keine Datei einer älteren Version mit
+  installiert wird.
+- **Neu: Fortschrittsanzeige während der Installation.** Statt des Xubuntu-Desktops steht nach dem
+  Countdown „THIN CLIENT WIRD INSTALLIERT“ mit Schritt (1 bis 6), Laufzeit und Gerätename am Bildschirm.
+- **Updates erst nach der Installation (neuer Standard).** Die Installation dauert dadurch ca. 13 statt
+  ca. 19 Minuten (Testgerät). Neuer Haken „Updates schon bei der Installation einspielen“ für das alte
+  Verhalten. Sticks, die mit älteren Versionen gebaut wurden, behalten das alte Verhalten, bis man es
+  unter „Einstellungen ändern“ umstellt. Wichtig für den Nur-Lesen-Modus, siehe
+  [Sicherheit](docs/SICHERHEIT.md).
+- Übersichtsseite: neuer Knopf **RDP**. Er ändert am installierten Gerät Server, Domäne, Anmeldeart,
+  Benutzer, das Passwort für die automatische Anmeldung, die Zertifikatsprüfung und das Programm. Das
+  geht auch im Nur-Lesen-Modus (direkt auf die Platte) und bei Geräten aus älteren Versionen. Am
+  Gerät: `thinclient-rdp`.
+- Übersichtsseite: neuer Knopf **Nur-Lesen** (ein/aus, wirkt nach einem Neustart). **Updates** geht
+  jetzt auch bei Geräten im Nur-Lesen-Modus: Das Fenster bietet an, ihn auszuschalten und neu zu starten.
+
 ## v0.3.9 (2026-12-17)
 
 - **Neu: Übersicht aller installierten Thin Clients.** `Thin-Clients-Uebersicht.cmd` auf dem Stick

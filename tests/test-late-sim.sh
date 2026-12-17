@@ -41,6 +41,7 @@ missing() { [ -e "$2" ] && bad "$1 (sollte fehlen: $2)" || ok "$1"; }
 #   SIM_BOOTLOADER=missing   Bootloader-Paket fehlt im Zielsystem
 #   SIM_LDM=override|fail    lightdm --show-config: Autologin ueberschrieben | Befehl fehlt
 #   SIM_NOSESSION=1          keine Xfce-Sitzung in /usr/share/xsessions
+#   SIM_UPD=false            Updates erst spaeter; SIM_SKIPSET=1: progress.sh hat die Sperre gesetzt
 sim() {
     local name="$1" cisco="$2" files="$3" instfail="$4"; shift 4
     unset "${!SIM_@}"
@@ -66,6 +67,7 @@ sim() {
         uefi-sb) mkdir -p "$W/efi/efivars"; printf "\006\000\000\000\001" > "$W/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" ;;
         uefi)    mkdir -p "$W/efi/efivars"; printf "\006\000\000\000\000" > "$W/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" ;;
     esac
+    if [ -n "${SIM_SKIPSET:-}" ]; then mkdir -p "$T/etc/apt/apt.conf.d"; echo "Unattended-Upgrade::Package-Blacklist { \".*\"; };" > "$T/etc/apt/apt.conf.d/99thinclient-skip-install-updates"; echo 12:00:00 > "$R/updates-skipped"; fi
     [ "$files" = both ]  && touch "$D/payload/cisco/csc.tar.gz" "$D/payload/cisco/vpn.xml"
     cat > "$D/autoinstall/thinclient.conf" <<C
 TC_BUILD_ID='b1'
@@ -79,6 +81,7 @@ TC_RDP_USER='${SIM_RDPUSER:-}'
 TC_RDP_CERT_IGNORE='${SIM_CERTIGN:-false}'
 TC_READONLY='${SIM_RO:-false}'
 TC_LOCK_TERMINAL='${SIM_TERM:-true}'
+TC_INSTALL_UPDATES='${SIM_UPD:-true}'
 TC_USER_HASH='\$6\$x\$y'
 TC_ADMIN_HASH='\$6\$x\$z'
 TC_CISCO_FILE='$([ "$cisco" = true ] && echo csc.tar.gz)'
@@ -347,6 +350,22 @@ has   "Report: nicht gesperrt"           "Terminal (user)   : NICHT gesperrt - S
 has   "status: MIT WARNUNGEN"            "ERFOLGREICH MIT WARNUNGEN" "$STATUS"
 order_ok
 
+# ============================ Updates bei der Installation ===================
+has   "Report: Updates eingespielt (alter Stick ohne Schalter)" "Updates           : bei der Installation eingespielt" "$REP"
+sim "Updates spaeter, Sperre war gesetzt" false none 0 SIM_UPD=false SIM_SKIPSET=1
+sim_ok
+missing "Update-Sperre im Ziel entfernt"  "$T/etc/apt/apt.conf.d/99thinclient-skip-install-updates"
+has   "Report: Updates spaeter"           "Updates           : NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)" "$REP"
+has   "Log: uebersprungen"                "Updates bei der Installation uebersprungen (12:00:00), Sperre entfernt." "$LOG"
+has   "automatische Updates danach aktiv" 'APT::Periodic::Unattended-Upgrade "1";' "$T/etc/apt/apt.conf.d/20auto-upgrades"
+sim "Updates spaeter, Sperre nie gesetzt" false none 0 SIM_UPD=false
+sim_ok
+has   "Report: hat nicht gegriffen"       "Updates           : bei der Installation eingespielt (Ueberspringen hat nicht gegriffen)" "$REP"
+sim "Updates bei der Installation, verirrte Sperre wird trotzdem entfernt" false none 0 SIM_UPD=true SIM_SKIPSET=1
+sim_ok
+missing "Sperre entfernt"                  "$T/etc/apt/apt.conf.d/99thinclient-skip-install-updates"
+has   "Report: eingespielt"               "Updates           : bei der Installation eingespielt" "$REP"
+
 # ============================ Nur-Lesen-Modus ================================
 sim "Nur-Lesen-Modus aus (Standard)" false none 0
 sim_ok
@@ -362,6 +381,7 @@ missing "keine Passwortdatei"            "$T/etc/thinclient/rdp-autologin"
 has   "Ziel-Konfig: Zertifikat pruefen"  "TC_RDP_CERT_IGNORE=false" "$T/etc/thinclient/thinclient.conf"
 has   "Report: Zertifikat geprueft"      "RDP-Zertifikat    : wird geprueft" "$REP"
 exists "thinclient-rdpcert im Ziel"      "$T/usr/local/sbin/thinclient-rdpcert"
+exists "thinclient-rdp im Ziel"          "$T/usr/local/sbin/thinclient-rdp"
 
 sim "RDP: Zertifikat nicht pruefen" false none 0 SIM_CERTIGN=true
 sim_ok
