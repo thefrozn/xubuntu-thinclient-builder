@@ -582,10 +582,16 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   - Fehler von mir: perl-Ersetzung beschädigte thinclient-persist.sh (aus Git wiederhergestellt);
     `sed -i` auf Build-ThinClientStick.ps1 (Regelverstoß) – BOM geprüft, Zeilenenden auf CRLF normalisiert.
   - **Offen (nach dem Pre-Release):** VM-Test mit 2 Verbindungen (Liste, auto je Verbindung, Nur-Lesen),
-    Screenshot der Auswahlliste; installation.gif zeigt noch das Fenster ohne die Zeile „Verbindung“.
+    Screenshot der Auswahlliste.
 - **v0.4.1 Pre-Release veröffentlicht (2026-12-17), VM-Test nachgereicht:** Stick per Einstellungen ändern auf
   2 Verbindungen (1 merken, 2 automatisch), Installation 16 min, Report mit beiden. Auswahlliste erscheint,
   Verbindung 2 ohne Dialog in Windows, nach Abmelden Liste wieder, Verbindung 1 Anmeldedialog mit Namen im
   Titel, Abbrechen → Liste. Screenshot docs/bilder/test-auswahlliste.png (IP ersetzt). VMs gestoppt.
   Nicht am Gerät getestet: Nur-Lesen mit mehreren Verbindungen, Knopf RDP mit w/n/x.
   Test-Stick danach wieder auf 1 Verbindung (Benutzername merken), rdp-autologin-2 gelöscht.
+- **installation.gif neu (2026-12-17):** 78 s, 960x540, 0,54 MB. Fenster v0.4.1 gerendert (zwei Verbindungen
+  Buchhaltung/Lager mit Neu), Log-Zeilen wie 2026-12-11 (nur Versionszeile v0.4.1), Fortschrittsanzeige
+  (test-fortschritt.png) statt alter Installationsansicht, „ca. 15 Minuten“, Ablaufbild mit Auswahlliste, am Ende
+  Auswahlliste aus dem v0.4.1-Test (Zeilen mit Platzhaltern überdeckt). Standbild installation.png = Ablaufbild.
+  Skripte im Scratchpad: gif\render-gui2.ps1, gif\compose2.ps1. Nächster Schritt: Nur-Lesen mit mehreren
+  Verbindungen am Gerät, dann VNC.

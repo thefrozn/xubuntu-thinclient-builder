@@ -6,7 +6,7 @@ Der ganze Ablauf in gut einer Minute (ohne Ton):
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="bilder/installation.png">
-  <img src="bilder/installation.gif" width="640" alt="Einrichtung in vier Schritten: Einstellungen im Fenster am Windows-PC, Stick erstellen, Thin Client vom Stick installieren (15 Sekunden Warnung, automatische Installation, Report, Ausschalten), Übersicht über alle Änderungen und danach die RDP-Anmeldung.">
+  <img src="bilder/installation.gif" width="640" alt="Einrichtung in vier Schritten: Einstellungen im Fenster am Windows-PC, Stick erstellen, Thin Client vom Stick installieren (15 Sekunden Warnung, automatische Installation, Report, Ausschalten), Übersicht über alle Änderungen und danach die RDP-Anmeldung, bei mehreren Verbindungen mit Auswahlliste.">
 </picture>
 
 ## Was du brauchst
