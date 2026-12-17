@@ -625,3 +625,8 @@ Letzte Aktualisierung: 2026-12-17 (v0.4.4 Fernwartung am Gerät getestet)
   thinclient-vnc erkennt geschlossenen Viewer (ss, 2 Prüfungen da / 3 weg), Wächter pausiert 12 s. Alles danach am
   Gerät bestätigt. Bilder test-vnc-zustimmung.jpg / test-vnc-aktiv.jpg (Ausschnitt ohne Leisten = ohne IP/Wetter).
   Nicht am Gerät: ohne Zustimmung, Nachinstallation auf älterem Gerät. Viewer kommt unter Windows evtl. nicht nach vorn.
+- **v0.4.4 als Pre-Release veröffentlicht (2026-12-17):** Commit e84acc1, ZIP sha256 ceecfe92…970f (71 Dateien),
+  Digest auf GitHub geprüft, Test-PrivateData -History -Online OK. v0.4.3-Release-Text mit „Bekannte Fehler“ → v0.4.4.
+  Test-Stick zurückgesetzt (Original-Admin-Hash geprüft, Stand v0.4.4, 1 Verbindung, Nur-Lesen aus, VNC an mit
+  Zustimmung), Testpasswort gelöscht, Test-VMs gestoppt. Nächster Schritt: Feld-Thin-Client (Fotos vom
+  Auftraggeber abwarten).
