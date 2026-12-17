@@ -506,4 +506,4 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   Release v0.3.9 (Vorabversion, ZIP 61 Dateien, SHA-256 laut API = lokal). Test-PrivateData `-History`: erlaubte
   Zeilen (lokale Liste) gelten jetzt auch im Verlauf (vorher meldete jeder Stand ab cde38f9 die Kontaktzeile);
   `-History -Online` danach OK. Shell-Tests vor dem Release: diag-logs 76, helpers 141, hostname 16,
-  install-end 49, kiosk 104 OK; late-sim lief beim Release noch (Ergebnis wird nachgereicht).
+  install-end 49, kiosk 104 OK; late-sim 440 OK (nach dem Release fertig).
