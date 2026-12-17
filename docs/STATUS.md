@@ -555,3 +555,9 @@ Letzte Aktualisierung: 2026-12-10 (GitHub-Regeln, Historie bereinigt, Tests-Seit
   wieder an → alles OK. Erkenntnis für Testtreiber: sudo verwirft vorab getippte Eingaben (TCSAFLUSH), Zeilen
   deshalb einzeln mit Pause schicken. Admin-Testpasswort auf dem Stick danach durch den Original-Hash ersetzt.
   Offen: Update-TcBuilder gegen das Release; v0.4.1 mehrere RDP-Verbindungen; danach VNC.
+- **Nach Updates suchen gegen das Release v0.4.0 geprüft (2026-12-17, ohne Adminrechte):** Get-TcUpdateInfo meldet
+  „aktuell“ (Programm v0.4.0) bzw. „-> NEUER“ (simuliert v0.3.9); Download der Release-ZIP, SHA-256 = API-Digest,
+  manipulierte Datei erkannt, SelfTest des heruntergeladenen Builders rc=0. Der Schreibschritt (-ApplyTo als Admin)
+  ist derselbe Code wie im VM-Test „apply“; ein eigener Admin-Modus dafür wurde nicht angelegt (bräuchte OK des
+  Nutzers). Testreste (Sicherungsdateien, Passwortdateien) gelöscht. Auf dem Stick liegt noch der Report-Ordner
+  des abgebrochenen Laufs (-2, Status LAEUFT) – Nutzer entscheidet.
