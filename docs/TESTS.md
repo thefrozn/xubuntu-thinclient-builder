@@ -1,5 +1,7 @@
 # Tests
 
+[English](en/TESTS.md)
+
 Was getestet ist, in welcher Konstellation, und was nicht. Stand: v0.3.2 (Dezember 2026).
 Begriffe: [Glossar](GLOSSAR.md).
 

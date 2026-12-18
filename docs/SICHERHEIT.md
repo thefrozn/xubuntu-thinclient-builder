@@ -1,5 +1,7 @@
 # Sicherheitshinweise
 
+[English](en/SECURITY.md)
+
 | Risiko | Was das bedeutet | Was du tun solltest |
 |---|---|---|
 | **Der Stick löscht jeden Rechner**, von dem er bootet | Gelöscht wird die größte interne Platte, **vollständig**. Seit v0.2.0 startet der Stick auch auf alten PCs mit Legacy-BIOS – damit kommen noch mehr Rechner in Frage. **Ab v0.4.5 (Standard):** Ist die Platte nicht leer (z. B. Windows auf einem Büro-PC, in dem der Stick vergessen wurde), zeigt der Stick, was darauf liegt, und löscht nur, wenn jemand einen vierstelligen Zufallscode eintippt. Ohne Eingabe schaltet er sich nach 10 Minuten aus, ohne etwas zu löschen. Eine **leere** Platte wird ohne Eingabe nach 15 Sekunden Warnung installiert, ebenso nach „NEU INSTALLIEREN“ im Startmenü. Wer die Rückfrage beim Stick-Bau **abwählt**, bekommt das alte Verhalten: Jede Platte wird nach 15 Sekunden ohne Eingabe gelöscht. | Rückfrage anlassen. Stick trotzdem deutlich beschriften („LÖSCHT PC!“), wegschließen, nicht verleihen. Wer vor dem Gerät sitzt und den Code eintippt, kann löschen. |

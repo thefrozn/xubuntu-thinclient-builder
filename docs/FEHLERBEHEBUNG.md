@@ -1,5 +1,7 @@
 # Fehlerbehebung
 
+[English](en/TROUBLESHOOTING.md)
+
 ## Zuerst: Logs auf dem Stick
 
 Jede Installation, ob erfolgreich oder nicht, legt auf dem Stick (Laufwerk `TCDATA`) einen Ordner an:
@@ -38,7 +40,8 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 | Vom Stick übernehmen: „… mit anderer MAC-Adresse“ | Zwei verschiedene Geräte haben denselben Namen (z. B. von zwei Sticks). Nichts übernommen. Report-Ordner prüfen; im Zweifel das alte Gerät aus `data\clients\` entfernen und erneut übernehmen. |
 | Vom Stick übernehmen: „… aelter als der im Inventar“ | Das Gerät wurde seitdem neu installiert. Der alte Schlüssel gilt nicht mehr; den Report-Ordner auf dem Stick löschen. |
 | Status abfragen: „Der Host-Schluessel stimmt nicht“ | Unter der Adresse antwortet ein anderes Gerät, oder das Gerät wurde neu installiert und der neue Report ist noch nicht übernommen. Neuen Report vom Stick übernehmen. |
-| Status abfragen: „Anmeldung abgelehnt“ | Der Schlüssel im Tresor passt nicht mehr (Gerät neu installiert). Neuen Report übernehmen. || ThinClientManager: „Selbstaktualisierung nur im portablen Ordner“ | Er läuft aus dem Git-Ordner (Entwicklung). Die Release-ZIP verwenden. |
+| Status abfragen: „Anmeldung abgelehnt“ | Der Schlüssel im Tresor passt nicht mehr (Gerät neu installiert). Neuen Report übernehmen. |
+| ThinClientManager: „Selbstaktualisierung nur im portablen Ordner“ | Er läuft aus dem Git-Ordner (Entwicklung). Die Release-ZIP verwenden. |
 | ThinClientManager: Aktualisieren meldet „Umbenennen fehlgeschlagen“ | Eine Datei in `app\` ist geöffnet (z. B. im Editor) oder ein zweiter ThinClientManager läuft aus demselben Ordner. Alles schließen und erneut versuchen; die alte Fassung bleibt bis dahin aktiv. |
 | Stick erscheint nicht in der Liste | Es werden nur USB-Wechseldatenträger angezeigt. Manche Sticks melden sich als Festplatte: dann „Auch externe USB-Festplatten anzeigen“ anhaken und **genau** prüfen. |
 | „Stick zu klein: mindestens … GB noetig.“ | Größeren Stick nehmen (mindestens 8 GB). |

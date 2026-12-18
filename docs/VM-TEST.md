@@ -1,5 +1,7 @@
 # Test in einer virtuellen Maschine (Hyper-V)
 
+[English](en/VM-TEST.md)
+
 Damit kannst du den Stick ohne echten Thin Client ausprobieren. Statt eines USB-Sticks baut das
 Skript eine virtuelle Platte (VHDX). Kein physischer Datenträger wird angefasst.
 

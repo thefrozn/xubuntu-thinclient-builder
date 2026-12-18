@@ -1,5 +1,7 @@
 # Dokumentation
 
+[English](en/README.md)
+
 ## Loslegen
 
 - [Installation](INSTALLATION.md): Stick bauen und Thin Client installieren, Schritt für Schritt.
@@ -20,7 +22,8 @@
 
 - [Tests](TESTS.md): was in welcher Konstellation getestet ist und was nicht.
 - [Funktionsweise](ARCHITEKTUR.md): Aufbau des Sticks, Ablauf der Installation, Entscheidungen.
-- [Sicherheit](SICHERHEIT.md): Risiken und Schutzmaßnahmen.
+- [Sicherheit](SICHERHEIT.md): Risiken und Schutzmaßnahmen; Lücken melden, offene Ports: [SECURITY.md](../SECURITY.md).
+- [Regeln für den GitHub-Auftritt](GITHUB-RULES.md): wie README, Doku und Bilder aufgebaut sind.
 - [Projektstand und Tests](STATUS.md): Fortschritt und Testergebnisse.
 - [Recherche](RECHERCHE.md): geprüfte Fakten und offene Punkte.
 - [Anforderungen](ANFORDERUNGEN.md): der Auftrag im Wortlaut.

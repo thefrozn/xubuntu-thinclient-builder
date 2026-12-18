@@ -1,0 +1,85 @@
+# Sicherheit / Security
+
+[Deutsch](#deutsch) · [English](#english)
+
+## Deutsch
+
+### Eine Lücke melden
+
+Bitte **nicht** als öffentliches Issue. Melde Sicherheitslücken nur über
+[Private vulnerability reporting](https://github.com/thefrozn/xubuntu-thinclient-builder/security/advisories/new)
+(Reiter **Security** → **Report a vulnerability**). Schreib keine Passwörter, Schlüssel oder internen Adressen in die
+Meldung. Behobene Lücken werden als GitHub Security Advisory veröffentlicht, ohne Angriffswege.
+
+### Unterstützte Versionen
+
+Alle Versionen sind Vorabversionen. Korrekturen kommen nur in die jeweils neueste Version
+([Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)). Ältere Versionen werden nicht
+nachgebessert.
+
+### Offene Ports eines installierten Thin Client
+
+Geprüft am 2026-12-18 an einem mit v0.4.5 installierten Gerät (`ss -tuln`).
+
+| Port | Dienst | Erreichbar | Anmeldung | Verschlüsselt |
+|---|---|---|---|---|
+| 22/tcp | SSH (OpenSSH) | Netzwerk | nur Schlüssel, nur Konto `admin`, kein Passwort, kein root | ja |
+| 5353/udp | mDNS (Avahi, Xubuntu-Standard) | Netzwerk | keine (gibt den Gerätenamen im LAN bekannt) | nein |
+| 5900/tcp | VNC (nur während einer Fernwartung) | nur das Gerät selbst (127.0.0.1) | kein eigenes Passwort; während der Sitzung für jedes Konto auf dem Gerät erreichbar, von außen nur durch den SSH-Tunnel als `admin` | über SSH |
+| 631/tcp | Druckdienst (CUPS) | nur das Gerät selbst | – | – |
+| 53, 323, 546 | Namensauflösung, Zeit, DHCPv6 (Systemdienste) | nur das Gerät selbst bzw. Client | – | – |
+
+Ausgehend: RDP zum Firmen-PC (TLS, auf Windows mit NLA), auf Wunsch Cisco Secure Client.
+Der Admin-PC öffnet keine Ports; der ThinClientManager verbindet sich nur auf Knopfdruck per SSH.
+
+### Wie Geheimnisse gespeichert werden
+
+- **Passwörter für `admin` und `user`:** nur als SHA-512-crypt-Hash auf dem Stick und dem Gerät.
+- **Automatische RDP-Anmeldung (nur wenn gewählt):** das Windows-Passwort Base64-kodiert (nicht verschlüsselt) auf
+  dem Stick und auf dem Gerät (`/etc/thinclient/rdp-autologin`, nur root und `user` lesbar).
+- **SSH-Schlüssel für `admin`:** nach der Installation auf dem Stick unter `reports\<gerät>\`. Mit dem
+  ThinClientManager kommen sie in den Tresor und werden vom Stick gelöscht.
+- **Tresor:** KeePassXC-Datei (`data\tresor.kdbx`) mit Master-Passwort. Das Master-Passwort steht nur im
+  Arbeitsspeicher.
+
+Alle bekannten Risiken und Schutzmaßnahmen: [docs/SICHERHEIT.md](docs/SICHERHEIT.md).
+
+## English
+
+### Reporting a vulnerability
+
+Please do **not** open a public issue. Report vulnerabilities only through
+[private vulnerability reporting](https://github.com/thefrozn/xubuntu-thinclient-builder/security/advisories/new)
+(tab **Security** → **Report a vulnerability**). Do not put passwords, keys or internal addresses in the report.
+Fixed vulnerabilities are published as a GitHub Security Advisory, without attack paths.
+
+### Supported versions
+
+All versions are pre-releases. Fixes go into the newest version only
+([Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)). Older versions are not patched.
+
+### Open ports of an installed thin client
+
+Checked on 2026-12-18 on a device installed with v0.4.5 (`ss -tuln`).
+
+| Port | Service | Reachable from | Authentication | Encrypted |
+|---|---|---|---|---|
+| 22/tcp | SSH (OpenSSH) | network | key only, `admin` account only, no password, no root | yes |
+| 5353/udp | mDNS (Avahi, Xubuntu default) | network | none (announces the device name on the LAN) | no |
+| 5900/tcp | VNC (only during a remote support session) | the device itself only (127.0.0.1) | no password of its own; during the session reachable for every account on the device, from outside only through the SSH tunnel as `admin` | via SSH |
+| 631/tcp | printing service (CUPS) | the device itself only | – | – |
+| 53, 323, 546 | name resolution, time, DHCPv6 (system services) | the device itself or client only | – | – |
+
+Outgoing: RDP to the office PC (TLS, with NLA on Windows), optionally Cisco Secure Client.
+The admin PC opens no ports; the ThinClientManager connects via SSH only when you click a button.
+
+### How secrets are stored
+
+- **Passwords for `admin` and `user`:** only as SHA-512-crypt hashes on the stick and the device.
+- **Automatic RDP logon (only if chosen):** the Windows password Base64-encoded (not encrypted) on the stick and on
+  the device (`/etc/thinclient/rdp-autologin`, readable by root and `user` only).
+- **SSH keys for `admin`:** after installation on the stick under `reports\<device>\`. The ThinClientManager moves
+  them into the vault and deletes them from the stick.
+- **Vault:** KeePassXC file (`data\tresor.kdbx`) with a master password. The master password is kept in memory only.
+
+All known risks and safeguards: [docs/en/SECURITY.md](docs/en/SECURITY.md).

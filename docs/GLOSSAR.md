@@ -1,5 +1,7 @@
 # Glossar
 
+[English](en/GLOSSARY.md)
+
 Neue Begriffe kommen zuerst hierher.
 
 - **admin / user:** Die zwei Konten auf dem Thin Client. `admin` ist das Wartungskonto mit

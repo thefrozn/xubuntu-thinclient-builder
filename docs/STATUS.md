@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 2)
+Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 3)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -694,3 +694,12 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 2)
   Warnzeile bleibt; keine Discussions; Wiki aus, Website, Topics). Schritt 2 (Regeln, CONTRIBUTING, CLAUDE.md) erledigt.
   Weiter: Schritt 3 Doku (Übersetzung, SECURITY.md, VERSION, Glossar EN), Schritt 4 README und Bilder (Haltepunkt
   vor dem Hauptbild), Schritt 5 Vorlagen und Test, Schritt 6 Repo-Kopf. Danach Phase 3 (v0.7.0) nach OK.
+  Schritt 3 erledigt: ganze Benutzer-Doku englisch unter `docs/en/` (Startseite, Installation, VM-Test, Handbuch→MANUAL,
+  Fehlerbehebung→TROUBLESHOOTING, Glossar→GLOSSARY, Architektur→ARCHITECTURE, Sicherheit→SECURITY, Tests), deutsche Seiten
+  mit Link „English“; neue `SECURITY.md` (Meldeweg, Versionen, Ports an der Test-VM mit `ss -tuln` geprüft: 22/tcp SSH,
+  5353/udp mDNS im Netz, sonst nur lokal) und `VERSION`; Schnellweg (ein Befehl) aus dem README in INSTALLATION.md.
+  **Anleitungsfehler (gemeldet, Code nicht geändert):** Der Ein-Befehl-Weg bricht in PowerShell 7 ab („Get-FileHash
+  nicht erkannt“, PSModulePath von pwsh wird an powershell.exe 5.1 vererbt). In der Anleitung vermerkt; Codekorrektur in
+  `schnellstart.ps1` mit v0.7.0. Aus cmd/Windows PowerShell in leerem Benutzerordner geprüft: Download, Prüfsumme,
+  Entpacken, ThinClientManager startet. Frischer Klon: Test-BuildFunctions/ConnectCmd/StartCmd grün. Nicht prüfbar hier:
+  Hyper-V-Befehle aus VM-TEST.md, Stick-Bau mit Adminrechten.

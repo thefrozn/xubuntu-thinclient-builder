@@ -1,5 +1,7 @@
 # Installation
 
+[English](en/INSTALLATION.md)
+
 Vom Download bis zum fertigen Thin Client. Begriffe: [Glossar](GLOSSAR.md).
 
 Der ganze Ablauf in gut einer Minute (ohne Ton):
@@ -23,6 +25,34 @@ Der ganze Ablauf in gut einer Minute (ohne Ton):
   (`.xml`) und die VPN-Adresse. Das bekommst du von deiner IT.
 
 ## A) Herunterladen
+
+### Schnellweg: ein Befehl
+
+Öffne die **Eingabeaufforderung** (`cmd`) oder **Windows PowerShell**, füge diese Zeile ein und drücke Enter:
+
+```
+powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
+```
+
+Sie lädt die neueste Version nach „Downloads“, prüft die Prüfsumme und startet den **ThinClientManager**.
+
+**Bekannter Fehler (bis v0.6.0):** In **PowerShell 7** (z. B. im Windows-Terminal) bricht der Befehl mit
+„Get-FileHash … wurde nicht … erkannt“ ab. Dann die Eingabeaufforderung nehmen (Windows-Taste, `cmd`, Enter) oder
+Weg 1 unten.
+
+Danach im ThinClientManager:
+
+1. Reiter **Verbindungen**: **Neu**, Name und RDP-Server eintragen, **Speichern**.
+2. USB-Stick einstecken. Reiter **Sticks**: **Neuen Stick bauen …**, Verbindungen anhaken, **Weiter …**.
+3. Stick wählen, Passwörter für `admin` und `user` eintragen, **Stick erstellen**. Fragt Windows
+   nach Adminrechten: **Ja**.
+4. Thin Client mit LAN-Kabel vom Stick starten. Er installiert sich und schaltet sich aus.
+5. Stick wieder einstecken. Reiter **Thin Clients**: Gerät wählen, z. B. **SSH als admin**.
+
+Den Ordner `ThinClientManager` kannst du auf ein Netzlaufwerk, einen USB-Stick oder den PC legen.
+Einzelheiten zu jedem Schritt stehen unten und im [Handbuch](HANDBUCH.md#thinclientmanager-verwaltungstool).
+
+### Andere Wege
 
 Weg 1 (empfohlen): Öffne die [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases/latest)
 und lade unter „Assets“ die Datei **`xubuntu-thinclient-builder-v….zip`** herunter.

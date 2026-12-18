@@ -1,5 +1,7 @@
 # Architektur und Design-Entscheidungen
 
+[English](en/ARCHITECTURE.md)
+
 ## Projektstruktur
 
 ```

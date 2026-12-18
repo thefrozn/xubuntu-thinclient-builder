@@ -1,5 +1,7 @@
 # Handbuch
 
+[English](en/MANUAL.md)
+
 Betrieb und Wartung eines installierten Thin Clients. Installation: [INSTALLATION.md](INSTALLATION.md).
 
 ## Anmeldung am Firmen-PC
