@@ -667,3 +667,8 @@ Letzte Aktualisierung: 2026-12-18 (v0.5.0 ThinClientManager Phase 1)
     eigenen Ordner und startet Start.cmd.
   - Tests: Test-Manager.ps1 (76 OK, auch UNC über \\localhost\C$), alle anderen grün (PS 5.1 und 7).
   - Nicht geprüft: echte UAC-Abfrage, Stick-Bau über den Manager, Installation damit (Auftraggeber bitten).
+- **v0.5.0 als Pre-Release veröffentlicht (2026-12-18):** Commits f20fadc + 1494eec (PSModulePath-Fix für .cmd aus
+  PowerShell 7), ZIP sha256 f0022239…5633 (79 Dateien, Ordner ThinClientManager\), Digest auf GitHub geprüft,
+  Test-PrivateData -History -Online OK. Live gegen GitHub: Save-TcRelease lädt v0.5.0, Prüfsumme OK, app\ erkannt.
+  **STOPP: Auf OK des Auftraggebers warten**, dann Phase 2 (v0.6.0). Offen bis dahin: echte UAC-Abfrage und
+  Stick-Bau über den ThinClientManager (Auftraggeber bitten oder gemeinsam testen).
