@@ -3,7 +3,11 @@
 ## Projektstruktur
 
 ```
+ThinClientManager.ps1            Verwaltungstool (ab v0.5.0): Reiter Sticks, Thin Clients, Verbindungen,
+                                 Backup, Einstellungen; lädt Build-ThinClientStick.ps1 -Library und die
+                                 Übersicht als Funktionsbibliotheken (nichts doppelt)
 Build-ThinClientStick.ps1        Stick-Erstellung (GUI, Download, Partitionierung, Hashes)
+src/manager/Start.cmd            Startdatei des ThinClientManager (→ Wurzel des Release-Ordners)
 src/autoinstall/autoinstall.yaml Autoinstall-Vorlage (Subiquity)
 src/grub/grub.cfg                GRUB-Vorlage für UEFI UND Legacy-BIOS (Timeout 0, Kernel-Parameter,
                                  Schutz vor Neuinstallation)
@@ -18,12 +22,63 @@ src/payload/xfconf/              Xfce-Einstellungen (kein Bildschirmschoner/Stan
 src/windows/                     Thin-Clients-Uebersicht.cmd/.ps1 (Übersichtsseite; .cmd → TCDATA,
                                  .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII),
                                  Stick-verwalten.cmd (→ TCDATA, startet TCDATA\builder\ mit -Manage)
-tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-StickVerwalten.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
+tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-Manager.ps1, Test-StickVerwalten.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
                                  test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh, test-vnc.sh, test-wipe-confirm.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
                                  Fehlerbehebung, Sicherheit, VM-Test
 ```
+
+## ThinClientManager (ab v0.5.0)
+
+Release-ZIP (gebaut von `tools/New-ReleaseZip.ps1`):
+
+```
+ThinClientManager/Start.cmd      ASCII/CRLF; AllSigned-Prüfung, Unblock-File nur in app\, startet
+                                 app\ThinClientManager.ps1 (-STA, Fenster ohne Konsole)
+ThinClientManager/app/           Programm = Repo-Inhalt (ohne tests/ und interne Doku)
+ThinClientManager/tools/         zur Laufzeit geladen: Xubuntu-ISO, GRUB, VNC-Viewer (feste SHA-256)
+ThinClientManager/data/          connections.json, cisco\, logs\ (ab v0.6.0 clients\, Tresor)
+ThinClientManager/settings.json  SyncPath (zentraler Ordner), CheckUpdatesOnStart
+```
+
+- **Portabel:** `Get-TcPortableRoot` erkennt `app\` mit `Start.cmd` daneben. Dann gehen Cache und Logs
+  nach `tools\` bzw. `data\logs\` statt nach `%LOCALAPPDATA%`. Keine Registry. Aus dem Git-Ordner
+  gestartet (Entwicklung) liegen die Daten unter `%LOCALAPPDATA%\xubuntu-thinclient-builder\manager`.
+- **Gemeinsamer Code:** `ThinClientManager.ps1` lädt `Build-ThinClientStick.ps1 -Library` und
+  `Thin-Clients-Uebersicht.ps1` per Dot-Sourcing. Der Reiter Sticks ist `Show-TcManageGui -Container`
+  (die Bedienelemente liegen in `$script:TcMg`, weil Ereignisse nach dem Ende der Funktion laufen); ein
+  neuer Stick ist `Show-TcGui -Preset` mit den gewählten Verbindungen. `Stick-verwalten.cmd` und die
+  Übersicht auf dem Stick bleiben und nutzen dieselben Funktionen.
+- **Verbindungen:** `data\connections.json` (`Format = 1`), Felder Name, Server, Domain, Login, User,
+  CertIgnore, CiscoEnabled, VpnAddress, CiscoPackage, CiscoProfile. Kein Passwortfeld
+  (`Save-TcmConnections` verweigert es). Geprüft mit `Test-TcConfig` (gleiche Regeln wie der Stick-Bau).
+  Cisco gilt fürs ganze Gerät: Gewählte Verbindungen mit unterschiedlichem Cisco werden abgelehnt.
+  Cisco-Dateien liegen in `data\cisco\` und werden relativ gespeichert.
+- **Schreiben ohne halbe Dateien:** erst `<datei>.tmp-<PID>`, dann `File.Replace`/`Move`.
+- **Adminrechte nur zum Schreiben:** Die Fenster laufen ohne Adminrechte (nur `-NoGui` und `-ApplyTo`
+  fordern sie beim Start an). `Invoke-TcBuild`, `Invoke-TcStickUpdate`, `Invoke-TcRebuild`,
+  `Invoke-TcBuildFromBackup` und das Anwenden einer neuen Version prüfen `Test-TcAdmin` und rufen sonst
+  `Invoke-TcElevated` auf:
+  1. Auftragsordner `%TEMP%\tc-admin-<guid>` (ACL: Benutzer + Administratoren, nicht vererbt).
+  2. `job.xml` (Clixml) mit Aufruf, Argumenten und Pfaden; Konfiguration über `ConvertTo-TcWorkerCfg`:
+     `admin`/`user` als SHA-512-crypt-Hash, Windows-Passwort der automatischen Anmeldung Base64, kein
+     Klartext. Netzlaufwerke werden zu UNC-Pfaden (die erhöhte Sitzung kennt sie nicht).
+  3. `powershell.exe -File Build-ThinClientStick.ps1 -Worker <ordner>` mit `-Verb RunAs`, verborgen.
+     Der Hilfsprozess führt den Aufruf im bekannten Runspace aus und schreibt `log.txt`,
+     `progress.txt` und am Ende `result.xml`.
+  4. Der Aufrufer liest Log und Fortschritt alle 300 ms in `$script:TcSync` (das Fenster bleibt
+     aktuell), übernimmt Ergebnis oder Fehler und löscht den Ordner.
+  UAC abgelehnt → „Adminrechte wurden nicht erteilt – am Stick wurde nichts geändert.“
+  Testschalter: `TC_ELEVATE_TEST=1` (ohne RunAs), `TC_TEST_ADMIN`.
+- **Selbstaktualisierung:** `Find-TcmUpdate` vergleicht `Get-TcVersion` mit
+  `<SyncPath>\ThinClientManager\app\Build-ThinClientStick.ps1` und (beim Knopf oder ohne zentralen
+  Ordner) mit dem neuesten GitHub-Release. GitHub: `Save-TcRelease` (gemeinsam mit „Nach Updates
+  suchen“) lädt die ZIP, prüft die SHA-256 aus der GitHub-API (Pflicht) und entpackt. `Install-TcmApp`
+  kopiert nach `app.neu`, prüft die Version, benennt `app` → `app.alt` und `app.neu` → `app` um,
+  ersetzt `Start.cmd` und löscht `app.alt`. `data\`, `tools\`, `settings.json` bleiben. Danach Neustart.
+- **Thin Clients:** Phase 1 liest die `reports\` aller angeschlossenen Sticks (`Get-TcClients` der
+  Übersicht). Erreichbarkeit (`Test-TcReach`, 1,5 s) und Aktionen (`Start-TcRunner`) nur auf Knopfdruck.
 
 ## Stick-Layout (MBR, seit v0.2.0; vorher GPT)
 

@@ -39,6 +39,81 @@ Auf dem Stick liegt für jedes Gerät ein Ordner `reports\<gerätename>\`. Der G
 | `admin_ed25519`, `known_hosts` | privater SSH-Schlüssel und Fingerabdruck des Geräts (für `connect.cmd`) |
 | `logs\` | Diagnose-Logs, nur für die Fehlersuche. Nach Erfolg kann der Ordner gelöscht werden. |
 
+## ThinClientManager (Verwaltungstool)
+
+Ab v0.5.0 bündelt der ThinClientManager alles in einem Fenster: Sticks bauen und verwalten,
+installierte Thin Clients, RDP-Verbindungen. Er ist **portabel**: keine Installation, keine
+Registry, zum Starten keine Adminrechte.
+
+![ThinClientManager: Reiter Verbindungen und Thin Clients](bilder/manager.png)
+
+**Starten:**
+
+1. Die ZIP der [neuesten Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)
+   entpacken. Darin liegt der Ordner `ThinClientManager`:
+
+   | Ordner/Datei | Inhalt |
+   |---|---|
+   | `Start.cmd` | Start per Doppelklick |
+   | `app\` | das Programm (wird bei einer neuen Version ersetzt) |
+   | `tools\` | zur Laufzeit geladene Werkzeuge, z. B. der VNC-Viewer, und das Xubuntu-Abbild |
+   | `data\` | deine Daten: Verbindungen, Cisco-Dateien, Logs. **Mitsichern.** |
+   | `settings.json` | Einstellungen, z. B. der zentrale Ordner |
+
+2. Den Ordner dorthin legen, wo du ihn brauchst: auf den PC, einen USB-Stick oder ein Netzlaufwerk
+   (`\\server\freigabe\...` geht direkt).
+3. **`Start.cmd` doppelklicken.** Erlaubt eine Gruppenrichtlinie nur signierte Skripte, erscheint
+   eine Meldung, siehe [Windows blockiert das Skript](INSTALLATION.md#windows-blockiert-das-skript).
+
+**Reiter Verbindungen:** RDP-Verbindungen für neue Sticks.
+
+1. **Neu** klicken. **Name** (so erscheint die Verbindung im Menü des Thin Clients), **RDP-Server**,
+   bei Bedarf **Windows-Domäne**, **Anmeldung** und **Benutzername** eintragen.
+2. Nur wenn der Server nur über VPN erreichbar ist: **Vorher Cisco Secure Client VPN verbinden**,
+   VPN-Adresse eintragen, Paket und Profil wählen. Die Dateien werden nach `data\cisco\` kopiert.
+3. **Speichern.** Fehler stehen rot unter den Feldern (gleiche Regeln wie beim Stick-Bau).
+4. **Vom Stick übernehmen …** liest die Verbindungen aller angeschlossenen Sticks ein. Schon
+   vorhandene werden übersprungen.
+
+Passwörter werden hier **nie** gespeichert. Bei **automatischer Anmeldung** fragt erst das Fenster
+zum Stick-Bau nach dem Windows-Passwort; es landet dann auf dem Stick und den Geräten (siehe
+[Sicherheit](SICHERHEIT.md)).
+
+**Reiter Sticks:** oben **Neuen Stick bauen …**, darunter dieselben Knöpfe wie in
+[Stick verwalten](#stick-verwalten).
+
+1. USB-Stick einstecken, **Neuen Stick bauen …** klicken.
+2. Die Verbindungen anhaken, die auf den Stick sollen (höchstens 9). Die erste angehakte ist die
+   Hauptverbindung. **Weiter …**. Ist eine automatische Anmeldung dabei, kommt eine Warnung.
+3. Es öffnet sich das bekannte Fenster, vorbelegt mit den Verbindungen. Stick wählen, Löschen
+   bestätigen, Passwörter für `admin` und `user` eintragen, **Stick erstellen**.
+4. **Windows fragt jetzt nach Adminrechten:** **Ja**. Nur dieser Schritt läuft mit Adminrechten.
+
+**Reiter Thin Clients:** alle Geräte aus den `reports\`-Ordnern der angeschlossenen Sticks, mit Suche.
+Nichts wird im Hintergrund abgefragt.
+
+- **Erreichbarkeit prüfen** testet den SSH-Port aller Geräte einmal kurz.
+- **SSH als admin**, **Updates**, **Nur-Lesen-Modus**, **RDP-Einstellungen**, **Bildschirm
+  (Fernwartung)** öffnen dieselben Fenster wie die Knöpfe der [Übersicht](#übersicht-aller-thin-clients).
+  Vorher wird das Gerät kurz geprüft; ist es nicht erreichbar (z. B. weil du in einem anderen Netz
+  bist), kommt eine Meldung mit dem Datum des letzten Reports.
+- **Report öffnen** zeigt `report.txt`.
+
+**Reiter Backup:** Stick sichern und Sicherung zurückspielen (wie in „Stick verwalten“). Den Ordner
+`data` bitte selbst mitsichern; eine eigene Sicherung dafür kommt mit v0.7.0.
+
+**Reiter Einstellungen:**
+
+- **Zentraler Ordner:** ein Netzlaufwerk für alle Mitarbeiter, z. B. `\\server\freigabe\thinclients`.
+  Liegt dort ein `ThinClientManager\app` in neuerer Version, bietet der ThinClientManager beim Start
+  an, sich zu aktualisieren. (Der Abgleich von Verbindungen und Inventar kommt mit v0.7.0.)
+- **Nach neuer Version suchen:** erst der zentrale Ordner, dann GitHub. Von GitHub wird nur eine
+  Datei mit passender SHA-256-Prüfsumme übernommen. Ersetzt wird nur `app\`; `data\`, `tools\` und
+  `settings.json` bleiben. Danach startet der ThinClientManager neu.
+
+`Stick-verwalten.cmd` und `Thin-Clients-Uebersicht.cmd` auf dem Stick funktionieren weiter, z. B.
+vor Ort ohne den ThinClientManager. Sie benutzen denselben Programmcode.
+
 ## Übersicht aller Thin Clients
 
 Doppelklicke auf dem Stick ganz oben `Thin-Clients-Uebersicht.cmd`. Im Browser öffnet sich eine Liste
@@ -80,8 +155,10 @@ aller Geräte, für die unter `reports\` ein Login liegt:
 ## Stick verwalten
 
 Einstellungen ändern, auf eine neue Version bringen, sichern: Dafür musst du den Stick nicht neu
-erstellen. Doppelklicke auf dem Stick `Stick-verwalten.cmd` (fragt nach Adminrechten). Es startet die
-Kopie des Programms, die im Ordner `builder\` auf dem Stick liegt, und funktioniert auch ohne Internet.
+erstellen. Doppelklicke auf dem Stick `Stick-verwalten.cmd` oder nimm im ThinClientManager den
+Reiter **Sticks**. Es startet die Kopie des Programms, die im Ordner `builder\` auf dem Stick liegt,
+und funktioniert auch ohne Internet. Ab v0.5.0 fragt Windows erst nach Adminrechten, wenn etwas auf
+den Stick geschrieben wird (Speichern, Aktualisieren, Wiederherstellen, Neu bauen).
 
 ![Fenster „Thin-Client-Stick verwalten“](bilder/stick-verwalten.png)
 
@@ -96,11 +173,12 @@ Kopie des Programms, die im Ordner `builder\` auf dem Stick liegt, und funktioni
 - Änderungen gelten nur für **künftige Installationen**. Bereits installierte Thin Clients bleiben,
   wie sie sind. Für sie gibt es die [Übersicht](#übersicht-aller-thin-clients) (Updates) und SSH.
 - Das Xubuntu auf dem Stick bleibt bei allem außer „Neu bauen“ unverändert.
-- **Sticks aus v0.3.9 oder älter** haben noch kein `Stick-verwalten.cmd`. Neueste Version laden,
-  `Stick-erstellen.cmd` starten und oben **„Vorhandenen Stick verwalten …“** wählen. Danach liegen
-  Programm und `Stick-verwalten.cmd` auf dem Stick.
-- **Neuer Stick aus einer Sicherung** (z. B. Stick verloren): `Stick-erstellen.cmd`, oben
-  **„Aus Sicherung laden …“**. Das Fenster wird mit den Einstellungen aus der Sicherung gefüllt;
+- **Sticks aus v0.3.9 oder älter** haben noch kein `Stick-verwalten.cmd`. Neueste Version laden und
+  im ThinClientManager den Reiter **Sticks** nehmen (oder `app\Stick-erstellen.cmd` starten und oben
+  **„Vorhandenen Stick verwalten …“** wählen). Danach liegen Programm und `Stick-verwalten.cmd` auf
+  dem Stick.
+- **Neuer Stick aus einer Sicherung** (z. B. Stick verloren): `app\Stick-erstellen.cmd` (oder im
+  ThinClientManager **Neuen Stick bauen …**), oben **„Aus Sicherung laden …“**. Das Fenster wird mit den Einstellungen aus der Sicherung gefüllt;
   nach dem Bau landen die Reports auf dem neuen Stick.
 - Sicherung nicht auf dem Stick selbst ablegen, sondern z. B. in einem Passwort-Tresor oder auf
   einem Firmenlaufwerk.

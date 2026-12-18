@@ -11,7 +11,8 @@ Der ganze Ablauf in gut einer Minute (ohne Ton):
 
 ## Was du brauchst
 
-- Windows-10/11-PC mit Adminrechten und Internet
+- Windows-10/11-PC mit Internet. Adminrechte nur für das Schreiben auf den Stick (Windows fragt
+  dann); Starten und Verwalten geht ohne.
 - USB-Stick mit mindestens **8 GB**. **Alles darauf wird gelöscht.**
 - Thin Client mit **UEFI oder Legacy-BIOS** (Secure Boot darf an sein) und LAN-Kabel. Installiert
   wird auf die größte interne Platte (mindestens 16 GB), im selben Modus, in dem der Thin Client vom
@@ -42,13 +43,18 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
 ## B) Stick bauen
 
 1. Stecke den USB-Stick ein.
-2. Öffne den entpackten Ordner so weit, bis du die Datei **`Stick-erstellen.cmd`** siehst.
-3. **Doppelklick** auf `Stick-erstellen.cmd` (oder in PowerShell im Ordner: `.\Stick-erstellen.cmd`).
-   Ein schwarzes Fenster erscheint kurz; es entsperrt die heruntergeladenen Dateien und startet
-   das Skript.
+2. Öffne den entpackten Ordner so weit, bis du den Ordner **`ThinClientManager`** mit der Datei
+   **`Start.cmd`** siehst. Den Ordner kannst du auch auf ein Netzlaufwerk oder einen USB-Stick legen.
+3. **Doppelklick** auf `Start.cmd`. Ein schwarzes Fenster erscheint kurz; es entsperrt die
+   heruntergeladenen Dateien und startet den **ThinClientManager** (ohne Adminrechte).
+   Im Reiter **Sticks** auf **„Neuen Stick bauen …“** klicken. Hast du im Reiter **Verbindungen**
+   schon Verbindungen angelegt, hakst du sie an und klickst **„Weiter …“**; sonst öffnet sich das
+   leere Fenster. Mehr zum ThinClientManager: [Handbuch](HANDBUCH.md#thinclientmanager-verwaltungstool).
+   - **Ohne ThinClientManager:** `ThinClientManager\app\Stick-erstellen.cmd` doppelklicken. Das
+     öffnet direkt das Fenster aus Schritt 5.
    - **Schnellstart ohne Download per Hand:** Eingabeaufforderung oder PowerShell öffnen, diese
-     Zeile einfügen, Enter. Sie lädt die neueste Version nach „Downloads“, prüft die
-     SHA-256-Prüfsumme von GitHub und startet `Stick-erstellen.cmd`
+     Zeile einfügen, Enter. Sie lädt die neueste Version nach „Downloads“ (eigener Ordner je
+     Version), prüft die SHA-256-Prüfsumme von GitHub und startet den ThinClientManager
      ([was sie genau tut](../schnellstart.ps1)):
      `powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"`
    - Meldet das Fenster „nur DIGITAL SIGNIERTE PowerShell-Skripte“, erlaubt eine
@@ -58,8 +64,8 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
      **Enter**, dann
      `powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-ThinClientStick.ps1`.
      `-ExecutionPolicy Bypass` erlaubt das Skript nur für diesen einen Start.
-4. Windows fragt, ob die App Änderungen vornehmen darf. Klicke **„Ja“**. Das Skript braucht
-   Adminrechte, um den Stick einzurichten. Danach öffnet sich **„Xubuntu Thin-Client-Stick erstellen“**.
+4. Es öffnet sich **„Xubuntu Thin-Client-Stick erstellen“**. Adminrechte braucht es erst in
+   Schritt 6.
 5. Fülle das Fenster aus:
 
    | Feld | Was hinein gehört |
@@ -86,7 +92,9 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **Fernwartung** | angehakt (Standard): Du kannst über die Übersicht (Knopf „Bildschirm“) den Bildschirm des Thin Clients ansehen und bedienen. Siehe [Handbuch](HANDBUCH.md#fernwartung-bildschirm-ansehen). |
    | **Benutzer muss jedes Mal zustimmen** | angehakt lassen (Standard). Ohne Haken kann der Bildschirm ohne Rückfrage angesehen werden; der Benutzer sieht dann nur einen Hinweis. |
 
-6. Klicke **„Stick erstellen“**. Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
+6. Klicke **„Stick erstellen“** und bestätige das Löschen. Windows fragt jetzt, ob die App
+   Änderungen vornehmen darf: **„Ja“**. Nur das Schreiben auf den Stick läuft mit Adminrechten.
+   Beim ersten Mal lädt das Skript Xubuntu (ca. 5 GB) und GRUB für alte
    BIOS-Geräte (ca. 12 MB) herunter und prüft beide Dateien. Am Ende erscheint die **„Zusammenfassung“**.
 7. Klicke **„OK“** und **„Schließen“**. Wirf den Stick über **„Hardware sicher entfernen“** aus.
 

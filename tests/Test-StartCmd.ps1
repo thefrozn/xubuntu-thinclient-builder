@@ -57,6 +57,8 @@ foreach ($f in 'README.md', 'docs\INSTALLATION.md', 'schnellstart.ps1') {
 }
 $qt = [IO.File]::ReadAllText($qs)
 Check 'schnellstart.ps1 sucht die Startdatei' ($qt -match "Stick\*erstellen\.cmd")
+Check 'schnellstart.ps1 startet den ThinClientManager (ab v0.5.0)' ($qt -match [regex]::Escape("'ThinClientManager\Start.cmd'"))
+Check 'schnellstart.ps1 entpackt in einen eigenen Ordner je Version (vorhandene Daten bleiben)' ($qt -match 'Expand-Archive -LiteralPath \$zip -DestinationPath \$dir')
 Check 'schnellstart.ps1 prueft SHA-256' ($qt -match 'Get-FileHash' -and $qt -match 'sha256')
 $perr = $null; $null = [Management.Automation.Language.Parser]::ParseInput($qt, [ref]$null, [ref]$perr)
 Check 'schnellstart.ps1 ohne Syntaxfehler' (@($perr).Count -eq 0)

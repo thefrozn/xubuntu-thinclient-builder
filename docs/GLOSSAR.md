@@ -55,10 +55,17 @@ Neue Begriffe kommen zuerst hierher.
 - **Thin Client:** Ein kleiner, meist alter PC, der nur als Bildschirm für den Firmen-PC dient.
 - **thinclient-rdp:** Werkzeug auf dem Thin Client, ändert die RDP-Einstellungen (Knopf **RDP** der
   Übersicht).
+- **ThinClientManager:** Ab v0.5.0 das portable Verwaltungstool (Ordner `ThinClientManager`, Start
+  mit `Start.cmd`). Reiter Sticks, Thin Clients, Verbindungen, Backup, Einstellungen. Siehe
+  [Handbuch](HANDBUCH.md#thinclientmanager-verwaltungstool).
 - **Übersichtsseite:** `Thin-Clients-Uebersicht.cmd` auf dem Stick. Zeigt alle installierten Geräte im
   Browser, mit Verbinden, Log und Updates per Klick. Läuft nur auf dem eigenen PC.
 - **UEFI:** Die moderne Firmware von PCs, Nachfolger des BIOS.
+- **Verbindung (ThinClientManager):** Eine gespeicherte RDP-Verbindung (Name, Server, Domäne,
+  Anmeldeart, optional Cisco), ohne Passwort. Beim Bau eines Sticks werden die gewünschten angehakt.
 - **VNC:** Verfahren, einen Bildschirm über das Netz zu übertragen und fernzubedienen. Hier nur über
   einen SSH-Tunnel genutzt (Server TigerVNC am Thin Client, Viewer TigerVNC unter Windows).
 - **Xubuntu:** Eine Ubuntu-Variante mit der schlanken Oberfläche Xfce. Wird auf dem Thin Client
   installiert.
+- **Zentraler Ordner:** Netzlaufwerk, das im ThinClientManager eingetragen ist. Von dort holt er
+  neue Versionen; ab v0.7.0 auch den Abgleich der Daten.

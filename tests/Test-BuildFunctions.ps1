@@ -223,7 +223,15 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.4.5' ((Get-TcVersion) -eq '0.4.5')
+Check 'Version 0.5.0' ((Get-TcVersion) -eq '0.5.0')
+# v0.5.0: Im Fenster fehlte seit v0.4.0 der Start fuer einen NEUEN Stick (nur "Einstellungen aendern" lief).
+$guiSrc = [IO.File]::ReadAllText((Join-Path $root 'Build-ThinClientStick.ps1'))
+$clickM = [regex]::Match($guiSrc, '(?s)\$btnBuild\.Add_Click\(\{(.*?)\r?\n    \}\)')
+$click = $clickM.Groups[1].Value
+Check 'Fenster: Klick startet Einstellungen aendern (vorhandener Stick)' ($click -match "if \(\`$Stick\) \{ \`$bg = Start-TcBuildRunspace -Cfg \`$cfg -Call 'Invoke-TcStickUpdate")
+Check 'Fenster: Klick startet neuen Stick aus Sicherung' ($click -match "elseif \(\`$script:TcRestoreDir\)" -and $click -match "Invoke-TcBuildFromBackup -Cfg \`$args\[0\] -RestoreDir \`$args\[1\]")
+Check 'Fenster: Klick startet neuen Stick' ($click -match "else \{ \`$bg = Start-TcBuildRunspace -Cfg \`$cfg -VhdxPath \`$VhdxPath -VhdxSizeGB \`$VhdxSizeGB \}")
+Check 'Fenster: waehrend des Baus gesperrt (TcBusy)' ($click -match '\$script:TcBusy = \$true')
 # Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
 foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
     $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)

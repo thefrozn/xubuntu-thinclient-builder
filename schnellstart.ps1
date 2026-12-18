@@ -1,5 +1,6 @@
 # Schnellstart: laedt die neueste Version (Release-ZIP) von GitHub, prueft die Pruefsumme,
-# entpackt sie in den Ordner "Downloads" und startet Stick-erstellen.cmd.
+# entpackt sie in den Ordner "Downloads" und startet den ThinClientManager (ab v0.5.0, Start.cmd;
+# aeltere Versionen: Stick-erstellen.cmd).
 # Aufruf (in cmd oder PowerShell):
 #   powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
 # Nur ASCII und OHNE BOM: Die Datei wird per Invoke-Expression ausgefuehrt. Ein BOM kaeme als Zeichen
@@ -32,10 +33,19 @@
         }
         Write-Host 'Pruefsumme (SHA-256) stimmt.'
     } else { Write-Host 'Hinweis: GitHub liefert keine Pruefsumme, Download nicht geprueft.' }
-    Expand-Archive -LiteralPath $zip -DestinationPath $dl -Force
-    Remove-Item -LiteralPath $zip -Force
+    # Eigener Ordner je Version (z. B. Downloads\xubuntu-thinclient-builder-v0.5.0): ein vorhandener
+    # ThinClientManager mit Daten wird nie ueberschrieben.
     $dir = Join-Path $dl ([IO.Path]::GetFileNameWithoutExtension($a.name))
-    $cmd = @(Get-ChildItem -LiteralPath $dir -Filter '*.cmd' | Where-Object { $_.Name -like 'Stick*erstellen.cmd' })
+    Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+    Remove-Item -LiteralPath $zip -Force
+    $mgr = Join-Path $dir 'ThinClientManager\Start.cmd'
+    if (Test-Path -LiteralPath $mgr) {
+        Write-Host "Entpackt nach $(Split-Path -Parent $mgr)"
+        Write-Host 'Starte den ThinClientManager ...'
+        & $mgr
+        return
+    }
+    $cmd = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter '*.cmd' | Where-Object { $_.Name -like 'Stick*erstellen.cmd' })
     if ($cmd.Count -eq 0) { throw "Startdatei in $dir nicht gefunden." }
     Write-Host "Entpackt nach $dir"
     Write-Host 'Starte den Stick-Bau ...'

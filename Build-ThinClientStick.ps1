@@ -62,20 +62,37 @@ param(
     [switch]$SelfTest,
     [switch]$Manage,
     [string]$DataRoot,
-    [string]$ApplyTo
+    [string]$ApplyTo,
+    [switch]$Library,     # nur Funktionen laden (ThinClientManager, Tests): . .\Build-ThinClientStick.ps1 -Library
+    [string]$Worker       # intern: erhoehter Hilfsprozess, fuehrt EINEN Auftrag aus <ordner>\job.xml aus
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 bietet je nach System kein TLS 1.2 an - cdimage.ubuntu.com verlangt es.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+function Get-TcPortableRoot {
+    <# Wurzel des portablen ThinClientManager (Ordner ueber app\ mit Start.cmd) oder $null. #>
+    param([string]$AppDir)
+    if (-not $AppDir -or (Split-Path -Leaf $AppDir) -ne 'app') { return $null }
+    $r = Split-Path -Parent $AppDir
+    if ($r -and (Test-Path -LiteralPath (Join-Path $r 'Start.cmd') -PathType Leaf)) { return $r }
+    return $null
+}
 $script:TcRoot = $PSScriptRoot
 $script:TcCacheDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\cache'
 $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
+# Portabel (ab v0.5.0): liegt das Skript in ThinClientManager\app\ (daneben Start.cmd), kommen Downloads
+# nach ThinClientManager\tools\ und Logs nach ThinClientManager\data\logs\ - nichts ins Benutzerprofil.
+$script:TcPortableRoot = Get-TcPortableRoot $PSScriptRoot
+if ($script:TcPortableRoot) {
+    $script:TcCacheDir = Join-Path $script:TcPortableRoot 'tools'
+    $script:TcLogDir = Join-Path $script:TcPortableRoot 'data\logs'
+}
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.4.5' }
+function Get-TcVersion { '0.5.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -687,6 +704,8 @@ function New-TcRdpConnLines {
 # =============================================================================
 function Invoke-TcBuild {
     param([Parameter(Mandatory)]$Cfg)
+    # Ohne Adminrechte (Fenster, ThinClientManager): nur dieser Schritt laeuft erhoeht, ohne Klartext-Passwoerter
+    if (-not (Test-TcAdmin)) { return Invoke-TcElevated -Call 'Invoke-TcBuild -Cfg $args[0]' -Arguments @(, (ConvertTo-TcWorkerCfg $Cfg)) }
 
     $src = Join-Path $script:TcRoot 'src'
     foreach ($f in Get-TcRequiredSrc) {
@@ -1380,6 +1399,7 @@ function Invoke-TcStickUpdate {
        Build-ID, Legacy-BIOS-Start und reports\ bleiben. Wirkt nur auf kuenftige Installationen. #>
     param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)]$Cfg)
     $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    if (-not (Test-TcAdmin)) { return Invoke-TcElevated -Call 'Invoke-TcStickUpdate -DataRoot $args[0] -Cfg $args[1]' -Arguments @($DataRoot, (ConvertTo-TcWorkerCfg $Cfg)) }
     $src = Join-Path $script:TcRoot 'src'
     foreach ($f in Get-TcRequiredSrc) { if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "Projektdatei fehlt: src\$f" } }
     $cur = Read-TcStickSettings $DataRoot
@@ -1422,12 +1442,137 @@ Gilt nur fuer kuenftige Installationen. Bereits installierte Thin Clients bleibe
 
 function New-TcPrivateTempDir {
     <# Ordner unter %TEMP%, den nur der aktuelle Benutzer lesen kann (fuer Schluessel und Sicherungen). #>
-    param([string]$Prefix = 'tc')
+    param([string]$Prefix = 'tc', [switch]$AllowAdmins)
     $dir = Join-Path (Get-Item -LiteralPath $env:TEMP).FullName ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     & icacls.exe $dir /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" 2>$null | Out-Null
     if ($LASTEXITCODE) { & icacls.exe $dir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null }
+    # Erhoehter Hilfsprozess: Bestaetigt ein ANDERES Admin-Konto die UAC-Abfrage, muss es den Ordner lesen
+    # koennen. Administratoren koennen ohnehin jeden Ordner uebernehmen - kein zusaetzliches Risiko.
+    if ($AllowAdmins) { & icacls.exe $dir /grant '*S-1-5-32-544:(OI)(CI)F' 2>$null | Out-Null }
     return $dir
+}
+
+# =============================================================================
+#  Adminrechte nur fuer das Schreiben auf den Stick (ab v0.5.0)
+#  Fenster, Downloads und Einstellungen laufen ohne Adminrechte. Nur Invoke-TcBuild und
+#  Invoke-TcStickUpdate (darueber auch Wiederherstellen, Neu bauen, neue Version anwenden) starten einen
+#  erhoehten Hilfsprozess (-Worker). Uebergeben wird eine Kopie der Einstellungen OHNE Klartext-
+#  Passwoerter (nur Hashes und Base64 wie auf dem Stick) in einem nur fuer den Benutzer lesbaren Ordner.
+# =============================================================================
+function Test-TcAdmin {
+    if ($env:TC_TEST_ADMIN) { return $env:TC_TEST_ADMIN -eq '1' }       # nur fuer Tests
+    return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function ConvertTo-TcUncPath {
+    <# Netzlaufwerk (z. B. Z:\...) -> \\server\freigabe\... Die erhoehte Sitzung kennt die Laufwerksbuchstaben
+       des Benutzers nicht. Lokale Pfade und UNC-Pfade bleiben unveraendert. #>
+    param([Parameter(Mandatory)][string]$Path)
+    if ($Path -notmatch '^([A-Za-z]):(\\.*)?$') { return $Path }
+    $letter = $Matches[1]; $rest = [string]$Matches[2]
+    try { if (([IO.DriveInfo]"$($letter):\").DriveType -ne 'Network') { return $Path } } catch { return $Path }
+    $d = Get-PSDrive -Name $letter -ErrorAction SilentlyContinue
+    if ($d -and $d.DisplayRoot -match '^\\\\') { return ($d.DisplayRoot.TrimEnd('\') + $rest) }
+    return $Path
+}
+
+function ConvertTo-TcWorkerCfg {
+    <# Tiefe Kopie der Einstellungen fuer den Hilfsprozess: Klartext-Passwoerter durch Hashes ersetzt,
+       Passwoerter der automatischen RDP-Anmeldung nur Base64 (wie sie ohnehin auf den Stick kommen). #>
+    param([Parameter(Mandatory)]$Cfg)
+    $c = $Cfg | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $h = Get-TcCfgHashes $c
+    foreach ($p in @(@('AdminPasswordHash', $h.Admin), @('UserPasswordHash', $h.User), @('AdminPassword', $null), @('UserPassword', $null), @('RdpPassword', $null))) {
+        $c | Add-Member -NotePropertyName $p[0] -NotePropertyValue $p[1] -Force
+    }
+    if ($h.RdpB64) { $c | Add-Member -NotePropertyName RdpPasswordB64 -NotePropertyValue $h.RdpB64 -Force }
+    return $c
+}
+
+function Read-TcNewText {
+    <# Liest neu angehaengten Text einer Datei ab Position $State.Pos (Datei darf gerade beschrieben werden). #>
+    param([string]$Path, $State)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        if ($fs.Length -le $State.Pos) { return '' }
+        [void]$fs.Seek($State.Pos, 'Begin')
+        $buf = New-Object byte[] ($fs.Length - $State.Pos)
+        $n = $fs.Read($buf, 0, $buf.Length)
+        $text = [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+        $cut = $text.LastIndexOf("`n")              # nur ganze Zeilen weitergeben
+        if ($cut -lt 0) { return '' }
+        $State.Pos += [Text.Encoding]::UTF8.GetByteCount($text.Substring(0, $cut + 1))
+        return $text.Substring(0, $cut + 1)
+    } finally { $fs.Dispose() }
+}
+
+function Invoke-TcElevated {
+    <# Fuehrt $Call ($args[0..] = $Arguments) in einem erhoehten Hilfsprozess aus und gibt dessen Ergebnis
+       zurueck. Log und Fortschritt kommen laufend zurueck (Fenster bleibt aktuell). Fehler -> Ausnahme. #>
+    param([Parameter(Mandatory)][string]$Call, [object[]]$Arguments = @())
+    $dir = New-TcPrivateTempDir 'tc-admin' -AllowAdmins
+    try {
+        $vhdx = Get-Variable -Name VhdxPath -ValueOnly -ErrorAction SilentlyContinue
+        $vsize = Get-Variable -Name VhdxSizeGB -ValueOnly -ErrorAction SilentlyContinue
+        [pscustomobject]@{ Call = $Call; Args = $Arguments; TcRoot = (ConvertTo-TcUncPath $script:TcRoot)
+            TcCacheDir = (ConvertTo-TcUncPath $script:TcCacheDir); TcLogDir = (ConvertTo-TcUncPath $script:TcLogDir)
+            TcLogFile = $(if ($script:TcLogFile) { ConvertTo-TcUncPath $script:TcLogFile } else { $null })
+            VhdxPath = $vhdx; VhdxSizeGB = $vsize } | Export-Clixml -LiteralPath (Join-Path $dir 'job.xml') -Depth 10
+        $self = ConvertTo-TcUncPath (Join-Path $script:TcRoot 'Build-ThinClientStick.ps1')
+        $argLine = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$self`" -Worker `"$dir`""
+        $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        Write-TcLog 'Fordere Adminrechte an (nur fuer das Schreiben auf den Stick) ...'
+        try {
+            if ($env:TC_ELEVATE_TEST -eq '1') { $p = Start-Process -FilePath $exe -ArgumentList $argLine -PassThru -WindowStyle Hidden }
+            else { $p = Start-Process -FilePath $exe -ArgumentList $argLine -Verb RunAs -PassThru -WindowStyle Hidden }
+        } catch { throw 'Adminrechte wurden nicht erteilt - am Stick wurde nichts geaendert.' }
+        $logState = @{ Pos = 0L }; $logFile = Join-Path $dir 'log.txt'; $progFile = Join-Path $dir 'progress.txt'
+        $relay = {
+            foreach ($l in ((Read-TcNewText $logFile $logState) -split "`r?`n" | Where-Object { $_ })) {
+                if ($script:TcSync) { $script:TcSync.Log.Enqueue($l) } else { Write-Host $l }
+            }
+            if (Test-Path -LiteralPath $progFile) {
+                try { $pr = [IO.File]::ReadAllText($progFile) -split '\|', 2; if ($pr.Count -eq 2) { Set-TcProgress ([int]$pr[0]) $pr[1] } } catch { }
+            }
+        }
+        while (-not $p.HasExited) { & $relay; Start-Sleep -Milliseconds 300 }
+        & $relay
+        $resFile = Join-Path $dir 'result.xml'
+        if (-not (Test-Path -LiteralPath $resFile)) { throw "Der Vorgang mit Adminrechten endete ohne Ergebnis. Details siehe Log." }
+        $res = Import-Clixml -LiteralPath $resFile
+        if ($res.PSObject.Properties['LastDataRoot'] -and $res.LastDataRoot) { $script:TcLastDataRoot = [string]$res.LastDataRoot }
+        if ($res.Error) { throw [string]$res.Error }
+        return $res.Summary
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-TcWorker {
+    <# Erhoehter Hilfsprozess: Auftrag lesen, ausfuehren, Log/Fortschritt/Ergebnis in den Auftragsordner. #>
+    param([Parameter(Mandatory)][string]$Dir)
+    if ($env:TC_ELEVATE_TEST -eq '1') { $env:TC_TEST_ADMIN = '1' }   # nur Tests: Hilfsprozess ohne UAC gilt als erhoeht
+    $job = Import-Clixml -LiteralPath (Join-Path $Dir 'job.xml')
+    $script:TcRoot = $job.TcRoot; $script:TcCacheDir = $job.TcCacheDir; $script:TcLogDir = $job.TcLogDir; $script:TcLogFile = $job.TcLogFile
+    $logFile = Join-Path $Dir 'log.txt'; $progFile = Join-Path $Dir 'progress.txt'
+    $a = @($job.Args)
+    $first = $(if ($a.Count) { $a[0] } else { $null })
+    $rest = $(if ($a.Count -gt 1) { @($a[1..($a.Count - 1)]) } else { @() })
+    $vhdx = [string]$job.VhdxPath; $vsize = $(if ($job.VhdxSizeGB) { [int]$job.VhdxSizeGB } else { 16 })
+    $bg = Start-TcBuildRunspace -Cfg $first -Call $job.Call -More $rest -VhdxPath $vhdx -VhdxSizeGB $vsize
+    $s = $bg.Sync
+    $flush = {
+        $l = $null; $lines = New-Object Collections.Generic.List[string]
+        while ($s.Log.TryDequeue([ref]$l)) { $lines.Add($l) }
+        if ($lines.Count) { [IO.File]::AppendAllText($logFile, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false))) }
+        [IO.File]::WriteAllText($progFile, ('{0}|{1}' -f [int]$s.Percent, $s.Status))
+    }
+    while (-not $s.Done) { & $flush; Start-Sleep -Milliseconds 300 }
+    & $flush
+    try { $bg.Ps.EndInvoke($bg.Handle) } catch { }
+    $bg.Ps.Runspace.Close(); $bg.Ps.Dispose()
+    [pscustomobject]@{ Error = $s.Error; Summary = $s.Summary; LastDataRoot = $s['LastDataRoot'] } | Export-Clixml -LiteralPath (Join-Path $Dir 'result.xml')
+    if ($s.Error) { exit 1 } else { exit 0 }
 }
 
 # =============================================================================
@@ -1602,7 +1747,7 @@ function Restore-TcBackup {
        uebernehmen. Build-ID und ISO des Sticks bleiben. #>
     param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
     $DataRoot = ConvertTo-TcDataRoot $DataRoot
-    $dir = New-TcPrivateTempDir 'tc-restore'
+    $dir = New-TcPrivateTempDir 'tc-restore' -AllowAdmins
     try {
         Set-TcProgress 5 'Entschluessele die Sicherung ...'
         $cfg = Expand-TcBackup -Path $Path -Password $Password -Dir $dir
@@ -1625,7 +1770,8 @@ function ConvertTo-TcVersion {
 
 function Get-TcLatestRelease {
     <# Neuestes Release auf GitHub (auch Vorabversionen) mit ZIP und SHA-256 aus der API. #>
-    $all = Invoke-RestMethod 'https://api.github.com/repos/thefrozn/xubuntu-thinclient-builder/releases' -UseBasicParsing -TimeoutSec 60
+    param([int]$TimeoutSec = 60)
+    $all = Invoke-RestMethod 'https://api.github.com/repos/thefrozn/xubuntu-thinclient-builder/releases' -UseBasicParsing -TimeoutSec $TimeoutSec
     $rel = @($all | ForEach-Object { $_ } | Where-Object { -not $_.draft })
     if ($rel.Count -eq 0) { throw 'Keine Version auf GitHub gefunden.' }
     $r = $rel[0]
@@ -1660,36 +1806,56 @@ function Get-TcUpdateInfo {
     return $info
 }
 
+function Invoke-TcApplyNew {
+    <# Laesst einen anderen (neuen) Builder den Stick neu schreiben (-ApplyTo, braucht Adminrechte). #>
+    param([Parameter(Mandatory)][string]$Script, [Parameter(Mandatory)][string]$DataRoot, [string]$Tag = '')
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $Script -ApplyTo $DataRoot.TrimEnd('\') 2>&1 |
+            ForEach-Object { if ("$_" -match '^\d\d:\d\d:\d\d \[') { if ($script:TcSync) { $script:TcSync.Log.Enqueue("$_") } else { Write-Host "$_" } } }
+        $rc = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $eap }
+    if ($rc -ne 0) { throw "Der neue Builder ($Tag) meldet einen Fehler (Code $rc). Details siehe Log." }
+    return 'ok'
+}
+
+function Save-TcRelease {
+    <# Laedt die ZIP eines Releases nach $Dir, prueft die SHA-256-Pruefsumme aus der GitHub-API (Pflicht,
+       sonst Abbruch) und entpackt sie nach $Dir\x. Gibt den entpackten Ordner zurueck.
+       Gemeinsam fuer "Nach Updates suchen" (Stick) und die Selbstaktualisierung des ThinClientManager. #>
+    param([Parameter(Mandatory)]$Release, [Parameter(Mandatory)][string]$Dir)
+    $r = $Release
+    if ([string]$r.Digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'GitHub liefert fuer die Download-Datei keine Pruefsumme - Aktualisierung abgebrochen.' }
+    $want = $Matches[1].ToUpperInvariant()
+    $zip = Join-Path $Dir $r.Name
+    Set-TcProgress 10 "Lade $($r.Name) ..."
+    Write-TcLog "Lade $($r.Url)"
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try {
+        if ($r.Url -match '^https?://') { Invoke-WebRequest -Uri $r.Url -OutFile $zip -UseBasicParsing -TimeoutSec 600 }
+        else { Copy-Item -LiteralPath $r.Url -Destination $zip }    # nur fuer Tests (lokale Datei)
+    } finally { $ProgressPreference = $pp }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $want) { throw 'Pruefsumme der Download-Datei stimmt nicht - Abbruch, es wurde nichts geaendert.' }
+    Write-TcLog "Pruefsumme (SHA-256) stimmt: $($r.Name)" 'OK'
+    $x = Join-Path $Dir 'x'
+    Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
+    Get-ChildItem -LiteralPath $x -Recurse -File | Unblock-File
+    return $x
+}
+
 function Update-TcBuilder {
     <# Laedt das neueste Release, prueft die SHA-256-Pruefsumme (Pflicht) und laesst den NEUEN Builder den
        Stick neu schreiben (-ApplyTo). Einstellungen, Reports und Schluessel bleiben. #>
     param([Parameter(Mandatory)][string]$DataRoot)
     $DataRoot = ConvertTo-TcDataRoot $DataRoot
     $r = Get-TcLatestRelease
-    if ($r.Digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'GitHub liefert fuer die Download-Datei keine Pruefsumme - Aktualisierung abgebrochen.' }
-    $want = $Matches[1].ToUpperInvariant()
-    $dir = New-TcPrivateTempDir 'tc-update'
+    $dir = New-TcPrivateTempDir 'tc-update' -AllowAdmins
     try {
-        $zip = Join-Path $dir $r.Name
-        Set-TcProgress 10 "Lade $($r.Name) ..."
-        Write-TcLog "Lade $($r.Url)"
-        $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
-        try { Invoke-WebRequest -Uri $r.Url -OutFile $zip -UseBasicParsing -TimeoutSec 600 } finally { $ProgressPreference = $pp }
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $want) { throw 'Pruefsumme der Download-Datei stimmt nicht - Abbruch, am Stick wurde nichts geaendert.' }
-        Write-TcLog "Pruefsumme (SHA-256) stimmt: $($r.Name)" 'OK'
-        $x = Join-Path $dir 'x'
-        Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
-        $ps1 = @(Get-ChildItem -LiteralPath $x -Recurse -Filter 'Build-ThinClientStick.ps1' | Select-Object -First 1)
+        $ps1 = @(Get-ChildItem -LiteralPath (Save-TcRelease -Release $r -Dir $dir) -Recurse -Filter 'Build-ThinClientStick.ps1' | Select-Object -First 1)
         if (-not $ps1) { throw 'Build-ThinClientStick.ps1 nicht in der Download-Datei.' }
-        Get-ChildItem -LiteralPath $x -Recurse -File | Unblock-File
         Set-TcProgress 40 "Schreibe den Stick mit $($r.Tag) neu ..."
-        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try {
-            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $ps1[0].FullName -ApplyTo $DataRoot.TrimEnd('\') 2>&1 |
-                ForEach-Object { if ("$_" -match '^\d\d:\d\d:\d\d \[') { if ($script:TcSync) { $script:TcSync.Log.Enqueue("$_") } else { Write-Host "$_" } } }
-            $rc = $LASTEXITCODE
-        } finally { $ErrorActionPreference = $eap }
-        if ($rc -ne 0) { throw "Der neue Builder ($($r.Tag)) meldet einen Fehler (Code $rc). Details siehe Log." }
+        if (Test-TcAdmin) { Invoke-TcApplyNew -Script $ps1[0].FullName -DataRoot $DataRoot -Tag $r.Tag }
+        else { [void](Invoke-TcElevated -Call 'Invoke-TcApplyNew -Script $args[0] -DataRoot $args[1] -Tag $args[2]' -Arguments @($ps1[0].FullName, $DataRoot, $r.Tag)) }
     } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     Set-TcProgress 100 'Fertig.'
     $s = Read-TcStickSettings $DataRoot
@@ -1702,13 +1868,14 @@ function Invoke-TcRebuild {
        Benutzer lesbaren Ordner unter %TEMP%; geht der Neubau schief, bleibt der Ordner und das Log nennt ihn. #>
     param([Parameter(Mandatory)][string]$DataRoot)
     $DataRoot = ConvertTo-TcDataRoot $DataRoot
+    if (-not (Test-TcAdmin)) { return Invoke-TcElevated -Call 'Invoke-TcRebuild -DataRoot $args[0]' -Arguments @($DataRoot) }   # ganz erhoeht (Zwischenspeicher, Zurueckspielen)
     $cfg = Read-TcStickSettings $DataRoot
     $disk = Get-TcStickDisk $DataRoot
     if ([string]$disk.BusType -ne 'USB') { throw 'Neu bauen geht nur mit einem USB-Stick.' }
     $cfg.DiskNumber = [int]$disk.Number; $cfg.DiskSizeBytes = [int64]$disk.Size
     $errs = Test-TcConfig $cfg
     if ($errs.Count) { throw ('Einstellungen auf dem Stick ungueltig, kein Neubau: ' + ($errs -join ' ')) }
-    $stash = New-TcPrivateTempDir 'tc-neubau'
+    $stash = New-TcPrivateTempDir 'tc-neubau' -AllowAdmins
     $ok = $false
     try {
         $rep = Join-Path $DataRoot 'reports'
@@ -1739,6 +1906,10 @@ function Invoke-TcRebuild {
 function Invoke-TcBuildFromBackup {
     <# Neuer Stick aus einer Sicherung: bauen, danach reports\ der Sicherung aufspielen. #>
     param([Parameter(Mandatory)]$Cfg, [Parameter(Mandatory)][string]$RestoreDir)
+    if (-not (Test-TcAdmin)) {
+        try { return Invoke-TcElevated -Call 'Invoke-TcBuildFromBackup -Cfg $args[0] -RestoreDir $args[1]' -Arguments @((ConvertTo-TcWorkerCfg $Cfg), $RestoreDir) }
+        finally { Remove-Item -LiteralPath $RestoreDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     try {
         $script:TcLastDataRoot = $null
         $sum = Invoke-TcBuild -Cfg $Cfg
@@ -1939,7 +2110,7 @@ $script:TcSync = $TcSync; $script:TcRoot = $TcRoot; $script:TcCacheDir = $TcCach
 $script:TcLogDir = $TcLogDir; $script:TcLogFile = $TcLogFile
 try { $TcSync.Summary = @(@@CALL@@)[-1] }
 catch { $TcSync.Error = $_.Exception.Message; Write-TcLog ("ABBRUCH: " + $_.Exception.Message + " (" + $_.InvocationInfo.PositionMessage + ")") 'ERROR' }
-finally { $TcSync.Done = $true }
+finally { $TcSync.LastDataRoot = Get-Variable -Scope Script -Name TcLastDataRoot -ValueOnly -ErrorAction SilentlyContinue; $TcSync.Done = $true }
 '@.Replace('@@CALL@@', $Call)).AddArgument($Cfg)
     foreach ($a in $More) { [void]$ps.AddArgument($a) }
     return @{ Ps = $ps; Handle = $ps.BeginInvoke(); Sync = $sync }
@@ -1947,8 +2118,10 @@ finally { $TcSync.Done = $true }
 
 function Show-TcGui {
     <# Fenster zum Bauen. Mit -Stick (aus Get-TcSticks): Einstellungen eines vorhandenen Sticks aendern,
-       vorbelegt, ohne Loeschen; leere Passwortfelder = bisheriges Passwort bleibt. #>
-    param($Stick)
+       vorbelegt, ohne Loeschen; leere Passwortfelder = bisheriges Passwort bleibt.
+       Mit -Preset (ThinClientManager, ab v0.5.0): neuer Stick, vorbelegt mit den gewaehlten Verbindungen und
+       Optionen; Passwoerter muessen eingegeben werden. #>
+    param($Stick, $Preset)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $script:TcKeep = $null; $script:TcRestoreDir = $null
@@ -2146,7 +2319,9 @@ function Show-TcGui {
         $chkWipe.Checked = Test-TcFlagOn $s 'WipeConfirm'; $script:TcVncQuiet = $false
         $lblPwHdr.Text = '3. Passwörter (leer lassen = bisheriges Passwort bleibt; neu: mind. 8 Zeichen)'
     }
-    if ($Stick) { & $prefill $Stick.Settings } else { & $connItems }
+    if ($Stick) { & $prefill $Stick.Settings }
+    elseif ($Preset) { & $prefill $Preset; $lblPwHdr.Text = '3. Passwörter (mind. 8 Zeichen; werden nur als SHA-512-Hash gespeichert)'; $btnManage.Visible = $false }   # verwalten: im Manager-Reiter
+    else { & $connItems }
     $loginToggle = {
         if ($cbClient.SelectedIndex -eq 1 -and $cbLogin.SelectedIndex -in 1, 3) { $cbLogin.SelectedIndex = 0 }
         $tbRdpUser.Enabled = $cbLogin.SelectedIndex -in 2, 3
@@ -2207,7 +2382,7 @@ function Show-TcGui {
         if ($d.ShowDialog() -ne 'OK') { return }
         $pw = Read-TcPasswordDialog -Title 'Sicherung öffnen' -Text "Passwort der Sicherung $(Split-Path -Leaf $d.FileName):"
         if (-not $pw) { return }
-        $dir = New-TcPrivateTempDir 'tc-restore'
+        $dir = New-TcPrivateTempDir 'tc-restore' -AllowAdmins
         $form.Cursor = 'WaitCursor'
         try { $s = Expand-TcBackup -Path $d.FileName -Password $pw -Dir $dir }
         catch {
@@ -2267,8 +2442,17 @@ function Show-TcGui {
         foreach ($c in $script:TcConns) { $c.RdpPassword = '' }
 
         # Hintergrund-Runspace, damit das Fenster reagiert
+        # (v0.4.0 bis v0.4.5 fehlten hier die Zweige fuer einen NEUEN Stick - nur "Einstellungen aendern" lief)
         if ($Stick) { $bg = Start-TcBuildRunspace -Cfg $cfg -Call 'Invoke-TcStickUpdate -DataRoot $args[1] -Cfg $args[0]' -More @($Stick.DataRoot) }
-
+        elseif ($script:TcRestoreDir) {
+            # Neuer Stick aus einer Sicherung: Invoke-TcBuildFromBackup spielt danach reports\ auf und loescht den Ordner
+            $bg = Start-TcBuildRunspace -Cfg $cfg -Call 'Invoke-TcBuildFromBackup -Cfg $args[0] -RestoreDir $args[1]' -More @($script:TcRestoreDir) -VhdxPath $VhdxPath -VhdxSizeGB $VhdxSizeGB
+            $script:TcRestoreDir = $null
+        }
+        else { $bg = Start-TcBuildRunspace -Cfg $cfg -VhdxPath $VhdxPath -VhdxSizeGB $VhdxSizeGB }
+        $script:TcBusy = $true
+        foreach ($c in $btnBuild, $btnClose, $chkCisco) { $c.Enabled = $false }
+        if (-not $VhdxPath -and -not $Stick) { foreach ($c in $cbDisk, $btnRefresh, $btnManage, $btnFromBak) { $c.Enabled = $false } }   # wie im Timer
         $script:TcHandle = $bg.Handle; $script:TcPs = $bg.Ps
         $timer.Start()
     })
@@ -2325,25 +2509,32 @@ function Read-TcPasswordDialog {
 }
 
 function Show-TcManageGui {
-    <# Stick verwalten: Einstellungen aendern, Updates, Sichern, Wiederherstellen, Neu bauen. #>
-    param([string]$DataRoot)
+    <# Stick verwalten: Einstellungen aendern, Updates, Sichern, Wiederherstellen, Neu bauen.
+       Mit -Container (ThinClientManager, ab v0.5.0) werden die Bedienelemente in diesen Container (Reiter)
+       gelegt und die Funktion kehrt sofort zurueck. Alle Elemente liegen in $script:TcMg, weil die
+       Ereignisse dann erst nach dem Ende der Funktion ausgeloest werden (keine lokalen Variablen mehr). #>
+    param([string]$DataRoot, $Container)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
-    $form = New-Object Windows.Forms.Form
-    $form.Text = "Thin-Client-Stick verwalten (v$(Get-TcVersion))"
-    $form.Size = New-Object Drawing.Size(820, 760)
-    $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
-    $form.Font = New-Object Drawing.Font('Segoe UI', 9)
-    $hdr = { param($text, $yy) $l = New-Object Windows.Forms.Label; $l.Text = $text; $l.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold); $l.Location = New-Object Drawing.Point(12, $yy); $l.Size = New-Object Drawing.Size(780, 22); $form.Controls.Add($l) }
+    $script:TcMg = @{ DataRoot = $DataRoot; Embedded = [bool]$Container }
+    if ($Container) { $script:TcMg.form = $Container }
+    else {
+        $script:TcMg.form = New-Object Windows.Forms.Form
+        $script:TcMg.form.Text = "Thin-Client-Stick verwalten (v$(Get-TcVersion))"
+        $script:TcMg.form.Size = New-Object Drawing.Size(820, 760)
+        $script:TcMg.form.StartPosition = 'CenterScreen'; $script:TcMg.form.FormBorderStyle = 'FixedDialog'; $script:TcMg.form.MaximizeBox = $false
+        $script:TcMg.form.Font = New-Object Drawing.Font('Segoe UI', 9)
+    }
+    $script:TcMg.hdr = { param($text, $yy) $l = New-Object Windows.Forms.Label; $l.Text = $text; $l.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold); $l.Location = New-Object Drawing.Point(12, $yy); $l.Size = New-Object Drawing.Size(780, 22); $script:TcMg.form.Controls.Add($l) }
 
     $y = 12
-    & $hdr '1. Stick' $y; $y += 26
-    $cb = New-Object Windows.Forms.ComboBox; $cb.DropDownStyle = 'DropDownList'; $cb.Location = New-Object Drawing.Point(20, $y); $cb.Size = New-Object Drawing.Size(640, 24); $form.Controls.Add($cb)
-    $btnFind = New-Object Windows.Forms.Button; $btnFind.Text = 'Neu suchen'; $btnFind.Location = New-Object Drawing.Point(670, ($y - 1)); $btnFind.Size = New-Object Drawing.Size(115, 26); $form.Controls.Add($btnFind)
+    & $script:TcMg.hdr '1. Stick' $y; $y += 26
+    $script:TcMg.cb = New-Object Windows.Forms.ComboBox; $script:TcMg.cb.DropDownStyle = 'DropDownList'; $script:TcMg.cb.Location = New-Object Drawing.Point(20, $y); $script:TcMg.cb.Size = New-Object Drawing.Size(640, 24); $script:TcMg.form.Controls.Add($script:TcMg.cb)
+    $script:TcMg.btnFind = New-Object Windows.Forms.Button; $script:TcMg.btnFind.Text = 'Neu suchen'; $script:TcMg.btnFind.Location = New-Object Drawing.Point(670, ($y - 1)); $script:TcMg.btnFind.Size = New-Object Drawing.Size(115, 26); $script:TcMg.form.Controls.Add($script:TcMg.btnFind)
     $y += 32
-    $lblInfo = New-Object Windows.Forms.Label; $lblInfo.Location = New-Object Drawing.Point(20, $y); $lblInfo.Size = New-Object Drawing.Size(765, 66); $form.Controls.Add($lblInfo)
+    $script:TcMg.lblInfo = New-Object Windows.Forms.Label; $script:TcMg.lblInfo.Location = New-Object Drawing.Point(20, $y); $script:TcMg.lblInfo.Size = New-Object Drawing.Size(765, 66); $script:TcMg.form.Controls.Add($script:TcMg.lblInfo)
     $y += 72
-    & $hdr '2. Aufgaben (Änderungen gelten nur für künftige Installationen)' $y; $y += 28
+    & $script:TcMg.hdr '2. Aufgaben (Änderungen gelten nur für künftige Installationen)' $y; $y += 28
     $rows = @(
         @('Einstellungen ändern ...', 'RDP-Server, Anmeldung, Passwörter, Cisco, Schutz, Nur-Lesen'),
         @('Nach Updates suchen', 'Neue Version dieses Programms (GitHub) und neues Xubuntu prüfen und einspielen'),
@@ -2351,103 +2542,104 @@ function Show-TcManageGui {
         @('Wiederherstellen ...', 'Sicherung auf diesen Stick zurückspielen (Einstellungen ersetzt, Reports ergänzt)'),
         @('Neu bauen ...', 'Stick LÖSCHEN und mit neuestem Xubuntu neu schreiben; Einstellungen und Reports bleiben')
     )
-    $btns = @()
+    $script:TcMg.btns = @()
     foreach ($r in $rows) {
-        $b = New-Object Windows.Forms.Button; $b.Text = $r[0]; $b.Location = New-Object Drawing.Point(20, $y); $b.Size = New-Object Drawing.Size(200, 30); $form.Controls.Add($b)
-        $l = New-Object Windows.Forms.Label; $l.Text = $r[1]; $l.Location = New-Object Drawing.Point(232, ($y + 7)); $l.Size = New-Object Drawing.Size(555, 20); $form.Controls.Add($l)
-        $btns += $b; $y += 36
+        $b = New-Object Windows.Forms.Button; $b.Text = $r[0]; $b.Location = New-Object Drawing.Point(20, $y); $b.Size = New-Object Drawing.Size(200, 30); $script:TcMg.form.Controls.Add($b)
+        $l = New-Object Windows.Forms.Label; $l.Text = $r[1]; $l.Location = New-Object Drawing.Point(232, ($y + 7)); $l.Size = New-Object Drawing.Size(555, 20); $script:TcMg.form.Controls.Add($l)
+        $script:TcMg.btns += $b; $y += 36
     }
-    $bSet, $bUpd, $bBak, $bRes, $bNew = $btns
+    $script:TcMg.bSet = $script:TcMg.btns[0]; $script:TcMg.bUpd = $script:TcMg.btns[1]; $script:TcMg.bBak = $script:TcMg.btns[2]; $script:TcMg.bRes = $script:TcMg.btns[3]; $script:TcMg.bNew = $script:TcMg.btns[4]
     $y += 6
-    $btnClose = New-Object Windows.Forms.Button; $btnClose.Text = 'Schließen'; $btnClose.Location = New-Object Drawing.Point(20, $y); $btnClose.Size = New-Object Drawing.Size(110, 30); $form.Controls.Add($btnClose)
-    $lblStatus = New-Object Windows.Forms.Label; $lblStatus.Location = New-Object Drawing.Point(145, ($y + 7)); $lblStatus.Size = New-Object Drawing.Size(640, 20); $form.Controls.Add($lblStatus)
+    $script:TcMg.btnClose = New-Object Windows.Forms.Button; $script:TcMg.btnClose.Text = 'Schließen'; $script:TcMg.btnClose.Location = New-Object Drawing.Point(20, $y); $script:TcMg.btnClose.Size = New-Object Drawing.Size(110, 30); $script:TcMg.form.Controls.Add($script:TcMg.btnClose)
+    $script:TcMg.lblStatus = New-Object Windows.Forms.Label; $script:TcMg.lblStatus.Location = New-Object Drawing.Point(145, ($y + 7)); $script:TcMg.lblStatus.Size = New-Object Drawing.Size(640, 20); $script:TcMg.form.Controls.Add($script:TcMg.lblStatus)
     $y += 38
-    $bar = New-Object Windows.Forms.ProgressBar; $bar.Location = New-Object Drawing.Point(20, $y); $bar.Size = New-Object Drawing.Size(765, 20); $form.Controls.Add($bar); $y += 28
-    $tbLog = New-Object Windows.Forms.TextBox; $tbLog.Multiline = $true; $tbLog.ReadOnly = $true; $tbLog.ScrollBars = 'Vertical'
-    $tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $tbLog.Location = New-Object Drawing.Point(20, $y); $tbLog.Size = New-Object Drawing.Size(765, (712 - $y - 20)); $form.Controls.Add($tbLog)
+    $script:TcMg.bar = New-Object Windows.Forms.ProgressBar; $script:TcMg.bar.Location = New-Object Drawing.Point(20, $y); $script:TcMg.bar.Size = New-Object Drawing.Size(765, 20); $script:TcMg.form.Controls.Add($script:TcMg.bar); $y += 28
+    $script:TcMg.tbLog = New-Object Windows.Forms.TextBox; $script:TcMg.tbLog.Multiline = $true; $script:TcMg.tbLog.ReadOnly = $true; $script:TcMg.tbLog.ScrollBars = 'Vertical'
+    $script:TcMg.tbLog.Font = New-Object Drawing.Font('Consolas', 8.5); $script:TcMg.tbLog.Location = New-Object Drawing.Point(20, $y); $script:TcMg.tbLog.Size = New-Object Drawing.Size(765, (712 - $y - 20)); $script:TcMg.form.Controls.Add($script:TcMg.tbLog)
 
     # --- Verhalten ---
     $script:TcSticks = @()
-    $cur = { if ($cb.SelectedIndex -ge 0 -and $cb.SelectedIndex -lt $script:TcSticks.Count) { $script:TcSticks[$cb.SelectedIndex] } else { $null } }
-    $showInfo = {
-        $s = & $cur
-        foreach ($b in $btns) { $b.Enabled = [bool]$s -and -not $script:TcBusy }
-        if (-not $s) { $lblInfo.Text = 'Kein Thin-Client-Stick gefunden. Stick einstecken und "Neu suchen" klicken.'; return }
+    $script:TcMg.cur = { if ($script:TcMg.cb.SelectedIndex -ge 0 -and $script:TcMg.cb.SelectedIndex -lt $script:TcSticks.Count) { $script:TcSticks[$script:TcMg.cb.SelectedIndex] } else { $null } }
+    $script:TcMg.showInfo = {
+        $s = & $script:TcMg.cur
+        foreach ($b in $script:TcMg.btns) { $b.Enabled = [bool]$s -and -not $script:TcBusy }
+        if (-not $s) { $script:TcMg.lblInfo.Text = 'Kein Thin-Client-Stick gefunden. Stick einstecken und "Neu suchen" klicken.'; return }
         $c = $s.Settings
-        $lblInfo.Text = ("Stick-Build {0} vom {1}: Xubuntu {2}, geschrieben mit Version v{3} (dieses Programm: v{4})`n" +
+        $script:TcMg.lblInfo.Text = ("Stick-Build {0} vom {1}: Xubuntu {2}, geschrieben mit Version v{3} (dieses Programm: v{4})`n" +
             "RDP-Server {5} ({6}) - {7}`nCisco VPN: {8}; Nur-Lesen: {9}; Fernwartung: {11}; Geräte in reports: {10}") -f $c.BuildId, $c.BuildDate, $c.XubuntuVersion, $c.BuilderVersion, (Get-TcVersion),
             ($c.RdpServer + $(if (@(Get-TcRdpExtra $c).Count) { " und $(@(Get-TcRdpExtra $c).Count) weitere Verbindung(en)" })), $c.RdpClient, (Get-TcRdpLoginText $c), $(if ($c.CiscoEnabled) { 'ja' } else { 'nein' }), $(if ($c.ReadOnlyMode) { 'EIN' } else { 'aus' }), $s.Reports, $(if (-not (Test-TcFlagOn $c 'VncEnabled')) { 'aus' } elseif (Test-TcFlagOn $c 'VncConsent') { 'an, mit Zustimmung' } else { 'an, OHNE Zustimmung' })
     }
-    $load = {
-        $keepRoot = $(if (& $cur) { (& $cur).DataRoot } elseif ($DataRoot) { ConvertTo-TcDataRoot $DataRoot } else { '' })
-        $cb.Items.Clear()
+    $script:TcMg.load = {
+        $keepRoot = $(if (& $script:TcMg.cur) { (& $script:TcMg.cur).DataRoot } elseif ($script:TcMg.DataRoot) { ConvertTo-TcDataRoot $script:TcMg.DataRoot } else { '' })
+        $script:TcMg.cb.Items.Clear()
         $script:TcSticks = @(Get-TcSticks)
-        foreach ($s in $script:TcSticks) { [void]$cb.Items.Add($s.Display) }
+        foreach ($s in $script:TcSticks) { [void]$script:TcMg.cb.Items.Add($s.Display) }
         if ($script:TcSticks.Count) {
             $i = 0
             for ($k = 0; $k -lt $script:TcSticks.Count; $k++) { if ($script:TcSticks[$k].DataRoot -eq $keepRoot) { $i = $k } }
-            $cb.SelectedIndex = $i
-        } else { [void]$cb.Items.Add('(kein Thin-Client-Stick gefunden)'); $cb.SelectedIndex = 0 }
-        & $showInfo
+            $script:TcMg.cb.SelectedIndex = $i
+        } else { [void]$script:TcMg.cb.Items.Add('(kein Thin-Client-Stick gefunden)'); $script:TcMg.cb.SelectedIndex = 0 }
+        & $script:TcMg.showInfo
     }
-    $cb.Add_SelectedIndexChanged({ & $showInfo })
-    $btnFind.Add_Click({ & $load })
-    $btnClose.Add_Click({ $form.Close() })
+    $script:TcMg.cb.Add_SelectedIndexChanged({ & $script:TcMg.showInfo })
+    $script:TcMg.btnFind.Add_Click({ & $script:TcMg.load })
+    $script:TcMg.btnClose.Add_Click({ $script:TcMg.form.Close() })
+    if ($Container) { $script:TcMg.btnClose.Visible = $false }
 
     $script:TcBusy = $false; $script:TcAfter = $null
-    $form.Add_FormClosing({ param($s, $e) if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true } })
-    $timer = New-Object Windows.Forms.Timer; $timer.Interval = 250
-    $run = {
+    if (-not $Container) { $script:TcMg.form.Add_FormClosing({ param($s, $e) if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true } }) }
+    $script:TcMg.timer = New-Object Windows.Forms.Timer; $script:TcMg.timer.Interval = 250
+    $script:TcMg.run = {
         param([string]$Call, [object[]]$More, $After)
         $script:TcAfter = $After
         $bg = Start-TcBuildRunspace -Call $Call -More $More
         $script:TcBusy = $true
-        foreach ($c in @($btns) + @($cb, $btnFind, $btnClose)) { $c.Enabled = $false }
+        foreach ($c in @($script:TcMg.btns) + @($script:TcMg.cb, $script:TcMg.btnFind, $script:TcMg.btnClose)) { $c.Enabled = $false }
         $script:TcHandle = $bg.Handle; $script:TcPs = $bg.Ps
-        $timer.Start()
+        $script:TcMg.timer.Start()
     }
-    $timer.Add_Tick({
+    $script:TcMg.timer.Add_Tick({
         $s = $script:TcSync; if (-not $s) { return }
         $line = $null
-        while ($s.Log.TryDequeue([ref]$line)) { $tbLog.AppendText($line + "`r`n") }
-        $bar.Value = [math]::Max(0, [math]::Min(100, [int]$s.Percent)); $lblStatus.Text = $s.Status
+        while ($s.Log.TryDequeue([ref]$line)) { $script:TcMg.tbLog.AppendText($line + "`r`n") }
+        $script:TcMg.bar.Value = [math]::Max(0, [math]::Min(100, [int]$s.Percent)); $script:TcMg.lblStatus.Text = $s.Status
         if ($s.Done) {
-            $timer.Stop(); $script:TcBusy = $false
+            $script:TcMg.timer.Stop(); $script:TcBusy = $false
             try { $script:TcPs.EndInvoke($script:TcHandle) } catch { }
             $script:TcPs.Runspace.Close(); $script:TcPs.Dispose()
             $script:TcSync = $null
-            foreach ($c in $cb, $btnFind, $btnClose) { $c.Enabled = $true }
-            & $load
+            foreach ($c in $script:TcMg.cb, $script:TcMg.btnFind, $script:TcMg.btnClose) { $c.Enabled = $true }
+            & $script:TcMg.load
             if ($s.Error) { [void][Windows.Forms.MessageBox]::Show("Fehler:`n`n$($s.Error)`n`nDetails im Log:`n$($script:TcLogFile)", 'Abbruch', 'OK', 'Error') }
             elseif ($script:TcAfter) { $a = $script:TcAfter; $script:TcAfter = $null; & $a $s.Summary }
             else { [void][Windows.Forms.MessageBox]::Show([string]$s.Summary, 'Fertig', 'OK', 'Information') }
         }
     })
 
-    $bSet.Add_Click({
-        $s = & $cur; if (-not $s) { return }
+    $script:TcMg.bSet.Add_Click({
+        $s = & $script:TcMg.cur; if (-not $s) { return }
         Show-TcGui -Stick $s
         $script:TcBusy = $false; $script:TcSync = $null
-        & $load
+        & $script:TcMg.load
     })
-    $bUpd.Add_Click({
-        $s = & $cur; if (-not $s) { return }
-        & $run 'Get-TcUpdateInfo -DataRoot $args[1]' @($s.DataRoot) {
+    $script:TcMg.bUpd.Add_Click({
+        $s = & $script:TcMg.cur; if (-not $s) { return }
+        & $script:TcMg.run 'Get-TcUpdateInfo -DataRoot $args[1]' @($s.DataRoot) {
             param($info)
-            $root = (& $cur).DataRoot
+            $root = (& $script:TcMg.cur).DataRoot
             if ($info.BuilderNew) {
                 $q = "$($info.Text)`n`nJetzt die neue Version herunterladen (Prüfsumme wird geprüft) und den Stick $root damit neu schreiben?`n`nEinstellungen, Reports und Schlüssel bleiben. Das Xubuntu auf dem Stick bleibt."
-                if ([Windows.Forms.MessageBox]::Show($q, 'Neue Version', 'YesNo', 'Question') -eq 'Yes') { & $run 'Update-TcBuilder -DataRoot $args[1]' @($root) $null }
+                if ([Windows.Forms.MessageBox]::Show($q, 'Neue Version', 'YesNo', 'Question') -eq 'Yes') { & $script:TcMg.run 'Update-TcBuilder -DataRoot $args[1]' @($root) $null }
             } elseif ($info.StickOld) {
                 $q = "$($info.Text)`n`nDen Stick $root jetzt mit dieser Version (v$(Get-TcVersion)) neu schreiben?`n`nEinstellungen, Reports und Schlüssel bleiben."
-                if ([Windows.Forms.MessageBox]::Show($q, 'Stick aktualisieren', 'YesNo', 'Question') -eq 'Yes') { & $run 'Invoke-TcStickUpdate -DataRoot $args[1] -Cfg (Read-TcStickSettings $args[1])' @($root) $null }
+                if ([Windows.Forms.MessageBox]::Show($q, 'Stick aktualisieren', 'YesNo', 'Question') -eq 'Yes') { & $script:TcMg.run 'Invoke-TcStickUpdate -DataRoot $args[1] -Cfg (Read-TcStickSettings $args[1])' @($root) $null }
             } elseif ($info.XubuntuNew) {
                 [void][Windows.Forms.MessageBox]::Show("$($info.Text)`n`nFür das neue Xubuntu ""Neu bauen ..."" wählen (vorher am besten sichern).", 'Neues Xubuntu', 'OK', 'Information')
             } else { [void][Windows.Forms.MessageBox]::Show("$($info.Text)`n`nAlles aktuell.", 'Updates', 'OK', 'Information') }
         }
     })
-    $bBak.Add_Click({
-        $s = & $cur; if (-not $s) { return }
+    $script:TcMg.bBak.Add_Click({
+        $s = & $script:TcMg.cur; if (-not $s) { return }
         $d = New-Object Windows.Forms.SaveFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak'
         $d.FileName = 'thinclient-stick-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.tcbak'
         $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
@@ -2455,11 +2647,11 @@ function Show-TcManageGui {
         if ($d.FileName.StartsWith($s.DataRoot, [StringComparison]::OrdinalIgnoreCase)) { [void][Windows.Forms.MessageBox]::Show('Bitte nicht auf demselben Stick sichern - geht er verloren, ist die Sicherung mit weg.', 'Sichern', 'OK', 'Warning'); return }
         $pw = Read-TcPasswordDialog -Title 'Sicherung verschlüsseln' -Text 'Passwort für die Sicherung (schützt die SSH-Schlüssel der Thin Clients):' -Confirm
         if (-not $pw) { return }
-        & $run 'Save-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
+        & $script:TcMg.run 'Save-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
         $pw = $null
     })
-    $bRes.Add_Click({
-        $s = & $cur; if (-not $s) { return }
+    $script:TcMg.bRes.Add_Click({
+        $s = & $script:TcMg.cur; if (-not $s) { return }
         $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak|Alle Dateien (*.*)|*.*'
         $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
         if ($d.ShowDialog() -ne 'OK') { return }
@@ -2467,38 +2659,49 @@ function Show-TcManageGui {
         if ([Windows.Forms.MessageBox]::Show($q, 'Wiederherstellen', 'YesNo', 'Question') -ne 'Yes') { return }
         $pw = Read-TcPasswordDialog -Title 'Sicherung öffnen' -Text "Passwort der Sicherung $(Split-Path -Leaf $d.FileName):"
         if (-not $pw) { return }
-        & $run 'Restore-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
+        & $script:TcMg.run 'Restore-TcBackup -DataRoot $args[1] -Path $args[2] -Password $args[3]' @($s.DataRoot, $d.FileName, $pw) $null
         $pw = $null
     })
-    $bNew.Add_Click({
-        $s = & $cur; if (-not $s) { return }
+    $script:TcMg.bNew.Add_Click({
+        $s = & $script:TcMg.cur; if (-not $s) { return }
         $q = ("Der Stick $($s.DataRoot) wird GELÖSCHT und mit dem neuesten Xubuntu neu geschrieben.`n`n" +
             "Einstellungen und Reports (mit SSH-Schlüsseln) bleiben: Sie werden dafür kurz auf diesem PC zwischengespeichert " +
             "(nur für dich lesbar) und danach wieder gelöscht.`n`nEmpfehlung: vorher ""Sichern ..."".`n`nJetzt neu bauen?")
         if ([Windows.Forms.MessageBox]::Show($q, 'Neu bauen', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
-        & $run 'Invoke-TcRebuild -DataRoot $args[1]' @($s.DataRoot) $null
+        & $script:TcMg.run 'Invoke-TcRebuild -DataRoot $args[1]' @($s.DataRoot) $null
     })
 
-    & $load
-    [void]$form.ShowDialog()
+    & $script:TcMg.load
+    if (-not $Container) { [void]$script:TcMg.form.ShowDialog() }
 }
 
 # =============================================================================
 #  Einstieg
 # =============================================================================
+if ($Library) { return }       # nur Funktionen (dot-sourced)
+if ($Worker) {
+    # Erhoehter Hilfsprozess (von Invoke-TcElevated gestartet). Fehler landen im Ergebnis, nicht in einem Fenster.
+    try { Invoke-TcWorker -Dir $Worker } catch {
+        try { [pscustomobject]@{ Error = "Hilfsprozess: $($_.Exception.Message)"; Summary = $null } | Export-Clixml -LiteralPath (Join-Path $Worker 'result.xml') } catch { }
+        exit 1
+    }
+    exit 0
+}
 if ($SelfTest) {
     if (Test-TcSha512Crypt) { Write-Host 'SHA-512-crypt: alle Testvektoren OK' -ForegroundColor Green; exit 0 }
     Write-Host 'SHA-512-crypt: FEHLER' -ForegroundColor Red; exit 1
 }
 
-# Adminrechte selbst anfordern (Windows PowerShell 5.1, STA fuer WinForms)
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+# Adminrechte: Die Fenster (Stick bauen, Stick verwalten) laufen ab v0.5.0 OHNE Adminrechte; nur das Schreiben
+# auf den Stick fordert sie an (Invoke-TcElevated). Ohne Fenster (-NoGui, -ApplyTo) wie bisher sofort anfordern.
+$isAdmin = Test-TcAdmin
+$needAdminNow = [bool]($NoGui -or $ApplyTo)
 # Relative Pfade VOR der Rechteanhebung absolut machen (die erhoehte Sitzung startet in System32)
 if ($ConfigFile) { $ConfigFile = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($ConfigFile); $PSBoundParameters['ConfigFile'] = $ConfigFile }
 if ($VhdxPath) { $VhdxPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($VhdxPath); $PSBoundParameters['VhdxPath'] = $VhdxPath }
 if ($ApplyTo -and -not $isAdmin) { Write-Host '-ApplyTo braucht Adminrechte.' -ForegroundColor Red; exit 1 }
 if ($DataRoot) { $DataRoot = ConvertTo-TcDataRoot $DataRoot; $PSBoundParameters['DataRoot'] = $DataRoot.TrimEnd('\') }
-if (-not $isAdmin) {
+if (-not $isAdmin -and $needAdminNow) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA')
     if ($NoGui) { $argList += '-NoExit' }      # Konsolenausgabe/Zusammenfassung sichtbar lassen
     $argList += @('-File', "`"$PSCommandPath`"")

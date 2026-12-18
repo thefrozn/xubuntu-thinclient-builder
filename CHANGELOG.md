@@ -2,6 +2,31 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.5.0 (2026-12-18)
+
+Erste Stufe des Verwaltungstools (weitere Stufen: v0.6.0 Tresor, Inventar, Import vom Stick; v0.7.0
+zentraler Abgleich und Sicherung).
+
+- **Neu: ThinClientManager.** Portables Fenster mit den Reitern Sticks, Thin Clients, Verbindungen,
+  Backup und Einstellungen. Start per Doppelklick auf `ThinClientManager\Start.cmd`, ohne
+  Installation und ohne Adminrechte, auch vom Netzlaufwerk oder USB-Stick. Die ZIP enthält jetzt den
+  Ordner `ThinClientManager` (mit `app`, `tools`, `data`); `Stick-erstellen.cmd` liegt in `app`.
+- **Reiter Verbindungen:** RDP-Verbindungen anlegen, ändern, löschen und von einem Stick übernehmen,
+  gespeichert ohne Passwörter. Beim Bau eines neuen Sticks wählst du sie per Häkchen aus; bei
+  automatischer Anmeldung kommt vorher eine deutliche Warnung.
+- **Reiter Sticks und Thin Clients:** „Stick verwalten“ und die Übersicht aller Geräte im selben
+  Fenster. Erreichbarkeit und Aktionen nur auf Knopfdruck.
+- **Adminrechte nur noch zum Schreiben auf den Stick.** Fenster, Downloads und Einstellungen laufen
+  ohne; Windows fragt erst beim Klick auf „Stick erstellen“ (bzw. Speichern, Wiederherstellen, Neu
+  bauen). Der Hilfsprozess bekommt keine Klartext-Passwörter.
+- **Selbstaktualisierung:** Der ThinClientManager vergleicht seine Version mit dem zentralen Ordner
+  (Einstellungen) bzw. GitHub und aktualisiert sich nach Rückfrage; GitHub-Downloads nur mit
+  passender SHA-256-Prüfsumme. Daten und Einstellungen bleiben.
+- **Fehler behoben:** Seit v0.4.0 baute das Fenster „Stick erstellen“ keinen **neuen** Stick (auch
+  nicht aus einer Sicherung); nur „Einstellungen ändern“ funktionierte. Der Weg ohne Fenster
+  (`-NoGui`) war nicht betroffen.
+- Schnellstart startet jetzt den ThinClientManager und entpackt jede Version in einen eigenen Ordner.
+
 ## v0.4.5 (2026-12-18)
 
 - **Neu: Rückfrage vor dem Löschen** (Standard an). Liegt auf der Platte schon etwas, z. B. Windows

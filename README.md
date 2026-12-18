@@ -12,20 +12,29 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
   <img src="docs/bilder/anmeldung.gif" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
 </picture>
 
-Neu in v0.4.5: Der Stick löscht eine Platte, auf der schon etwas liegt, erst nach Eingabe eines Zufallscodes. [Changelog](CHANGELOG.md)
+Neu in v0.5.0: Der ThinClientManager bündelt Sticks, Thin Clients und Verbindungen in einem portablen Fenster, ohne Adminrechte zum Starten. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 
-Du brauchst einen Windows-PC mit Adminrechten, einen USB-Stick ab 8 GB und einen Thin Client mit
-LAN-Kabel. Öffne die Eingabeaufforderung oder PowerShell, füge diese Zeile ein und drücke Enter:
+Du brauchst einen Windows-PC (Adminrechte nur zum Schreiben auf den Stick), einen USB-Stick ab 8 GB
+und einen Thin Client mit LAN-Kabel. Öffne die Eingabeaufforderung oder PowerShell, füge diese Zeile ein und drücke Enter:
 
 ```
 powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/thefrozn/xubuntu-thinclient-builder/main/schnellstart.ps1 | iex"
 ```
 
-Sie lädt die neueste Version nach „Downloads“, prüft die Prüfsumme und startet den Stick-Bau.
+Sie lädt die neueste Version nach „Downloads“, prüft die Prüfsumme und startet den **ThinClientManager**.
 Ohne Befehl: [neueste Version](https://github.com/thefrozn/xubuntu-thinclient-builder/releases)
-als ZIP laden, entpacken, **`Stick-erstellen.cmd`** doppelklicken.
+als ZIP laden, entpacken, im Ordner `ThinClientManager` **`Start.cmd`** doppelklicken. Dann:
+
+1. Reiter **Verbindungen**: **Neu**, Name und RDP-Server eintragen, **Speichern**.
+2. USB-Stick einstecken. Reiter **Sticks**: **Neuen Stick bauen …**, Verbindungen anhaken, **Weiter …**.
+3. Stick wählen, Passwörter für `admin` und `user` eintragen, **Stick erstellen**. Fragt Windows
+   nach Adminrechten: **Ja**.
+4. Thin Client mit LAN-Kabel vom Stick starten. Er installiert sich und schaltet sich aus.
+5. Stick wieder einstecken. Reiter **Thin Clients**: Gerät wählen, z. B. **SSH als admin**.
+
+Den Ordner `ThinClientManager` kannst du auf ein Netzlaufwerk, einen USB-Stick oder den PC legen.
 
 **Achtung:** Der Stick löscht jeden Rechner, von dem er startet. Nach einer Installation liegen
 private Admin-Schlüssel auf dem Stick. Bewahre ihn sicher auf.
@@ -39,7 +48,7 @@ Weitere Wege: siehe [Installation](docs/INSTALLATION.md)
 - Dein Thin Client installiert sich allein, ohne Fragen und ohne Eingaben.
 - Deine alten Geräte laufen mit, ob mit UEFI, Secure Boot oder Legacy-BIOS.
 - Dein Kiosk bleibt aufgeräumt: kein Terminal für Nutzer, auf Wunsch ein Nur-Lesen-Modus.
-- Dein Stick zeigt alle installierten Geräte auf einer Übersichtsseite: Report, SSH-Zugang und Updates per Klick.
+- Dein ThinClientManager zeigt Sticks, Geräte und Verbindungen in einem Fenster: SSH, Updates und Fernwartung per Klick, portabel ohne Installation.
 - Deine fertigen Geräte sind vor einer versehentlichen Neuinstallation geschützt.
 - Dein VPN mit Cisco Secure Client startet auf Wunsch vor der Anmeldung (noch ungetestet).
 
@@ -63,9 +72,9 @@ Alle Geräte auf einen Blick: `Thin-Clients-Uebersicht.cmd` auf dem Stick doppel
 
 <img src="docs/bilder/uebersicht.png" width="640" alt="Übersichtsseite im Browser: Tabelle mit drei Thin Clients, je Zeile Gerätename und Modell, Ergebnis und Datum der Installation, Version, IP-Adresse, Nur-Lesen, ob das Gerät gerade erreichbar ist, und die Knöpfe Verbinden, Log und Updates.">
 
-Stick später ändern, aktualisieren oder sichern: `Stick-verwalten.cmd` auf dem Stick doppelklicken.
+Sticks, Geräte und Verbindungen in einem Fenster: der ThinClientManager (`Start.cmd`).
 
-<img src="docs/bilder/stick-verwalten.png" width="640" alt="Fenster Thin-Client-Stick verwalten: oben der gefundene Stick mit Xubuntu-Version und Zahl der Geräte, darunter die Knöpfe Einstellungen ändern, Nach Updates suchen, Sichern, Wiederherstellen und Neu bauen, unten ein Protokoll mit einer gerade erstellten Sicherung.">
+<img src="docs/bilder/manager.png" width="640" alt="Zwei Reiter des ThinClientManager: links Verbindungen mit der Liste Buchhaltung, Lager und Labor und den Feldern Name, RDP-Server, Domäne und Anmeldung; rechts Thin Clients mit drei Geräten, ihrem Installationsergebnis, IP, Version und Datum sowie den Knöpfen SSH als admin, Updates, Nur-Lesen-Modus, RDP-Einstellungen und Bildschirm.">
 
 ## Mehr erfahren
 

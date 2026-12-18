@@ -289,6 +289,25 @@ ist v0.3.2 noch nicht getestet.
 
 ![„ACHTUNG – DIESE PLATTE IST NICHT LEER“ mit Inhalt der Platte und vierstelligem Code](bilder/test-loeschen-code.png)
 
+### ThinClientManager am Windows-PC (v0.5.0)
+
+- Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte.
+- Fenster gestartet (unsichtbar, alle fünf Reiter als Bild gespeichert): ohne Adminrechte, keine
+  Abfrage, Log in `data\logs`. Mit angeschlossenem Test-Stick zeigt der Reiter Sticks den Stick, der
+  Reiter Thin Clients die 9 Geräte aus dessen `reports\`.
+- `Start.cmd` vom lokalen Ordner (mit Leerzeichen) und vom UNC-Pfad (`\\localhost\…`): entsperrt
+  `app\`, startet `app\ThinClientManager.ps1`. Mit „AllSigned“: Meldung, nichts entsperrt.
+- Hilfsprozess für Adminrechte **ohne** UAC-Abfrage nachgebildet (gleicher Weg, nur ohne „Als
+  Administrator“): Log und Fortschritt kommen im Fenster an, Fehler wird gemeldet, Auftragsordner
+  danach gelöscht, kein Klartext-Passwort im Auftrag.
+- Selbstaktualisierung aus einem zentralen Ordner und aus einer ZIP mit Prüfsumme; falsche oder
+  fehlende Prüfsumme abgelehnt, `app\` unverändert.
+- **Nicht geprüft:** die echte UAC-Abfrage, der Bau eines Sticks über den ThinClientManager und eine
+  Installation damit, die Aktionen im Reiter Thin Clients gegen ein laufendes Gerät (sie rufen dieselben
+  Fenster wie die Übersicht auf, die seit v0.3.9 am Gerät getestet sind).
+
+![ThinClientManager: Reiter Verbindungen und Thin Clients mit Beispieldaten](bilder/manager.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
@@ -320,6 +339,10 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
   falsch, leer, Zeit abgelaufen, keine Tastatur, „NEU INSTALLIEREN“, abgewählt; nie Exit 0 ohne Code).
 - `tests/Test-StickVerwalten.ps1`: Stick verwalten (Einstellungen lesen und schreiben, Passwörter
   behalten, Sicherung verschlüsseln und prüfen, Aktualisieren nur mit Prüfsumme).
+- `tests/Test-Manager.ps1`: ThinClientManager (Verbindungen ohne Passwörter, Prüfregeln, Auswahl für
+  den Stick, Übernahme vom Stick, Adminrechte nur über den Hilfsprozess und ohne Klartext-Passwörter,
+  Rechte des Auftragsordners, Selbstaktualisierung mit Prüfsumme, `Start.cmd`, Start ohne Adminrechte
+  und vom UNC-Pfad). `Test-BuildFunctions.ps1` prüft zusätzlich, dass das Fenster einen neuen Stick baut.
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.
 
 ## Nicht getestet

@@ -30,6 +30,14 @@ shown only to illustrate the connection.
 
 ## Nur heruntergeladen, nicht enthalten / Downloaded at build or install time, not included
 
+Alles hier wird erst zur Laufzeit von der genannten offiziellen Quelle geladen, geprüft (Windows-Werkzeuge gegen
+eine fest hinterlegte SHA-256-Prüfsumme, Xubuntu gegen die `SHA256SUMS` von Ubuntu, Pakete über apt) und als
+eigenständiges Programm aufgerufen. Der ThinClientManager (ab v0.5.0) legt die Windows-Werkzeuge in seinen Ordner
+`tools\`. Diese Datei ist die Liste der fremden Werkzeuge („THIRD-PARTY“).
+/ Everything here is downloaded at runtime from the official source, verified (Windows tools against a fixed
+SHA-256, Xubuntu against Ubuntu's `SHA256SUMS`, packages via apt) and run as a separate program. The
+ThinClientManager (v0.5.0+) stores Windows tools in its `tools\` folder.
+
 | Bestandteil / Component | Quelle / Source | Lizenz / License | Wo / Where |
 |---|---|---|---|
 | Xubuntu 26.04 LTS (ISO) | cdimage.ubuntu.com (Xubuntu-Projekt) | überwiegend freie Lizenzen (GPL, LGPL, MIT u. a.), je Paket in `/usr/share/doc/*/copyright` / mostly free licenses, per package | Stick, Thin Client |

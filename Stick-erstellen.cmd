@@ -6,7 +6,7 @@ rem 1. Erlaubt eine Gruppenrichtlinie nur signierte Skripte ("AllSigned"), kommt
 rem    Meldung statt des roten PowerShell-Fehlers. Diese Richtlinie wird bewusst NICHT umgangen.
 rem 2. Dateien aus der ZIP tragen den Vermerk "aus dem Internet". Unblock-File entfernt ihn;
 rem    das ist der von Microsoft vorgesehene Weg bei der Richtlinie RemoteSigned.
-rem 3. Startet Build-ThinClientStick.ps1 (fordert selbst Adminrechte an).
+rem 3. Startet Build-ThinClientStick.ps1. Adminrechte fordert es erst beim Schreiben auf den Stick an.
 setlocal
 set "TCDIR=%~dp0"
 echo Xubuntu Thin-Client-Stick erstellen - bitte warten ...

@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.4.5 veröffentlicht)
+Letzte Aktualisierung: 2026-12-18 (v0.5.0 ThinClientManager Phase 1)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -649,3 +649,21 @@ Letzte Aktualisierung: 2026-12-18 (v0.4.5 veröffentlicht)
 - **v0.4.5 als Pre-Release veröffentlicht (2026-12-18):** Commit 6745784, ZIP sha256 baf8e550…172f (72 Dateien),
   Digest auf GitHub geprüft, Test-PrivateData -History -Online OK. Nächster Schritt: Auftraggeber-Paket
   „portables Verwaltungstool“ (3 Phasen); zuerst Bestand lesen und Versionsnummern klären (v0.4.0 ist vergeben).
+- **v0.5.0 ThinClientManager, Phase 1 (2026-12-18):** Auftrag „portables Verwaltungstool“ in 3 Phasen, nach
+  jeder Phase Tests, Doku, STATUS, Pre-Release, Bericht, dann STOPP bis OK. Entscheidungen Auftraggeber:
+  Versionen Phase 1 = v0.5.0, Phase 2 = v0.6.0 (Tresor, Inventar, Import, SSH), Phase 3 = v0.7.0 (Sync,
+  Backup); Stick-verwalten.cmd und Übersicht auf dem Stick bleiben, gleicher Code. THIRD-PARTY: bestehende
+  THIRD_PARTY_NOTICES.md weitergeführt (keine zweite Datei). Umgesetzt:
+  - `ThinClientManager.ps1` (Reiter Sticks = Show-TcManageGui -Container, Thin Clients = Reports der Sticks
+    + Start-TcRunner, Verbindungen = data\connections.json ohne Passwörter, Backup, Einstellungen =
+    settings.json + Selbstaktualisierung zentral/GitHub mit Save-TcRelease), `src/manager/Start.cmd`.
+  - Build-Skript: `-Library`, `-Worker`, Test-TcAdmin, Invoke-TcElevated/Invoke-TcWorker (Auftrag ohne
+    Klartext via ConvertTo-TcWorkerCfg, Ordner nur Benutzer+Admins), Hooks in Invoke-TcBuild/-StickUpdate/
+    -Rebuild/-BuildFromBackup und Update-TcBuilder; Fenster ohne Selbst-Erhöhung; portable Pfade (tools\,
+    data\logs); Show-TcGui -Preset.
+  - **Fehler gefunden und behoben:** seit v0.4.0 fehlten im Fenster die Zweige für einen NEUEN Stick (und aus
+    Sicherung) – Klick auf „Stick erstellen“ startete nichts (nur `$Stick`-Zweig). Test ergänzt.
+  - Release-ZIP jetzt `ThinClientManager\{Start.cmd,app,tools,data}`; schnellstart entpackt je Version in
+    eigenen Ordner und startet Start.cmd.
+  - Tests: Test-Manager.ps1 (76 OK, auch UNC über \\localhost\C$), alle anderen grün (PS 5.1 und 7).
+  - Nicht geprüft: echte UAC-Abfrage, Stick-Bau über den Manager, Installation damit (Auftraggeber bitten).
