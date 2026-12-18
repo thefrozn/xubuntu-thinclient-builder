@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 3)
+Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 5)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -703,3 +703,12 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 3)
   `schnellstart.ps1` mit v0.7.0. Aus cmd/Windows PowerShell in leerem Benutzerordner geprüft: Download, Prüfsumme,
   Entpacken, ThinClientManager startet. Frischer Klon: Test-BuildFunctions/ConnectCmd/StartCmd grün. Nicht prüfbar hier:
   Hyper-V-Befehle aus VM-TEST.md, Stick-Bau mit Adminrechten.
+  Schritt 4 (ohne Hauptbild): `README.md` (DE) und `README.en.md` (EN) nach Regel 2: 3 Links (Installation · Doku ·
+  Sprache), Warnzeile, 8 neue Punkte, Galerie 2x2 mit 960x540 (Remmina als WebP, Einrichtung als Standbild mit Link zur
+  78-s-Animation in der Installation, Auswahlliste, ThinClientManager); Übersichtsseite nur noch im Handbuch.
+  Bildwerkzeug `tools/medien/New-Galerie.ps1` (libwebp 1.6.0 zur Laufzeit, SHA-256 fest, Google-Signatur geprüft).
+  Hauptbild vorerst die bisherige Anmeldung (jetzt WebP). **Haltepunkt Hauptbild:** alle gefundenen freien Raumfotos
+  zeigen Marken (Apple, Dell); Auftraggeber entscheidet: Logo überdecken, eigenes Foto oder ohne Raumfoto.
+  Schritt 5: Issue-Formulare `fehler.yml`/`wunsch.yml`/`config.yml` (zweisprachig, Warnung vor Geheimnissen), PR-Vorlage,
+  `tests/Test-Readme.ps1` prüft jetzt beide READMEs (mit Erlaubnis des Auftraggebers umgebaut), neuer Workflow
+  `.github/workflows/tests.yml` (Windows, nur Lesen, README-Test), Tests-Badge.
