@@ -30,7 +30,7 @@ Umgebungsdetails.
 - `gh` liegt unter `C:\Program Files\GitHub CLI\gh.exe`, falls es nicht im PATH ist.
 - Textersetzungen per PowerShell: `„` und `“` gelten dort als Anführungszeichen und `$1` in
   doppelt gequoteten Strings als Variable. Für Doku-Änderungen das Edit-Tool nehmen.
-- Benutzer-Doku: `README.md` ist das Schaufenster (Regeln unten), die Doku-Startseite ist
+- Benutzer-Doku: `README.md` ist das Schaufenster (Regeln in `docs/GITHUB-RULES.md`), die Doku-Startseite ist
   `docs/README.md` mit vier Gruppen: Loslegen, Aufgaben lösen, Nachschlagen, Verstehen.
   Neue Begriffe zuerst in `docs/GLOSSAR.md`. Neue Seiten wie die bestehenden benennen (GROSS.md).
 
@@ -44,25 +44,6 @@ Umgebungsdetails.
 - Lizenz ab v0.3.6: PolyForm Internal Use 1.0.0 + Privat-Erlaubnis (`LICENSE`, `LICENSING.md`; bis v0.3.5
   ELv2, alte Releases nie ändern). „Source Available“ schreiben, nie „Open Source“. Fremde Dateien und
   Bildrechte nur mit Quelle und Lizenz in `THIRD_PARTY_NOTICES.md`. Änderungen je Version in `CHANGELOG.md`.
-- **README** (geprüft von `tests/Test-Readme.ps1`): Titel → Nutzensatz ≤ 15 Wörter (= GitHub-About;
-  Ausnahme vom „ohne Technikbegriffe“: „RDP“ muss drinstehen, Auftraggeber 2026-12-10: „es muss auf
-  die erste github page mit drauf das es um rdp anmeldungen geht die automatisierbar sind“)
-  → ≤ 3 Badges (Release, Tests, Lizenz) → genau 4 Links → eine Zeile „Neu in vX.Y: …“ mit
-  Changelog-Link (bei jedem Release ersetzen) → Ausprobieren (genau ein Befehl + „Weitere Wege“)
-  → Was es kann (≤ 8 Zeilen, Nutzen zuerst, Liste wird nie länger) → Mehr erfahren → Mitmachen,
-  Unterstützen, Lizenz. ≤ 800 Wörter, ≤ 10 Überschriften, 2 Ebenen, keine Tabellen, kein Werbeton.
-  Keine Rechtstexte, Testberichte, Messwerte oder Versionsgeschichte im README.
-- **Hauptbild** (Auftraggeber 2026-12-10): unter der Linkzeile ein `<picture>` mit Animation
-  `docs/bilder/anmeldung.gif` (FreeRDP mit automatischer Anmeldung bis Windows-Desktop; Auftraggeber
-  2026-12-10: „mach das gif … neu mit auto rdp login“) und Standbild für reduzierte
-  Bewegung; 16:9, ≤ 10 s, < 5 MB, Alternativtext. Nur Platzhalter im Bild (`firmen-pc.local`,
-  „Max Muster“). Neu aufnehmen, wenn sich der Dialog sichtbar ändert.
-- **Tests-Seite** `docs/TESTS.md`: nach jedem Testlauf ergänzen (Konstellation in Stichpunkten, je
-  Konstellation ein Screenshot in `docs/bilder/`, 16:9, ohne private Daten), Release-Text mitziehen.
-- Zurückgestellt, bis es sie gibt: Logo (hell/dunkel) ganz oben, Live-Demo-Link, zweite Sprache
-  (dann alle Fassungen gleich).
-- **Galerie** (seit 2026-12-10): zwischen „Was es kann“ und „Mehr erfahren“, ≤ 4 Bilder, 16:9, nur
-  Platzhalter; jetzt `anmeldung-remmina.gif` (Remmina, Benutzer fest) und `installation.gif` (Ablauf
-  in ~1 Minute, Auftraggeber 2026-12-11; auch in INSTALLATION.md: Fenster mit Platzhaltern gerendert,
-  Thin-Client-Bilder aus Testläufen mit abgedeckten Geräte-/Netzwerkdaten, Schema, Anmeldung). Windows-Testziel vor Aufnahmen:
-  einfarbiger Hintergrund, kein Wetter-Widget (zeigt echtes Ortswetter), kein Startmenü der Erstanmeldung.
+- **README, Doku, Bilder, Vorlagen, Repo-Kopf:** Regeln in `docs/GITHUB-RULES.md` (EN: `docs/en/GITHUB-RULES.md`),
+  Abschnitt B mit den Entscheidungen des Auftraggebers. Hauptsprache Deutsch (`README.md`, `docs/*.md`),
+  Englisch in `README.en.md` und `docs/en/`; Doku-Änderungen immer in beiden Sprachen. `tests/Test-Readme.ps1` prüft das README.

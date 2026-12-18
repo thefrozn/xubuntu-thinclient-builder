@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.6.0 ThinClientManager Phase 2)
+Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 2)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -688,3 +688,9 @@ Letzte Aktualisierung: 2026-12-18 (v0.6.0 ThinClientManager Phase 2)
   Danach: **STOPP**, Bericht, auf OK für Phase 3 (v0.7.0) warten. Anschließend wartet der Auftrag
   „GitHub-Auftritt nach Standard – nicht destruktiv“ (Schritt 1 Bestandsaufnahme, dann Haltepunkt; keine
   Version, kein Release in diesem Auftrag).
+- **GitHub-Auftritt (2026-12-18, ohne Version):** Schritt 1 Bestandsaufnahme erledigt; Entscheidungen des Auftraggebers
+  in `docs/GITHUB-RULES.md` Abschnitt B (Hauptsprache Deutsch, Englisch in `README.en.md` und `docs/en/`, ganze
+  Benutzer-Doku zweisprachig außer STATUS/ANFORDERUNGEN/RECHERCHE; Nutzensatz A; Logo zurückgestellt; 3 Links;
+  Warnzeile bleibt; keine Discussions; Wiki aus, Website, Topics). Schritt 2 (Regeln, CONTRIBUTING, CLAUDE.md) erledigt.
+  Weiter: Schritt 3 Doku (Übersetzung, SECURITY.md, VERSION, Glossar EN), Schritt 4 README und Bilder (Haltepunkt
+  vor dem Hauptbild), Schritt 5 Vorlagen und Test, Schritt 6 Repo-Kopf. Danach Phase 3 (v0.7.0) nach OK.
