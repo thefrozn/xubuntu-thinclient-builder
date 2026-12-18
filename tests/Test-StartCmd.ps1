@@ -36,6 +36,7 @@ foreach ($case in @(@{ Name = 'Erfolg'; Rc = 0 }, @{ Name = 'Fehler'; Rc = 1 }, 
     Check "$($case.Name): Build-Skript gestartet" (Test-Path -LiteralPath $marker)
     $hint = $out -match 'Windows blockiert das Skript'
     if ($case.Rc -eq 0) { Check 'Erfolg: kein Hinweis' (-not $hint) $out } else { Check 'Fehler: Hinweis auf die Doku' $hint $out }
+    Check "$($case.Name): Richtlinienpruefung ohne Fehler (auch aus PowerShell 7 gestartet)" ($out -notmatch 'Get-ExecutionPolicy') $out
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
 # Der Hinweis nennt einen Abschnitt, den es geben muss

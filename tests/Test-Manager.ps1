@@ -228,6 +228,7 @@ foreach ($case in 'ok', 'allsigned', 'missing') {
     $blocked = @(Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue })
     switch ($case) {
         'ok' { Check 'Start.cmd: app entsperrt und gestartet (Ordner mit Leerzeichen)' ($rc -eq 0 -and $blocked.Count -eq 0 -and $out -match 'START ".*app\\ThinClientManager.ps1"') $out }
+        'ok' { Check 'Start.cmd: Richtlinienpruefung ohne Fehler, auch aus PowerShell 7 gestartet (PSModulePath)' ($out -notmatch 'Get-ExecutionPolicy') $out }
         'allsigned' { Check 'Start.cmd: AllSigned -> Meldung, Code 3, nichts entsperrt' ($rc -eq 3 -and $out -match 'DIGITAL SIGNIERTE' -and $blocked.Count -gt 0) $out }
         'missing' { Check 'Start.cmd: app fehlt -> Meldung, Code 2' ($rc -eq 2 -and $out -match 'vollstaendig entpacken') $out }
     }

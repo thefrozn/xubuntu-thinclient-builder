@@ -26,6 +26,8 @@ zentraler Abgleich und Sicherung).
   nicht aus einer Sicherung); nur „Einstellungen ändern“ funktionierte. Der Weg ohne Fenster
   (`-NoGui`) war nicht betroffen.
 - Schnellstart startet jetzt den ThinClientManager und entpackt jede Version in einen eigenen Ordner.
+- **Fehler behoben:** Aus PowerShell 7 heraus gestartet, konnten `Stick-erstellen.cmd` (und jetzt
+  `Start.cmd`) die Richtlinie „AllSigned“ nicht prüfen. Per Doppelklick war das nicht betroffen.
 
 ## v0.4.5 (2026-12-18)
 

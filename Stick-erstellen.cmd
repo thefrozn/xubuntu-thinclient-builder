@@ -8,6 +8,8 @@ rem 2. Dateien aus der ZIP tragen den Vermerk "aus dem Internet". Unblock-File e
 rem    das ist der von Microsoft vorgesehene Weg bei der Richtlinie RemoteSigned.
 rem 3. Startet Build-ThinClientStick.ps1. Adminrechte fordert es erst beim Schreiben auf den Stick an.
 setlocal
+rem Aus PowerShell 7 gestartet: dessen Modulpfad bricht Windows PowerShell 5.1 (Get-ExecutionPolicy fehlt) -> leeren
+set "PSModulePath="
 set "TCDIR=%~dp0"
 echo Xubuntu Thin-Client-Stick erstellen - bitte warten ...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p = @((Get-ExecutionPolicy -Scope MachinePolicy), (Get-ExecutionPolicy -Scope UserPolicy) | ForEach-Object { [string]$_ }); if ($env:TCSTART_TEST_POLICY) { $p = @($env:TCSTART_TEST_POLICY) }; if ($p -contains 'AllSigned') { exit 3 }"

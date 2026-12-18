@@ -8,6 +8,8 @@ rem 2. Dateien aus der ZIP tragen den Vermerk "aus dem Internet". Unblock-File e
 rem    (nur in app\, dem Programmordner).
 rem 3. Startet app\ThinClientManager.ps1 ohne Konsolenfenster im Vordergrund.
 setlocal
+rem Aus PowerShell 7 gestartet: dessen Modulpfad bricht Windows PowerShell 5.1 (Get-ExecutionPolicy fehlt) -> leeren
+set "PSModulePath="
 set "TCMROOT=%~dp0"
 if not exist "%TCMROOT%app\ThinClientManager.ps1" goto missing
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p = @((Get-ExecutionPolicy -Scope MachinePolicy), (Get-ExecutionPolicy -Scope UserPolicy) | ForEach-Object { [string]$_ }); if ($env:TCSTART_TEST_POLICY) { $p = @($env:TCSTART_TEST_POLICY) }; if ($p -contains 'AllSigned') { exit 3 }"
