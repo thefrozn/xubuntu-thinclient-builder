@@ -765,3 +765,5 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.0: Fernzugang über Tailscale/Headscale)
   Test-Stick/Neuinstallation steht aus), Device approval im Tarif (Antwort steht aus), Headscale ungetestet.
   **Nächste Stufe v0.8.1:** ThinClientManager: Tailnet-Adresse im Inventar, Verbinden über Tailnet, Freigeben/Entfernen
   per OAuth-Client (nur Recht „Geräte“, im Tresor), Tailnet-Regeln erzeugen und kopieren.
+  **Veröffentlicht als Pre-Release v0.8.0** (Commit 39378b9, ZIP sha256 10d956d7…cde97, 110 Dateien, Digest auf GitHub
+  geprüft, Test-PrivateData -History -Online und -Online OK, alle 9 Shell-Tests und alle PS-Tests grün).
