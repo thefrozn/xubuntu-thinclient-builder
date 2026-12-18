@@ -767,3 +767,10 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.0: Fernzugang über Tailscale/Headscale)
   per OAuth-Client (nur Recht „Geräte“, im Tresor), Tailnet-Regeln erzeugen und kopieren.
   **Veröffentlicht als Pre-Release v0.8.0** (Commit 39378b9, ZIP sha256 10d956d7…cde97, 110 Dateien, Digest auf GitHub
   geprüft, Test-PrivateData -History -Online und -Online OK, alle 9 Shell-Tests und alle PS-Tests grün).
+  **VM-Test v0.8.0 (2026-12-18, Erlaubnis des Auftraggebers):** Test-Stick mit Tailscale (tailscale.com, tag:thinclient,
+  Nur-Lesen an, UEFI+SB) gebaut, VM aus „clean“ installiert. Report: „an, verbunden“ mit Tailnet-IP/Name/nodekey. Nach
+  Start von Platte: Gerät im Tailnet (tagged-devices), SSH admin über Tailnet-IP mit Stick-Schlüssel und known_hosts OK,
+  tailscaled + Firewall aktiv, Join-Dienst inaktiv, Key auf dem Gerät weg, nur Port 22 offen. Test-VM installiert mit
+  Original-Hashes, danach gestoppt; sie ist noch im Tailnet (Auftraggeber kann sie entfernen oder für v0.8.1 lassen).
+  Testkonfiguration ohne Key zurückgesetzt; der Key liegt weiter auf dem Test-Stick (gewollt). Offen: Geräte-Freigabe
+  (Auftraggeber sieht nach), on/off am Gerät (braucht sudo-Passwort), Headscale.

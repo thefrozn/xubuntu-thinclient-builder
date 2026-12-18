@@ -337,8 +337,18 @@ ist v0.3.2 noch nicht getestet.
   abgelehnt.
 - Paketquelle `pkgs.tailscale.com/stable/ubuntu` für 26.04 (`resolute`) und Fingerprint des Signaturschlüssels
   von Hand geprüft. Tailscale für Windows auf dem Admin-PC installiert und angemeldet.
-- **Noch nicht geprüft:** Installation am Gerät mit einem Test-Tailnet (Anmeldung, Freigabe, SSH über das
-  Tailnet, Firewall-Regel), Headscale.
+- **Am Gerät (VM, UEFI + Secure Boot, Nur-Lesen-Modus an, tailscale.com, Tailnet ohne Geräte-Freigabe):** Anmeldung
+  schon bei der Installation, Report zeigt „Tailscale: an, verbunden“ mit Tailnet-IP, Name und Geräteschlüssel. Nach dem
+  Neustart von der Platte ist das Gerät im Tailnet als getaggtes Gerät (	ag:thinclient) sichtbar. SSH als dmin mit
+  dem Schlüssel vom Stick über die Tailnet-IP: geht, Host-Schlüssel passt zu known_hosts aus dem Report.
+  	ailscaled und die Firewall-Regel laufen, der Anmelde-Dienst startet nicht (kein Key mehr), der Key ist auf
+  dem Gerät gelöscht. Aus dem Tailnet ist nur Port 22 erreichbar (5900, 3389, 80, 631 zu; Ping kommt nicht an).
+
+  ![Report-Ausschnitt: Tailscale an, verbunden; Tailnet-Adresse, Geräteschlüssel und IP abgedeckt](bilder/report-tailscale.png)
+
+- **Noch nicht geprüft:** Geräte-Freigabe (wartender Zustand), Anmeldung beim ersten Start nach einem Fehlschlag,
+  	hinclient-tailscale on/off am Gerät, die Firewall-Regel allein (die Tailnet-Regeln erlauben ohnehin nur Port 22),
+  Headscale.
 
 ### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
 

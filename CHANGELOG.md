@@ -19,8 +19,9 @@ Fernzugang zu Thin Clients beim Kunden über Tailscale oder Headscale (nächste 
 - **Updates:** Tailscale kommt aus der offiziellen Paketquelle (Signaturschlüssel mit fester Prüfsumme) und wird
   automatisch aktualisiert.
 - Vorlage für die Tailnet-Regeln im Handbuch.
-- Getestet mit Attrappen (Shell- und PowerShell-Tests). Am echten Gerät mit einem Test-Tailnet noch **ungetestet**,
-  Headscale ungetestet.
+- Getestet mit Attrappen (Shell- und PowerShell-Tests) und in der Test-VM mit tailscale.com: Anmeldung bei der
+  Installation, SSH über das Tailnet, nur Port 22 erreichbar, Key auf dem Gerät gelöscht. Noch **ungetestet**:
+  Geräte-Freigabe, on/off am Gerät, Headscale.
 
 ## v0.7.0 (2026-12-18)
 

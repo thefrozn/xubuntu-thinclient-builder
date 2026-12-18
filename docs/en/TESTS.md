@@ -341,8 +341,19 @@ thin client hardware.
   `LIESMICH.txt`, reading from the stick, backup and restore with key, unticking deletes it; invalid input rejected.
 - Package source `pkgs.tailscale.com/stable/ubuntu` for 26.04 (`resolute`) and the fingerprint of the signing key
   checked by hand. Tailscale for Windows installed and logged in on the admin PC.
-- **Not yet checked:** installation on a device with a test tailnet (joining, approval, SSH over the tailnet,
-  firewall rule), Headscale.
+- **On the device (VM, UEFI + Secure Boot, read-only mode on, tailscale.com, tailnet without device approval):**
+  joined during the installation already, the report shows "Tailscale: an, verbunden" (on, connected) with tailnet IP,
+  name and device key. After restarting from the disk, the device is visible in the tailnet as a tagged device
+  (	ag:thinclient). SSH as dmin with the key from the stick over the tailnet IP: works, host key matches
+  known_hosts from the report. 	ailscaled and the firewall rule run, the join service does not start (no key
+  left), the key is deleted on the device. From the tailnet only port 22 is reachable (5900, 3389, 80, 631 closed;
+  ping does not arrive).
+
+  ![Report excerpt: Tailscale on, connected; tailnet address, device key and IP covered](../bilder/report-tailscale.png)
+
+- **Not yet checked:** device approval (waiting state), joining at first start after a failure,
+  	hinclient-tailscale on/off on the device, the firewall rule on its own (the tailnet rules allow only port 22
+  anyway), Headscale.
 
 ### Vault, inventory, import from stick (v0.6.0)
 
