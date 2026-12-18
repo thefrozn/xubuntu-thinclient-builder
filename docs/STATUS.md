@@ -683,6 +683,8 @@ Letzte Aktualisierung: 2026-12-18 (v0.6.0 ThinClientManager Phase 2)
   Achtung: Der echte Test-Stick (F:) hat Reports mit privaten Schlüsseln; startet der Auftraggeber den
   ThinClientManager, bietet er die Übernahme an (dann werden die Schlüssel auf dem Stick gelöscht).
   Doku-Bild `docs/bilder/manager-tresor.png` aus Beispieldaten (über `subst T:` erzeugt, kein lokaler Pfad).
+  **Veröffentlicht als Pre-Release v0.6.0** (Commit 807b6bf, ZIP sha256 abfc32c4…8706, 80 Dateien, Digest auf GitHub
+  geprüft, Test-PrivateData -History -Online OK).
   Danach: **STOPP**, Bericht, auf OK für Phase 3 (v0.7.0) warten. Anschließend wartet der Auftrag
   „GitHub-Auftritt nach Standard – nicht destruktiv“ (Schritt 1 Bestandsaufnahme, dann Haltepunkt; keine
   Version, kein Release in diesem Auftrag).
