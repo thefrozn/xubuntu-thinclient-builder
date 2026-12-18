@@ -742,4 +742,6 @@ Letzte Aktualisierung: 2026-12-18 (v0.7.0: zentraler Ordner, Abgleich, Sicherung
   auch über `\\localhost\…`. Hauptbild `hauptbild-v0.7.0.webp`/`.jpg` (gleiches Motiv, Regel: animiert), v0.6.0 bleibt
   (letzte vier). Doku DE/EN: Handbuch/Manual, Architektur, Sicherheit, Fehlerbehebung, Glossar, Tests, Installation.
   Nicht geprüft: zwei echte PCs an Server-Netzlaufwerk, Netzabbruch während des Abgleichs, Dialoge von Hand.
-  Danach: **STOPP**, Bericht an den Auftraggeber, auf OK warten.
+  **Veröffentlicht als Pre-Release v0.7.0** (Commit d28e9d3, ZIP sha256 13255fb4…3e38, 106 Dateien, Digest auf GitHub
+  geprüft, Test-PrivateData -History -Online und -Online OK). alle 8 Shell-Tests grün (late-sim lief bis kurz nach dem Release; src/ seit
+  v0.6.0 unverändert). Danach: **STOPP**, Bericht an den Auftraggeber, auf OK warten.
