@@ -36,9 +36,9 @@ powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://
 
 Sie lädt die neueste Version nach „Downloads“, prüft die Prüfsumme und startet den **ThinClientManager**.
 
-**Bekannter Fehler (bis v0.6.0):** In **PowerShell 7** (z. B. im Windows-Terminal) bricht der Befehl mit
-„Get-FileHash … wurde nicht … erkannt“ ab. Dann die Eingabeaufforderung nehmen (Windows-Taste, `cmd`, Enter) oder
-Weg 1 unten.
+Bis v0.6.0 brach der Befehl in **PowerShell 7** (z. B. im Windows-Terminal) mit „Get-FileHash … wurde nicht …
+erkannt“ ab. Ab v0.7.0 ist das behoben. Tritt es doch auf: die Eingabeaufforderung nehmen (Windows-Taste, `cmd`,
+Enter) oder Weg 1 unten.
 
 Danach im ThinClientManager:
 

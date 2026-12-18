@@ -27,7 +27,7 @@ $startCmd = ($startCmd.TrimEnd() -replace "`r?`n", "`r`n") + "`r`n"
 $extra = [ordered]@{
     "$top/Start.cmd"           = $startCmd
     "$top/tools/LIESMICH.txt"  = "Hier legt der ThinClientManager zur Laufzeit geladene Werkzeuge ab (z. B. VNC-Viewer, Xubuntu-ISO).`r`nJede Datei wird gegen eine fest hinterlegte SHA-256-Pruefsumme geprueft. Der Ordner darf geleert werden.`r`n"
-    "$top/data/LIESMICH.txt"   = "Lokale Daten des ThinClientManager (Verbindungen, Logs; ab v0.6.0 Inventar und Tresor).`r`nBei einer neuen Version bleibt dieser Ordner erhalten. Bitte mitsichern.`r`n"
+    "$top/data/LIESMICH.txt"   = "Lokale Daten des ThinClientManager (Verbindungen, Logs; ab v0.6.0 Inventar und Tresor; ab v0.7.0 Stand des Abgleichs).`r`nBei einer neuen Version bleibt dieser Ordner erhalten. Bitte mitsichern.`r`n"
 }
 $a = [IO.Compression.ZipFile]::Open($zip, 'Update')
 try {

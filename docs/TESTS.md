@@ -291,6 +291,39 @@ ist v0.3.2 noch nicht getestet.
 
 ![„ACHTUNG – DIESE PLATTE IST NICHT LEER“ mit Inhalt der Platte und vierstelligem Code](bilder/test-loeschen-code.png)
 
+### Zentraler Ordner, Abgleich, Sicherung (v0.7.0)
+
+- Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte. Zwei
+  „Mitarbeiter“ als zwei Datenordner auf einem PC, zentraler Ordner lokal und über die Netzfreigabe
+  `\\localhost\…` (SMB).
+- Abgleich: Hochladen, Holen, Ändern und Löschen kommen beim anderen an; nochmal abgleichen ändert
+  nichts. Dieselbe Datei auf beiden Seiten geändert bzw. neu angelegt: Konflikt, beide Versionen
+  bleiben, auch beim erneuten Abgleich wird nichts überschrieben. Beide Auflösungen (lokal behalten,
+  zentral übernehmen) geprüft. Nicht erreichbarer Ordner: Meldung, nichts geändert.
+- Sperre: zweiter Versuch gesperrt (Meldung nennt den Benutzer), fremde Sperre bleibt, verwaiste
+  (30 min alt) wird übernommen. **Zwei echte Prozesse gleichzeitig** zählen je 25-mal einen Zähler
+  unter der Sperre hoch: Ergebnis 50, nichts verloren.
+- Tresor zusammenführen mit echtem `keepassxc-cli`: nur lokal bzw. nur zentral → kopiert; Einträge
+  beider Seiten kommen überall an; gesperrter Tresor wird nicht abgeglichen (Meldung). Master-Passwort
+  bei A geändert: A wird nach dem alten gefragt, danach gilt zentral das neue; B (altes Passwort) wird
+  nach dem neuen gefragt, falsches abgelehnt, danach hat B alle Einträge und das neue Passwort.
+- Protokoll `audit.log` mit Windows-Benutzer, Rechner und Aktionen; keine Passwörter im zentralen
+  Ordner, im Protokoll und in den Abgleich-Dateien. Automatische Sicherungen: von 36 bleiben die
+  neuesten 30.
+- Sicherung der Daten: kurzes Passwort abgelehnt, Datei verschlüsselt, falsches Passwort → Fehler;
+  Vorschau (ersetzt / neu / gleich) stimmt; Wiederherstellen bringt den alten Stand zurück, spätere
+  Dateien bleiben, vorheriger Stand gesichert; Sicherung mit `../` im Pfad abgelehnt.
+- Fenster mit offenem Konflikt gestartet (Reiter Backup, siehe Bild). Dabei gefunden und behoben: Die
+  Konfliktliste brach mit einem Fehlerdialog ab.
+- `schnellstart.ps1` in Windows PowerShell 5.1 gestartet aus PowerShell 7 (Modulpfad geerbt):
+  Prüfsumme und Entpacken laufen. Der ursprüngliche Fehler ließ sich auf diesem PC nicht nachstellen;
+  die Korrektur setzt den Modulpfad wie `Start.cmd` und braucht `Get-FileHash` nicht mehr.
+- **Nicht geprüft:** zwei echte PCs an einem echten Netzlaufwerk eines Servers, langsame oder
+  abbrechende Netzverbindungen während des Abgleichs, die Dialoge (Abfrage beim Start/Beenden,
+  Passwortabfrage beim Abgleich, Vorschau der Wiederherstellung) durch einen Menschen.
+
+![ThinClientManager v0.7.0: Reiter Backup mit einem Konflikt (Beispieldaten)](bilder/manager-abgleich.png)
+
 ### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
 
 - Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte, PC ohne

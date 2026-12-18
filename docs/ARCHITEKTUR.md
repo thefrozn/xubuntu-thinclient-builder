@@ -123,6 +123,53 @@ ThinClientManager/settings.json  SyncPath (zentraler Ordner), CheckUpdatesOnStar
   StrictHostKeyChecking, HostKeyAlias = Gerätename, Gesamtzeit 40/90 s, keine Wiederholung) mit einem
   Skript ohne sudo; Ausgabe `TCSTAT name=wert` → `Status` mit Zeitstempel. Fehlschlag → nur `LastCheck`.
 
+### Zentraler Ordner, Abgleich, Sicherung (ab v0.7.0)
+
+- **Aufbau des zentralen Ordners:** `data\` (gleiche Struktur wie lokal: `connections.json`,
+  `clients\`, `cisco\`, `tresor.kdbx`), `sync.lock`, `audit.log`, `sicherungen\`. Lokal dazu
+  `data\sync-state.json` (SHA-256 je Datei beim letzten Abgleich und der Pfad des zentralen Ordners),
+  `data\sync-konflikte.json`, `data\konflikte\`, `data\audit-pending.log`.
+- **Erreichbarkeit:** `Test-TcmPathReachable` prüft den Pfad in einem eigenen Runspace mit 5 s
+  Zeitlimit; ein nicht verbundenes Netzlaufwerk blockiert das Fenster nicht. Nicht erreichbar →
+  Abbruch vor jeder Änderung.
+- **Sperre:** `Enter-TcmLock` legt `sync.lock` mit `FileMode.CreateNew` an (atomar, auch über SMB);
+  Inhalt JSON mit Benutzer, Rechner, Zeit (UTC), Token, PID. Belegt: bis 15 s warten, dann Meldung mit
+  Benutzer und Uhrzeit. Älter als 10 min: verwaist; sie wird per Umbenennen entfernt (nur einer
+  gewinnt) und neu gesetzt. `Exit-TcmLock` löscht nur mit dem eigenen Token.
+- **Schreiben:** `Copy-TcmFileAtomic`: Temp-Datei neben dem Ziel (`<datei>.tmp-<zufall>`), dann
+  `File.Replace` bzw. `File.Move`. Andere sehen nie eine halbe Datei.
+- **Abgleich** (`Invoke-TcmSync`, Drei-Wege-Vergleich je Datei mit dem Stand aus `sync-state.json`):
+  gleich → nichts; nur lokal geändert → hochladen (gelöscht → zentral löschen); nur zentral geändert →
+  holen (bzw. lokal löschen); beide geändert oder ohne gemeinsamen Stand verschieden → **Konflikt**:
+  lokale Datei bleibt, zentrale Kopie nach `data\konflikte\<pfad>.zentral`, Eintrag in
+  `sync-konflikte.json`, der Stand dieser Datei bleibt unverändert (der nächste Abgleich meldet sie
+  wieder). Gelöscht auf der einen, geändert auf der anderen Seite → die geänderte bleibt.
+  `Resolve-TcmConflict` setzt den Stand so, dass der nächste Abgleich in die gewählte Richtung geht.
+  Abgeglichen werden `connections.json`, `clients\**`, `cisco\**`; nicht `settings.json`, Logs,
+  Temp- und Konfliktdateien.
+- **Tresor** (`Invoke-TcmVaultSync`): nur auf einer Seite → kopieren; gleich → nichts; gesperrt →
+  nicht abgeglichen (Meldung). Sonst Kopie des zentralen Tresors in `data\`, `keepassxc-cli merge -s
+  lokal kopie`, lokale Datei zur Probe öffnen, dann nach zentral kopieren. Verschiedene
+  Master-Passwörter: der Merker `data\tresor-master-geaendert.txt` (ohne Geheimnis, von
+  `Set-TcmVaultMaster` angelegt) entscheidet. Mit Merker gilt das lokale (neue) Passwort: altes
+  zentrales abfragen, `merge lokal zentral`. Ohne Merker gilt das zentrale: neues abfragen,
+  `merge zentral lokal`, Ergebnis lokal übernehmen. Passwörter gehen wie immer nur über stdin.
+- **Protokoll:** `Write-TcmAudit` hängt eine JSON-Zeile (Zeit, Benutzer, Rechner, Aktion, Objekt) an
+  `data\audit-pending.log`; beim Abgleich wird sie unter der Sperre an `audit.log` angehängt. Aufrufe:
+  Verbindungen speichern, Tresor-Eintrag, Master-Passwort, Import, Verbinden, Status, Logs, Abgleich,
+  Konflikt, Sicherung, Wiederherstellung.
+- **Automatische Sicherungen:** `New-TcmCentralSnapshot` nach jedem Abgleich mit Änderungen (und wenn
+  noch keine da ist): ZIP des zentralen `data\` nach `sicherungen\tcm-<zeit>-<benutzer>.zip`
+  (Temp-Name, dann umbenennen), danach bleiben die neuesten 30.
+- **Sicherung der Daten** (`Save-TcmBackup`, `Get-TcmRestorePreview`, `Restore-TcmBackup`): ZIP im
+  Speicher mit `manager.txt` (Kennung), `settings.json`, `data/connections.json`, `data/clients/**`,
+  `data/cisco/**`, `data/tresor.kdbx`, verschlüsselt mit `Protect-TcBytes` (dasselbe Format wie die
+  Stick-Sicherung). Nach dem Schreiben wird die Datei zur Probe entschlüsselt. Beim Lesen sind nur
+  diese Namen erlaubt (`Test-TcmBackupEntryName`, kein `..`); eine Stick-Sicherung wird abgelehnt. Die
+  Vorschau vergleicht SHA-256 je Datei (neu / ersetzt / gleich). Vor dem Zurückspielen wird der
+  aktuelle Stand nach `data\vor-wiederherstellung-<zeit>.zip` gesichert; geschrieben wird je Datei per
+  Temp-Datei und Ersetzen. Nichts wird gelöscht.
+
 ## Stick-Layout (MBR, seit v0.2.0; vorher GPT)
 
 | Bereich | Typ | Dateisystem | Label | Inhalt |

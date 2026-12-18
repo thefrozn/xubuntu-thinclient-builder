@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
+Letzte Aktualisierung: 2026-12-18 (v0.7.0: zentraler Ordner, Abgleich, Sicherung)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -729,3 +729,17 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
   thin client“, Logos an Monitor/Tastatur/Maus/Gerät überdeckt; im Monitor `anmeldung.gif` mit verpixelten Windows-
   und Xubuntu-Logos. `hauptbild-v0.6.0.webp` (8,8 s) + Standbild `.jpg`; iMac-Bild ersetzt. Test-Readme prüft
   „Hauptbild ist animiert“. Regeln (DE/EN) ergänzt.
+- **v0.7.0 (2026-12-18), Phase 3 des Verwaltungstools:** zentraler Ordner (`settings.json` SyncPath), Abgleich
+  `Invoke-TcmSync` (Drei-Wege je Datei mit `data\sync-state.json`, Konflikte → `data\konflikte\` +
+  `sync-konflikte.json`, nie still überschreiben), Sperre `sync.lock` (CreateNew, Benutzer/Rechner/Zeit/Token,
+  verwaist nach 10 min), Schreiben per Temp-Datei + Umbenennen, Tresor `keepassxc-cli merge` in beide Richtungen
+  (Master-Passwort-Wechsel über Merker `tresor-master-geaendert.txt`), Protokoll `audit.log` (über
+  `audit-pending.log`), automatische Sicherungen `sicherungen\tcm-*.zip` (30), Sicherung/Wiederherstellung der
+  Manager-Daten als `.tcbak` mit Vorschau. UI im Reiter Backup, Abfrage beim Start/Beenden (abschaltbar).
+  `schnellstart.ps1`: Modulpfad von 5.1 setzen, SHA-256 per .NET (Original-Fehler hier nicht nachstellbar).
+  Beim Bildschirmfoto gefundener Fehler behoben: `$K`/`$k` (PowerShell unterscheidet nicht) → Konfliktliste brach ab;
+  Test „Fenster mit offenem Konflikt“ ergänzt. Tests: Test-Manager 172 OK (PS 5.1 und 7), alle anderen grün, Abgleich
+  auch über `\\localhost\…`. Hauptbild `hauptbild-v0.7.0.webp`/`.jpg` (gleiches Motiv, Regel: animiert), v0.6.0 bleibt
+  (letzte vier). Doku DE/EN: Handbuch/Manual, Architektur, Sicherheit, Fehlerbehebung, Glossar, Tests, Installation.
+  Nicht geprüft: zwei echte PCs an Server-Netzlaufwerk, Netzabbruch während des Abgleichs, Dialoge von Hand.
+  Danach: **STOPP**, Bericht an den Auftraggeber, auf OK warten.

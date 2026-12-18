@@ -73,10 +73,11 @@ function Read-TcmJson {
 function Read-TcmSettings {
     param([Parameter(Mandatory)]$Paths)
     $s = Read-TcmJson $Paths.Settings
-    $o = [pscustomobject]@{ SyncPath = ''; CheckUpdatesOnStart = $true }
+    $o = [pscustomobject]@{ SyncPath = ''; CheckUpdatesOnStart = $true; SyncAsk = $true }
     if ($s) {
         if ($s.PSObject.Properties['SyncPath']) { $o.SyncPath = [string]$s.SyncPath }
         if ($s.PSObject.Properties['CheckUpdatesOnStart']) { $o.CheckUpdatesOnStart = [bool]$s.CheckUpdatesOnStart }
+        if ($s.PSObject.Properties['SyncAsk']) { $o.SyncAsk = [bool]$s.SyncAsk }
     }
     return $o
 }
@@ -122,6 +123,7 @@ function Save-TcmConnections {
     }
     $o = [pscustomobject]@{ Format = 1; Connections = @($Connections | ForEach-Object { $_ }) }
     Write-TcmFile $Paths.Connections ($o | ConvertTo-Json -Depth 5)
+    Write-TcmAudit 'Verbindungen gespeichert' (@($Connections | ForEach-Object { $_.Name }) -join ', ') $Paths
 }
 
 function Resolve-TcmFile {
@@ -521,6 +523,10 @@ function Set-TcmVaultMaster {
     if ($t.Rc) { throw 'Master-Passwort geaendert, aber der Tresor oeffnet sich mit dem neuen nicht - bitte pruefen!' }
     $v.Pw = $New
     Write-TcLog 'Master-Passwort des Tresors geaendert.' 'OK'
+    Write-TcmAudit 'Master-Passwort geaendert'
+    # Merker (ohne Geheimnis): beim naechsten Abgleich gilt das NEUE Passwort auch zentral
+    if ($script:TcmVault.Path) { [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $script:TcmVault.Path) 'tresor-master-geaendert.txt'), "Master-Passwort hier geaendert am $(Get-Date -Format 'yyyy-MM-dd HH:mm') von $env:USERNAME.
+") }
 }
 
 function Test-TcmVaultEntry { param([Parameter(Mandatory)][string]$Entry) return ((Invoke-TcmVault -Command 'show' -Rest @($Entry) -NoThrow).Rc -eq 0) }
@@ -545,6 +551,7 @@ function Set-TcmVaultSecret {
     $cmd = $(if (Test-TcmVaultEntry $Entry) { 'edit' } else { 'add' })
     if ($cmd -eq 'edit' -and -not $opt.Count) { return }
     [void](Invoke-TcmVault -Command $cmd -Options $opt -Rest @($Entry) -Secrets $sec)
+    Write-TcmAudit 'Tresor-Eintrag gespeichert' $Entry
 }
 
 function Get-TcmVaultSecret {
@@ -791,6 +798,7 @@ function Import-TcmReport {
         [IO.File]::WriteAllText((Join-Path $Dir 'UEBERNOMMEN.txt'), ($note -join "`r`n") + "`r`n", (New-Object Text.UTF8Encoding($false)))
         Write-TcLog "Import $($hn): privater Schluessel und connect.cmd auf dem Stick geloescht." 'OK'
         $res.Ok = $true; $res.Message = 'Uebernommen, Schluessel geprueft, vom Stick geloescht.'
+        Write-TcmAudit 'Import vom Stick' $hn $Paths
     } catch {
         $res.Message = $_.Exception.Message
         Write-TcLog "Import $($res.Hostname): $($res.Message)" 'WARN'
@@ -923,6 +931,7 @@ function Update-TcmClientStatus {
     $inv | Add-Member -NotePropertyName LastCheck -NotePropertyValue ([pscustomobject]@{ At = $now; Ok = ($r.Rc -eq 0); Address = $Address; Message = $(if ($err) { $err } else { '' }) }) -Force
     Save-TcmInventory $Paths $inv
     Write-TcLog "Status $($Hostname): $(if ($err) { $err } else { 'OK' })" $(if ($err) { 'WARN' } else { 'OK' })
+    Write-TcmAudit 'Status abgefragt' "$Hostname ($(if ($err) { 'nicht erreichbar' } else { 'OK' }))" $Paths
     return [pscustomobject]@{ Inventory = $inv; Error = $err }
 }
 
@@ -938,7 +947,458 @@ function Save-TcmClientLogs {
     $inv = Read-TcmInventory $Paths $Hostname
     if ($inv) { $inv | Add-Member -NotePropertyName LastLogs -NotePropertyValue ([pscustomobject]@{ At = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); File = (Split-Path -Leaf $f) }) -Force; Save-TcmInventory $Paths $inv }
     Write-TcLog "Logs von $Hostname gespeichert: $f" 'OK'
+    Write-TcmAudit 'Logs geholt' $Hostname $Paths
     return $f
+}
+
+# -----------------------------------------------------------------------------
+#  Zentraler Ordner (ab v0.7.0): Sperre, Abgleich, Tresor zusammenfuehren, Protokoll, Sicherungen
+#  Aufbau des zentralen Ordners:
+#    <zentral>\data\connections.json, data\clients\..., data\cisco\..., data\tresor.kdbx
+#    <zentral>\sync.lock           Sperre (Benutzer, Rechner, Zeit) waehrend jemand schreibt
+#    <zentral>\audit.log           Protokoll: wer hat wann was gemacht (ohne Geheimnisse)
+#    <zentral>\sicherungen\        automatische Sicherungen nach jedem Abgleich mit Aenderungen (letzte 30)
+#  Lokal: data\sync-state.json (Stand beim letzten Abgleich), data\sync-konflikte.json, data\konflikte\,
+#         data\audit-pending.log (Protokollzeilen, die noch nicht im zentralen Ordner stehen)
+# -----------------------------------------------------------------------------
+$script:TcmLockStaleMinutes = 10
+$script:TcmBackupKeep = 30
+
+function Get-TcmCentral {
+    param([Parameter(Mandatory)][string]$SyncPath)
+    [pscustomobject]@{ Root = $SyncPath; Data = (Join-Path $SyncPath 'data'); Lock = (Join-Path $SyncPath 'sync.lock')
+        Audit = (Join-Path $SyncPath 'audit.log'); Backups = (Join-Path $SyncPath 'sicherungen') }
+}
+
+function Test-TcmPathReachable {
+    <# Prueft einen (Netz-)Pfad mit kurzem Zeitlimit: ein nicht erreichbares Netzlaufwerk haengt sonst lange. #>
+    param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSec = 5)
+    $ps = [powershell]::Create()
+    try {
+        [void]$ps.AddScript({ param($p) Test-Path -LiteralPath $p -PathType Container }).AddArgument($Path)
+        $h = $ps.BeginInvoke()
+        if (-not $h.AsyncWaitHandle.WaitOne($TimeoutSec * 1000)) { return $false }
+        return [bool](@($ps.EndInvoke($h))[0])
+    } catch { return $false } finally { $ps.Dispose() }
+}
+
+function Get-TcmFileHash {
+    param([Parameter(Mandatory)][string]$Path)
+    $s = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try { return (-join ([Security.Cryptography.SHA256]::Create().ComputeHash($s) | ForEach-Object { $_.ToString('x2') })) } finally { $s.Dispose() }
+}
+
+function Copy-TcmFileAtomic {
+    <# Kopiert erst in eine Temp-Datei neben dem Ziel und benennt dann um: andere sehen nie eine halbe Datei. #>
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    $dir = Split-Path -Parent $Destination
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $tmp = "$Destination.tmp-" + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    try {
+        [IO.File]::Copy($Source, $tmp, $true)
+        if (Test-Path -LiteralPath $Destination) { [IO.File]::Replace($tmp, $Destination, [NullString]::Value) } else { [IO.File]::Move($tmp, $Destination) }
+    } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
+}
+
+function Get-TcmLockInfo {
+    param([Parameter(Mandatory)][string]$Path)
+    $fi = New-Object IO.FileInfo $Path
+    if (-not $fi.Exists) { return $null }
+    $o = [pscustomobject]@{ User = '?'; Computer = '?'; Time = $fi.LastWriteTime; Token = ''; Age = [TimeSpan]::Zero }
+    try {
+        $j = [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+        $o.User = [string]$j.User; $o.Computer = [string]$j.Computer; $o.Token = [string]$j.Token
+        $o.Time = [datetime]::Parse([string]$j.Time, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+    } catch { }      # gerade im Entstehen oder beschaedigt: Dateizeit zaehlt
+    $o.Age = (Get-Date) - $o.Time
+    return $o
+}
+
+function Enter-TcmLock {
+    <# Sperre im zentralen Ordner setzen (Datei exklusiv neu anlegen). Belegt: bis -WaitSec warten, dann klare
+       Meldung. Aelter als $script:TcmLockStaleMinutes: gilt als verwaist (Absturz, Netz weg) und wird entfernt. #>
+    param([Parameter(Mandatory)][string]$Path, [int]$WaitSec = 15, [double]$StaleMinutes = $script:TcmLockStaleMinutes)
+    $token = [guid]::NewGuid().ToString('N')
+    $json = [pscustomobject]@{ User = $env:USERNAME; Computer = $env:COMPUTERNAME; Time = (Get-Date).ToUniversalTime().ToString('o'); Token = $token; Pid = $PID } | ConvertTo-Json -Compress
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($json)
+    $until = (Get-Date).AddSeconds($WaitSec)
+    while ($true) {
+        $fs = $null
+        try { $fs = New-Object IO.FileStream($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None) } catch [IO.IOException] { }
+        if ($fs) {
+            try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
+            return [pscustomobject]@{ Path = $Path; Token = $token }
+        }
+        $other = Get-TcmLockInfo $Path
+        if ($other -and $other.Age.TotalMinutes -gt $StaleMinutes) {
+            $old = "$Path.verwaist-" + $token.Substring(0, 8)
+            try {
+                [IO.File]::Move($Path, $old)      # atomar: nur einer gewinnt, falls zwei gleichzeitig aufraeumen
+                Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+                Write-TcLog ("Verwaiste Sperre entfernt (von {0} auf {1}, {2:yyyy-MM-dd HH:mm})." -f $other.User, $other.Computer, $other.Time) 'WARN'
+                continue
+            } catch { }
+        }
+        if ((Get-Date) -ge $until) {
+            if ($other) { throw ("Der zentrale Ordner ist gerade gesperrt: {0} auf {1} seit {2:HH:mm} Uhr. Bitte gleich noch einmal versuchen." -f $other.User, $other.Computer, $other.Time) }
+            throw 'Der zentrale Ordner ist gerade gesperrt. Bitte gleich noch einmal versuchen.'
+        }
+        Start-Sleep -Milliseconds 400
+    }
+}
+
+function Exit-TcmLock {
+    param($Lock)
+    if (-not $Lock) { return }
+    $i = Get-TcmLockInfo $Lock.Path
+    if ($i -and $i.Token -eq $Lock.Token) { Remove-Item -LiteralPath $Lock.Path -Force -ErrorAction SilentlyContinue }
+    elseif ($i) { Write-TcLog 'Sperre gehoert inzwischen jemand anderem (war verwaist) - nicht entfernt.' 'WARN' }
+}
+
+function Write-TcmAudit {
+    <# Protokollzeile (ohne Geheimnisse) - erst lokal, beim naechsten Abgleich in <zentral>\audit.log. #>
+    param([Parameter(Mandatory)][string]$Action, [string]$Object = '', $Paths = $script:TcmPaths)
+    if (-not $Paths) { return }
+    $line = [pscustomobject]@{ Time = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); User = $env:USERNAME; Computer = $env:COMPUTERNAME; Action = $Action; Object = $Object } | ConvertTo-Json -Compress
+    try {
+        New-Item -ItemType Directory -Path $Paths.Data -Force | Out-Null
+        [IO.File]::AppendAllText((Join-Path $Paths.Data 'audit-pending.log'), $line + "`r`n", (New-Object Text.UTF8Encoding($false)))
+    } catch { Write-TcLog "Protokoll: $($_.Exception.Message)" 'WARN' }
+}
+
+function Send-TcmAudit {
+    <# Ausstehende Protokollzeilen an <zentral>\audit.log anhaengen (nur unter der Sperre aufrufen). #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)]$Central)
+    $p = Join-Path $Paths.Data 'audit-pending.log'
+    if (-not (Test-Path -LiteralPath $p)) { return 0 }
+    $t = [IO.File]::ReadAllText($p)
+    if ($t) { [IO.File]::AppendAllText($Central.Audit, $t, (New-Object Text.UTF8Encoding($false))) }
+    Remove-Item -LiteralPath $p -Force
+    return @($t -split "`r?`n" | Where-Object { $_ }).Count
+}
+
+function Get-TcmSyncFiles {
+    <# Abzugleichende Dateien unter einem data-Ordner: relativer Pfad (mit /) -> voller Pfad.
+       Nicht dabei: Tresor (wird zusammengefuehrt), Einstellungen, Logs, Temp- und Konfliktdateien. #>
+    param([Parameter(Mandatory)][string]$Base)
+    $h = @{}
+    if (-not (Test-Path -LiteralPath $Base)) { return $h }
+    $p = Join-Path $Base 'connections.json'
+    if (Test-Path -LiteralPath $p -PathType Leaf) { $h['connections.json'] = $p }
+    foreach ($sub in 'clients', 'cisco') {
+        $d = Join-Path $Base $sub
+        if (-not (Test-Path -LiteralPath $d)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Recurse -File -Force)) {
+            if ($f.Name -match '\.tmp-[0-9a-f]+$|\.tmp-\d+$') { continue }
+            $h[($sub + $f.FullName.Substring($d.Length)).Replace('\', '/')] = $f.FullName
+        }
+    }
+    return $h
+}
+
+function Read-TcmSyncState {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$SyncPath)
+    $j = Read-TcmJson (Join-Path $Paths.Data 'sync-state.json')
+    $files = @{}
+    # Anderer zentraler Ordner als beim letzten Mal: kein gemeinsamer Stand -> alles Abweichende ist ein Konflikt
+    if ($j -and [string]$j.Central -eq $SyncPath -and $j.PSObject.Properties['Files']) { foreach ($p in $j.Files.PSObject.Properties) { $files[$p.Name] = [string]$p.Value } }
+    return $files
+}
+
+function Save-TcmSyncState {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$SyncPath, [Parameter(Mandatory)][hashtable]$Files)
+    $o = [ordered]@{ Central = $SyncPath; Last = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Files = [pscustomobject]$Files }
+    Write-TcmFile (Join-Path $Paths.Data 'sync-state.json') ([pscustomobject]$o | ConvertTo-Json -Depth 4)
+}
+
+function Get-TcmConflicts {
+    param([Parameter(Mandatory)]$Paths)
+    $j = Read-TcmJson (Join-Path $Paths.Data 'sync-konflikte.json')
+    # Ohne Komma-Trick: Aufrufer nehmen @(...); ein leeres Feld kaeme sonst als ein Element an
+    if ($j -and $j.PSObject.Properties['Conflicts']) { return @($j.Conflicts | Where-Object { $_ }) }
+}
+
+function Save-TcmConflicts {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Conflicts)
+    Write-TcmFile (Join-Path $Paths.Data 'sync-konflikte.json') ([pscustomobject]@{ Conflicts = @($Conflicts) } | ConvertTo-Json -Depth 4)
+}
+
+function Invoke-TcmVaultSync {
+    <# Tresor lokal <-> zentral. Nur einer vorhanden: kopieren. Beide: keepassxc-cli merge (zentral -> lokal),
+       Ergebnis pruefen, dann lokal -> zentral. Hat der zentrale Tresor ein anderes Master-Passwort (geaendert),
+       wird mit -CentralPassword in den zentralen zusammengefuehrt und dessen Passwort gilt danach. #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)]$Central, [Security.SecureString]$CentralPassword)
+    $lv = Get-TcmVaultPath $Paths; $cv = Join-Path $Central.Data 'tresor.kdbx'
+    $hl = Test-Path -LiteralPath $lv; $hc = Test-Path -LiteralPath $cv
+    if (-not $hl -and -not $hc) { return 'kein Tresor' }
+    if ($hl -and -not $hc) { Copy-TcmFileAtomic $lv $cv; Remove-Item -LiteralPath (Join-Path $Paths.Data 'tresor-master-geaendert.txt') -Force -ErrorAction SilentlyContinue; return 'lokal -> zentral kopiert' }
+    if ($hc -and -not $hl) {
+        Copy-TcmFileAtomic $cv $lv
+        if (Test-TcmVaultOpen) { Close-TcmVault }
+        return 'zentral -> lokal kopiert (bitte entsperren)'
+    }
+    if ((Get-TcmFileHash $lv) -eq (Get-TcmFileHash $cv)) { return 'gleich' }
+    if (-not (Test-TcmVaultOpen)) { return 'NICHT abgeglichen: Tresor gesperrt' }
+    $v = $script:TcmVault
+    $tmp = Join-Path $Paths.Data ('tresor-zentral.tmp-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.kdbx')
+    try {
+        [IO.File]::Copy($cv, $tmp, $true)
+        $same = ((Invoke-TcmKpx -Cli $v.Cli -Arguments @('ls', '-q', $tmp) -Secrets @($v.Pw)).Rc -eq 0)
+        $flag = Join-Path $Paths.Data 'tresor-master-geaendert.txt'
+        if ($same) {
+            $r = Invoke-TcmKpx -Cli $v.Cli -Arguments @('merge', '-q', '-s', $lv, $tmp) -Secrets @($v.Pw)
+            if ($r.Rc) { throw "Tresor zusammenfuehren fehlgeschlagen: $($r.Err)" }
+            if ((Invoke-TcmKpx -Cli $v.Cli -Arguments @('ls', '-q', $lv) -Secrets @($v.Pw)).Rc) { throw 'Tresor nach dem Zusammenfuehren nicht lesbar - zentral nichts geaendert.' }
+            Copy-TcmFileAtomic $lv $cv
+            Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue
+            Write-TcmAudit 'Tresor zusammengefuehrt' '' $Paths
+            return 'zusammengefuehrt'
+        }
+        # Verschiedene Master-Passwoerter: Wurde es HIER geaendert (Merker), gilt das lokale (neue), sonst das zentrale.
+        $localNew = Test-Path -LiteralPath $flag
+        if (-not $CentralPassword) {
+            if ($localNew) { throw 'TCM-OTHER-MASTER-ALT: Der zentrale Tresor hat noch das alte Master-Passwort.' }
+            throw 'TCM-OTHER-MASTER-NEU: Der zentrale Tresor hat ein anderes Master-Passwort (wurde geaendert).'
+        }
+        if ((Invoke-TcmKpx -Cli $v.Cli -Arguments @('ls', '-q', $tmp) -Secrets @($CentralPassword)).Rc) { throw 'Das Master-Passwort des zentralen Tresors stimmt nicht.' }
+        if ($localNew) {
+            # Zentrale Eintraege in den lokalen Tresor (neues Passwort bleibt), dann nach zentral
+            $r = Invoke-TcmKpx -Cli $v.Cli -Arguments @('merge', '-q', $lv, $tmp) -Secrets @($v.Pw, $CentralPassword)
+            if ($r.Rc) { throw "Tresor zusammenfuehren fehlgeschlagen: $($r.Err)" }
+            if ((Invoke-TcmKpx -Cli $v.Cli -Arguments @('ls', '-q', $lv) -Secrets @($v.Pw)).Rc) { throw 'Tresor nach dem Zusammenfuehren nicht lesbar - zentral nichts geaendert.' }
+            Copy-TcmFileAtomic $lv $cv
+            Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue
+            Write-TcmAudit 'Tresor zusammengefuehrt (neues Master-Passwort zentral gesetzt)' '' $Paths
+            return 'zusammengefuehrt, das neue Master-Passwort gilt jetzt auch zentral'
+        }
+        # In die Kopie des zentralen Tresors zusammenfuehren (dessen neues Passwort bleibt), dann lokal ersetzen
+        $r = Invoke-TcmKpx -Cli $v.Cli -Arguments @('merge', '-q', $tmp, $lv) -Secrets @($CentralPassword, $v.Pw)
+        if ($r.Rc) { throw "Tresor zusammenfuehren fehlgeschlagen: $($r.Err)" }
+        if ((Invoke-TcmKpx -Cli $v.Cli -Arguments @('ls', '-q', $tmp) -Secrets @($CentralPassword)).Rc) { throw 'Tresor nach dem Zusammenfuehren nicht lesbar - nichts geaendert.' }
+        Copy-TcmFileAtomic $tmp $lv
+        $v.Pw = $CentralPassword
+        Copy-TcmFileAtomic $lv $cv
+        Write-TcmAudit 'Tresor zusammengefuehrt (neues Master-Passwort uebernommen)' '' $Paths
+        return 'zusammengefuehrt, das neue Master-Passwort gilt jetzt auch hier'
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+function New-TcmCentralSnapshot {
+    <# Automatische Sicherung des zentralen Stands: <zentral>\sicherungen\tcm-<zeit>-<benutzer>.zip, die letzten
+       $script:TcmBackupKeep bleiben. Unverschluesselt wie der zentrale Ordner selbst; der Tresor darin ist verschluesselt. #>
+    param([Parameter(Mandatory)]$Central)
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Path $Central.Backups -Force | Out-Null
+    $name = 'tcm-{0}-{1}.zip' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'), ($env:USERNAME -replace '[^A-Za-z0-9._-]', '_')
+    $dst = Join-Path $Central.Backups $name
+    $tmp = "$dst.tmp-" + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $fs = [IO.File]::Open($tmp, 'CreateNew')
+    try {
+        $zip = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $files = Get-TcmSyncFiles $Central.Data
+            $kv = Join-Path $Central.Data 'tresor.kdbx'; if (Test-Path -LiteralPath $kv) { $files['tresor.kdbx'] = $kv }
+            foreach ($k in $files.Keys) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $files[$k], "data/$k", [IO.Compression.CompressionLevel]::Optimal) }
+        } finally { $zip.Dispose() }
+    } finally { $fs.Dispose() }
+    [IO.File]::Move($tmp, $dst)
+    $all = @(Get-ChildItem -LiteralPath $Central.Backups -Filter 'tcm-*.zip' -File | Sort-Object Name -Descending)
+    foreach ($o in ($all | Select-Object -Skip $script:TcmBackupKeep)) { Remove-Item -LiteralPath $o.FullName -Force -ErrorAction SilentlyContinue }
+    return $dst
+}
+
+function Invoke-TcmSync {
+    <# Abgleich lokal <-> zentral unter der Sperre. Je Datei mit dem Stand beim letzten Abgleich (sync-state.json):
+       nur eine Seite geaendert -> diese gewinnt (auch Loeschen); beide geaendert -> KONFLIKT: lokale Datei bleibt,
+       die zentrale Version wird nach data\konflikte\ kopiert und im Tool angezeigt; nichts wird still ueberschrieben.
+       Danach Tresor zusammenfuehren, Protokoll schreiben, bei Aenderungen automatische Sicherung. #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$SyncPath, [Security.SecureString]$CentralPassword, [int]$WaitSec = 15)
+    if (-not (Test-TcmPathReachable $SyncPath)) { throw "Zentraler Ordner nicht erreichbar: $SyncPath (Netzlaufwerk verbunden?). Es wurde nichts geaendert." }
+    $C = Get-TcmCentral $SyncPath
+    New-Item -ItemType Directory -Path $C.Data, $Paths.Data -Force | Out-Null
+    $lock = Enter-TcmLock -Path $C.Lock -WaitSec $WaitSec
+    $res = [pscustomobject]@{ Pushed = 0; Pulled = 0; DeletedCentral = 0; DeletedLocal = 0; Conflicts = @(); Vault = ''; Snapshot = ''; Audit = 0 }
+    try {
+        $base = Read-TcmSyncState $Paths $SyncPath
+        $L = Get-TcmSyncFiles $Paths.Data; $Z = Get-TcmSyncFiles $C.Data
+        $known = @(Get-TcmConflicts $Paths)
+        $keep = @($known | Where-Object { $_ -and [string]$_.Central -ne $SyncPath })     # Konflikte anderer zentraler Ordner bleiben
+        $conf = @()
+        $all = @($L.Keys) + @($Z.Keys) + @($base.Keys) | Sort-Object -Unique
+        foreach ($rel in $all) {
+            $lh = $(if ($L.ContainsKey($rel)) { Get-TcmFileHash $L[$rel] } else { $null })
+            $ch = $(if ($Z.ContainsKey($rel)) { Get-TcmFileHash $Z[$rel] } else { $null })
+            $bh = $(if ($base.ContainsKey($rel)) { $base[$rel] } else { $null })
+            if ($lh -eq $ch) { if ($lh) { $base[$rel] = $lh } else { $base.Remove($rel) }; continue }
+            $lChanged = ($lh -ne $bh); $cChanged = ($ch -ne $bh)
+            $localPath = Join-Path $Paths.Data $rel.Replace('/', '\'); $centralPath = Join-Path $C.Data $rel.Replace('/', '\')
+            if ($lChanged -and $cChanged -and $lh -and $ch) {
+                # Konflikt: beide Versionen behalten
+                $cdir = Join-Path $Paths.Data 'konflikte'
+                $copy = Join-Path $cdir (($rel -replace '[/\\]', '__') + '.zentral')
+                Copy-TcmFileAtomic $centralPath $copy
+                $conf += [pscustomobject]@{ Central = $SyncPath; Path = $rel; Local = $lh; CentralHash = $ch; Copy = $copy
+                    LocalTime = (Get-Item -LiteralPath $localPath).LastWriteTime.ToString('yyyy-MM-dd HH:mm'); CentralTime = (Get-Item -LiteralPath $centralPath).LastWriteTime.ToString('yyyy-MM-dd HH:mm'); Found = (Get-Date).ToString('yyyy-MM-dd HH:mm') }
+                continue
+            }
+            # Eine Seite geaendert (oder: geloescht gegen geaendert -> die geaenderte bleibt, nichts geht verloren)
+            $takeLocal = $(if ($lChanged -and $cChanged) { [bool]$lh } else { $lChanged })
+            if ($takeLocal) {
+                if ($lh) { Copy-TcmFileAtomic $localPath $centralPath; $res.Pushed++; $base[$rel] = $lh }
+                else { Remove-Item -LiteralPath $centralPath -Force; $res.DeletedCentral++; $base.Remove($rel) }
+            } else {
+                if ($ch) { Copy-TcmFileAtomic $centralPath $localPath; $res.Pulled++; $base[$rel] = $ch }
+                else { Remove-Item -LiteralPath $localPath -Force; $res.DeletedLocal++; $base.Remove($rel) }
+            }
+        }
+        Save-TcmSyncState $Paths $SyncPath $base
+        Save-TcmConflicts $Paths (@($keep) + @($conf))
+        $res.Conflicts = $conf
+        $res.Vault = Invoke-TcmVaultSync -Paths $Paths -Central $C -CentralPassword $CentralPassword
+        $changed = ($res.Pushed + $res.Pulled + $res.DeletedCentral + $res.DeletedLocal) -gt 0 -or $res.Vault -match 'kopiert|zusammengefuehrt'
+        Write-TcmAudit 'Abgleich' ("hoch {0}, runter {1}, geloescht {2}/{3}, Konflikte {4}, Tresor: {5}" -f $res.Pushed, $res.Pulled, $res.DeletedCentral, $res.DeletedLocal, $conf.Count, $res.Vault) $Paths
+        $res.Audit = Send-TcmAudit $Paths $C
+        if ($changed -or -not @(Get-ChildItem -LiteralPath $C.Backups -Filter 'tcm-*.zip' -ErrorAction SilentlyContinue).Count) { $res.Snapshot = New-TcmCentralSnapshot $C }
+    } finally { Exit-TcmLock $lock }
+    Write-TcLog ("Abgleich mit {0}: hoch {1}, runter {2}, Konflikte {3}, Tresor: {4}" -f $SyncPath, $res.Pushed, $res.Pulled, $res.Conflicts.Count, $res.Vault) $(if ($res.Conflicts.Count) { 'WARN' } else { 'OK' })
+    return $res
+}
+
+function Resolve-TcmConflict {
+    <# Konflikt aufloesen: -Keep Lokal (lokale Version gilt, geht beim Abgleich nach zentral) oder Zentral (zentrale
+       Version ersetzt die lokale). Setzt den Abgleich-Stand so, dass der naechste Abgleich in diese Richtung geht. #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][ValidateSet('Lokal', 'Zentral')][string]$Keep)
+    $all = @(Get-TcmConflicts $Paths)
+    $c = @($all | Where-Object { $_.Path -eq $Path })[0]
+    if (-not $c) { throw "Kein Konflikt fuer $Path." }
+    $local = Join-Path $Paths.Data $Path.Replace('/', '\')
+    $base = Read-TcmSyncState $Paths $c.Central
+    if ($Keep -eq 'Zentral') {
+        Copy-TcmFileAtomic $c.Copy $local
+        $base[$Path] = Get-TcmFileHash $local
+    } else { $base[$Path] = [string]$c.CentralHash }
+    Save-TcmSyncState $Paths $c.Central $base
+    Save-TcmConflicts $Paths @($all | Where-Object { $_.Path -ne $Path })
+    Remove-Item -LiteralPath $c.Copy -Force -ErrorAction SilentlyContinue
+    Write-TcmAudit "Konflikt aufgeloest ($Keep behalten)" $Path $Paths
+}
+
+# -----------------------------------------------------------------------------
+#  Sicherung der Daten des ThinClientManager (.tcbak, gleiches Format und Verschluesselung wie die Stick-Sicherung)
+# -----------------------------------------------------------------------------
+function Test-TcmBackupEntryName {
+    param([string]$Name)
+    if ($Name -match '(^|/)\.\.?(/|$)' -or $Name -match '[\\:*?"<>|\x00-\x1f]') { return $false }
+    return $Name -match '^(manager\.txt|settings\.json|data/(connections\.json|tresor\.kdbx|clients/[^/]+(/[^/]+)*|cisco/[^/]+))$'
+}
+
+function Get-TcmBackupFiles {
+    <# Was in die Sicherung gehoert: Eintragsname -> voller Pfad. #>
+    param([Parameter(Mandatory)]$Paths)
+    $h = [ordered]@{}
+    if (Test-Path -LiteralPath $Paths.Settings) { $h['settings.json'] = $Paths.Settings }
+    $files = Get-TcmSyncFiles $Paths.Data
+    foreach ($k in ($files.Keys | Sort-Object)) { $h["data/$k"] = $files[$k] }
+    $kv = Get-TcmVaultPath $Paths; if (Test-Path -LiteralPath $kv) { $h['data/tresor.kdbx'] = $kv }
+    return $h
+}
+
+function Save-TcmBackup {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    if ($Password.Length -lt 12) { throw 'Passwort fuer die Sicherung: mindestens 12 Zeichen.' }
+    Add-Type -AssemblyName System.IO.Compression
+    $files = Get-TcmBackupFiles $Paths
+    $n = @($files.Keys | Where-Object { $_ -match '^data/clients/[^/]+\.json$' }).Count
+    $info = "Sicherung des ThinClientManager`nErstellt: $(Get-Date -Format 'yyyy-MM-dd HH:mm') von $env:USERNAME`nVersion: v$(Get-TcVersion)`nGeraete im Inventar: $n`nTresor: $(if ($files.Contains('data/tresor.kdbx')) { 'ja (mit eigenem Master-Passwort verschluesselt)' } else { 'nein' })`n"
+    $ms = New-Object IO.MemoryStream
+    $zip = New-Object IO.Compression.ZipArchive($ms, [IO.Compression.ZipArchiveMode]::Create, $true)
+    try {
+        $e = $zip.CreateEntry('manager.txt'); $st = $e.Open(); $b = [Text.Encoding]::UTF8.GetBytes($info); $st.Write($b, 0, $b.Length); $st.Dispose()
+        foreach ($k in $files.Keys) {
+            if (-not (Test-TcmBackupEntryName $k)) { throw "Unerwarteter Dateiname: $k" }
+            $b = [IO.File]::ReadAllBytes($files[$k])
+            $e = $zip.CreateEntry($k, [IO.Compression.CompressionLevel]::Optimal); $st = $e.Open(); $st.Write($b, 0, $b.Length); $st.Dispose()
+        }
+    } finally { $zip.Dispose() }
+    $plain = $ms.ToArray()
+    $blob = Protect-TcBytes -Data $plain -Password $Password
+    $tmp = "$Path.tmp-" + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    [IO.File]::WriteAllBytes($tmp, $blob)
+    if ((Unprotect-TcBytes -Blob ([IO.File]::ReadAllBytes($tmp)) -Password $Password).Length -ne $plain.Length) { Remove-Item -LiteralPath $tmp -Force; throw 'Kontrolle der Sicherung fehlgeschlagen.' }
+    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    [IO.File]::Move($tmp, $Path)
+    Write-TcLog ("Sicherung des ThinClientManager: $Path ({0:N0} KB, {1} Dateien)" -f ($blob.Length / 1KB), $files.Count) 'OK'
+    Write-TcmAudit 'Sicherung erstellt' (Split-Path -Leaf $Path) $Paths
+    return [pscustomobject]@{ Path = $Path; Files = $files.Count; Devices = $n }
+}
+
+function Read-TcmBackup {
+    <# Entschluesselt eine Sicherung im Speicher: Eintragsname -> Bytes (nur erlaubte Namen). #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    Add-Type -AssemblyName System.IO.Compression
+    $plain = Unprotect-TcBytes -Blob ([IO.File]::ReadAllBytes($Path)) -Password $Password
+    $zip = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $plain)), [IO.Compression.ZipArchiveMode]::Read)
+    $h = [ordered]@{}
+    try {
+        foreach ($e in $zip.Entries) {
+            if ($e.FullName.EndsWith('/')) { continue }
+            if (-not (Test-TcmBackupEntryName $e.FullName)) { throw "Keine Sicherung des ThinClientManager (unerwarteter Pfad: $($e.FullName))." }
+            $st = $e.Open(); $m = New-Object IO.MemoryStream; $st.CopyTo($m); $st.Dispose(); $h[$e.FullName] = $m.ToArray()
+        }
+    } finally { $zip.Dispose() }
+    if (-not $h.Contains('manager.txt')) { throw 'Keine Sicherung des ThinClientManager (Stick-Sicherungen bitte im Reiter Sticks zurueckspielen).' }
+    return $h
+}
+
+function Get-TcmRestorePreview {
+    <# Was eine Wiederherstellung aendern wuerde: je Datei neu / ersetzt / gleich; lokale Dateien, die nicht in der
+       Sicherung sind, bleiben unveraendert (es wird nichts geloescht). #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    $h = Read-TcmBackup -Path $Path -Password $Password
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $items = @()
+    foreach ($k in $h.Keys) {
+        if ($k -eq 'manager.txt') { continue }
+        $t = Get-TcmRestoreTarget $Paths $k
+        $st = $(if (-not (Test-Path -LiteralPath $t)) { 'neu' } elseif ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($t))) -eq [BitConverter]::ToString($sha.ComputeHash($h[$k]))) { 'gleich' } else { 'ersetzt' })
+        $items += [pscustomobject]@{ Name = $k; Status = $st }
+    }
+    return [pscustomobject]@{ Info = [Text.Encoding]::UTF8.GetString($h['manager.txt']); Items = $items }
+}
+
+function Get-TcmRestoreTarget {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Name)
+    $t = $(if ($Name -eq 'settings.json') { $Paths.Settings } else { Join-Path $Paths.Root $Name.Replace('/', '\') })
+    if (-not ([IO.Path]::GetFullPath($t)).StartsWith(([IO.Path]::GetFullPath($Paths.Root).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw "Pfad ausserhalb: $Name" }
+    return $t
+}
+
+function Restore-TcmBackup {
+    <# Sicherung zurueckspielen. Vorher wird der aktuelle Stand nach data\vor-wiederherstellung-<zeit>.zip gesichert. #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Password)
+    $h = Read-TcmBackup -Path $Path -Password $Password
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Path $Paths.Data -Force | Out-Null
+    $safe = Join-Path $Paths.Data ('vor-wiederherstellung-{0}.zip' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $fs = [IO.File]::Open($safe, 'CreateNew')
+    try {
+        $zip = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Create)
+        try { $cur = Get-TcmBackupFiles $Paths; foreach ($k in $cur.Keys) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $cur[$k], $k) } } finally { $zip.Dispose() }
+    } finally { $fs.Dispose() }
+    $n = 0
+    foreach ($k in $h.Keys) {
+        if ($k -eq 'manager.txt') { continue }
+        $t = Get-TcmRestoreTarget $Paths $k
+        $d = Split-Path -Parent $t; if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+        $tmp = "$t.tmp-" + [guid]::NewGuid().ToString('N').Substring(0, 12)
+        [IO.File]::WriteAllBytes($tmp, $h[$k])
+        if (Test-Path -LiteralPath $t) { [IO.File]::Replace($tmp, $t, [NullString]::Value) } else { [IO.File]::Move($tmp, $t) }
+        $n++
+    }
+    if ($h.Contains('data/tresor.kdbx')) { Close-TcmVault }
+    Write-TcLog "Sicherung zurueckgespielt: $Path ($n Dateien). Vorheriger Stand: $safe" 'OK'
+    Write-TcmAudit 'Sicherung wiederhergestellt' (Split-Path -Leaf $Path) $Paths
+    return [pscustomobject]@{ Files = $n; Before = $safe }
 }
 
 # =============================================================================
@@ -1260,6 +1720,7 @@ function Show-TcmMain {
                     $d = New-TcmKeyDir -Hostname $x.C.Id
                     $proc = Start-TcRunner -Action $sender.Tag -Client ([pscustomobject]@{ Path = $d }) -Address $x.Addr -RemoveDir
                     [void]$script:Tcm.KeyDirs.Add([pscustomobject]@{ Proc = $proc; Dir = $d; Since = Get-Date })
+                    Write-TcmAudit "Verbindung ($($sender.Text -replace '&|\.\.\.', '' -replace '\s+$', ''))" $x.C.Id
                 } catch { Remove-TcmKeyDir $d; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Thin Clients', 'OK', 'Warning') }
             })
     }
@@ -1466,22 +1927,144 @@ function Show-TcmMain {
         })
 
     # ---------------- Reiter Backup ----------------
-    [void](New-TcmControl Label $tBak 20 16 790 40 'Sicherung eines Sticks: verschlüsselte .tcbak-Datei mit Einstellungen, Reports (inkl. SSH-Schlüsseln) und Cisco-Dateien. Gleiche Funktion wie im Reiter "Sticks".')
-    $bB1 = New-TcmControl Button $tBak 20 64 240 30 'Stick sichern ...'
-    $bB2 = New-TcmControl Button $tBak 20 102 240 30 'Sicherung auf Stick zurückspielen ...'
-    [void](New-TcmControl Label $tBak 272 70 540 20 'Stick im Reiter "Sticks" auswählen.')
-    [void](New-TcmControl Label $tBak 272 108 540 20 'Neuer Stick aus einer Sicherung: "Neuen Stick bauen" > "Aus Sicherung ...".')
-    [void](New-TcmControl Label $tBak 20 152 790 40 'Die Daten des ThinClientManager (Verbindungen, Inventar, Tresor) liegen im Ordner data. Eine eigene Sicherung dafür kommt mit v0.7.0; bis dahin den Ordner data mitsichern (tresor.kdbx ist verschlüsselt).')
-    $bB3 = New-TcmControl Button $tBak 20 196 240 30 'Ordner data öffnen'
+    [void](New-TcmControl Label $tBak 20 12 790 20 'Stick: verschlüsselte .tcbak-Datei mit Einstellungen, Reports (inkl. SSH-Schlüsseln) und Cisco-Dateien (wie im Reiter "Sticks").')
+    $bB1 = New-TcmControl Button $tBak 20 36 240 28 'Stick sichern ...'
+    $bB2 = New-TcmControl Button $tBak 270 36 280 28 'Sicherung auf Stick zurückspielen ...'
     $bB1.Add_Click({ $script:Tcm.Tabs.SelectedIndex = 0; $script:TcMg.bBak.PerformClick() })
     $bB2.Add_Click({ $script:Tcm.Tabs.SelectedIndex = 0; $script:TcMg.bRes.PerformClick() })
+
+    [void](New-TcmControl Label $tBak 20 84 790 34 'ThinClientManager: verschlüsselte .tcbak-Datei mit Verbindungen, Inventar, Tresor (bleibt zusätzlich mit dem Master-Passwort geschützt) und Einstellungen.')
+    $bM1 = New-TcmControl Button $tBak 20 120 240 28 'Daten sichern ...'
+    $bM2 = New-TcmControl Button $tBak 270 120 280 28 'Daten wiederherstellen ...'
+    $bB3 = New-TcmControl Button $tBak 560 120 250 28 'Ordner data öffnen'
     $bB3.Add_Click({ New-Item -ItemType Directory -Path $script:Tcm.Paths.Data -Force | Out-Null; Start-Process -FilePath $script:Tcm.Paths.Data })
+    $bM1.Add_Click({
+            $d = New-Object Windows.Forms.SaveFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak'
+            $d.FileName = 'thinclientmanager-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.tcbak'
+            if ($d.ShowDialog() -ne 'OK') { return }
+            $pw = Read-TcPasswordDialog -Title 'Daten sichern' -Text 'Passwort für die Sicherung:' -Confirm
+            if ($null -eq $pw) { return }
+            $script:Tcm.Form.Cursor = 'WaitCursor'
+            try { $r = Save-TcmBackup -Paths $script:Tcm.Paths -Path $d.FileName -Password $pw; $pw = $null
+                [void][Windows.Forms.MessageBox]::Show("Sicherung erstellt und geprüft:`n$($r.Path)`n`n$($r.Files) Dateien, $($r.Devices) Gerät(e) im Inventar.`nOhne das Passwort ist sie nicht lesbar; es wird nirgends gespeichert.", 'Daten sichern', 'OK', 'Information') }
+            catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Daten sichern', 'OK', 'Warning') }
+            finally { $script:Tcm.Form.Cursor = 'Default' }
+        })
+    $bM2.Add_Click({
+            if ($script:TcBusy) { return }
+            $d = New-Object Windows.Forms.OpenFileDialog; $d.Filter = 'Thin-Client-Sicherung (*.tcbak)|*.tcbak|Alle Dateien (*.*)|*.*'
+            if ($d.ShowDialog() -ne 'OK') { return }
+            $pw = Read-TcPasswordDialog -Title 'Daten wiederherstellen' -Text 'Passwort der Sicherung:'
+            if ($null -eq $pw) { return }
+            $script:Tcm.Form.Cursor = 'WaitCursor'
+            try { $pv = Get-TcmRestorePreview -Paths $script:Tcm.Paths -Path $d.FileName -Password $pw }
+            catch { $script:Tcm.Form.Cursor = 'Default'; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Daten wiederherstellen', 'OK', 'Warning'); return }
+            $script:Tcm.Form.Cursor = 'Default'
+            $rep = @($pv.Items | Where-Object { $_.Status -eq 'ersetzt' }); $neu = @($pv.Items | Where-Object { $_.Status -eq 'neu' }); $eq = @($pv.Items | Where-Object { $_.Status -eq 'gleich' })
+            $list = (@($rep | ForEach-Object { "  ERSETZT  $($_.Name)" }) + @($neu | ForEach-Object { "  neu      $($_.Name)" }) | Select-Object -First 25) -join "`n"
+            if (($rep.Count + $neu.Count) -gt 25) { $list += "`n  ... und $($rep.Count + $neu.Count - 25) weitere" }
+            $q = "$($pv.Info.Trim())`n`nVorschau:`n$(if ($list) { $list } else { '  (nichts zu ändern)' })`n`n$($rep.Count) Datei(en) werden ersetzt, $($neu.Count) neu, $($eq.Count) gleich. Dateien, die nicht in der Sicherung sind, bleiben.`n" +
+                "Der aktuelle Stand wird vorher nach data\vor-wiederherstellung-<zeit>.zip gesichert.$(if (@($pv.Items | Where-Object { $_.Name -eq 'data/tresor.kdbx' -and $_.Status -ne 'gleich' }).Count) { "`nDer Tresor wird ersetzt: danach mit dem Master-Passwort der Sicherung entsperren." })`n`nJetzt wiederherstellen?"
+            if ([Windows.Forms.MessageBox]::Show($q, 'Daten wiederherstellen', 'YesNo', 'Warning') -ne 'Yes') { return }
+            $script:Tcm.Form.Cursor = 'WaitCursor'
+            try { $r = Restore-TcmBackup -Paths $script:Tcm.Paths -Path $d.FileName -Password $pw; $pw = $null }
+            catch { $script:Tcm.Form.Cursor = 'Default'; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Daten wiederherstellen', 'OK', 'Warning'); return }
+            $script:Tcm.Form.Cursor = 'Default'
+            & $script:Tcm.Reload
+            [void][Windows.Forms.MessageBox]::Show("$($r.Files) Datei(en) wiederhergestellt.`nVorheriger Stand: $($r.Before)", 'Daten wiederherstellen', 'OK', 'Information')
+        })
+
+    # Zentraler Ordner: Abgleich, Konflikte
+    [void](New-TcmControl Label $tBak 20 168 790 20 'Zentraler Ordner (mehrere Mitarbeiter): Pfad im Reiter "Einstellungen".')
+    $bSync = New-TcmControl Button $tBak 20 192 240 30 'Jetzt synchronisieren'
+    $lSync = New-TcmControl Label $tBak 270 192 540 40 ''
+    $cAsk = New-TcmControl CheckBox $tBak 20 232 600 24 'Beim Start und beim Beenden fragen, ob synchronisiert werden soll'
+    $cAsk.Checked = $script:Tcm.Settings.SyncAsk
+    [void](New-TcmControl Label $tBak 20 264 790 20 'Konflikte (dieselbe Datei wurde lokal und zentral geändert - beide Versionen sind noch da):')
+    $lbK = New-TcmControl ListBox $tBak 20 286 790 120
+    $bKL = New-TcmControl Button $tBak 20 412 200 28 'Lokale Version behalten'
+    $bKZ = New-TcmControl Button $tBak 230 412 220 28 'Zentrale Version übernehmen'
+    $bKO = New-TcmControl Button $tBak 460 412 200 28 'Beide Dateien zeigen'
+    [void](New-TcmControl Label $tBak 20 448 790 64 ("Abgleich: Eine Datei, die nur auf einer Seite geändert wurde, wird übernommen (auch Löschen). Wurde sie auf beiden Seiten geändert, bleibt die lokale Version aktiv und die zentrale liegt in data\konflikte - nichts wird still überschrieben. " +
+            "Der Tresor wird zusammengeführt (keepassxc-cli merge), dazu muss er entsperrt sein. Nach jedem Abgleich mit Änderungen legt das Tool im zentralen Ordner eine Sicherung an (sicherungen\, die letzten 30), und audit.log zeigt, wer wann was gemacht hat."))
+    $script:Tcm.K = @{ List = $lbK; Label = $lSync; Ask = $cAsk; Items = @() }
+    $script:Tcm.KFill = {
+        $KS = $script:Tcm.K; $KS.List.Items.Clear()
+        $KS.Items = @(Get-TcmConflicts $script:Tcm.Paths | Where-Object { $_ })
+        foreach ($kc in $KS.Items) { [void]$KS.List.Items.Add(("{0}   (lokal {1}, zentral {2})" -f $kc.Path, $kc.LocalTime, $kc.CentralTime)) }
+        if (-not $KS.Items.Count) { [void]$KS.List.Items.Add('Keine Konflikte.') }
+        $st = Read-TcmJson (Join-Path $script:Tcm.Paths.Data 'sync-state.json')
+        $KS.Label.Text = $(if (-not $script:Tcm.Settings.SyncPath) { 'Kein zentraler Ordner eingestellt.' } elseif ($st -and $st.PSObject.Properties['Last']) { "Letzter Abgleich: $($st.Last)`r`n$($script:Tcm.Settings.SyncPath)" } else { "Noch nie abgeglichen.`r`n$($script:Tcm.Settings.SyncPath)" })
+    }
+    $script:Tcm.Reload = {
+        $script:Tcm.Settings = Read-TcmSettings $script:Tcm.Paths
+        $script:Tcm.Conns = Read-TcmConnections $script:Tcm.Paths
+        & $script:Tcm.ConnList; & $script:Tcm.LoadClients; & $script:Tcm.VaultUi; & $script:Tcm.KFill
+    }
+    $script:Tcm.Sync = {
+        # Gibt $true zurueck, wenn abgeglichen wurde
+        if (-not $script:Tcm.Settings.SyncPath) { [void][Windows.Forms.MessageBox]::Show('Bitte zuerst im Reiter "Einstellungen" den zentralen Ordner eintragen.', 'Synchronisieren', 'OK', 'Information'); return $false }
+        if ($script:TcBusy) { return $false }
+        $C = Get-TcmCentral $script:Tcm.Settings.SyncPath
+        # Tresor zusammenfuehren geht nur entsperrt: anbieten, wenn beide Seiten einen haben
+        if (-not (Test-TcmVaultOpen) -and (Test-Path -LiteralPath (Get-TcmVaultPath $script:Tcm.Paths)) -and (Test-TcmPathReachable $C.Root 3) -and (Test-Path -LiteralPath (Join-Path $C.Data 'tresor.kdbx'))) { [void](& $script:Tcm.Unlock) }
+        $script:Tcm.Form.Cursor = 'WaitCursor'; $script:Tcm.Status.Text = 'Synchronisiere ...'; $script:Tcm.Form.Refresh()
+        $cpw = $null
+        try {
+            while ($true) {
+                try { $r = Invoke-TcmSync -Paths $script:Tcm.Paths -SyncPath $script:Tcm.Settings.SyncPath -CentralPassword $cpw; break }
+                catch {
+                    if ($_.Exception.Message -notlike 'TCM-OTHER-MASTER*' -or $cpw) { throw }
+                    $alt = ($_.Exception.Message -like 'TCM-OTHER-MASTER-ALT*')
+                    $script:Tcm.Form.Cursor = 'Default'
+                    $t = $(if ($alt) { Read-TcPasswordDialog -Title 'Altes Master-Passwort' -Text 'Du hast das Master-Passwort geändert; der zentrale Tresor hat noch das ALTE. Bitte das ALTE eingeben - danach gilt überall das neue:' } else { Read-TcPasswordDialog -Title 'Neues Master-Passwort' -Text 'Der zentrale Tresor hat ein neues Master-Passwort (jemand hat es geändert). Bitte das NEUE Master-Passwort eingeben:' })
+                    if ($null -eq $t) { throw 'Abgebrochen: Tresor nicht abgeglichen. Die anderen Daten bitte erneut synchronisieren.' }
+                    $cpw = ConvertTo-TcmSecure $t; $t = $null
+                    $script:Tcm.Form.Cursor = 'WaitCursor'
+                }
+            }
+        } catch {
+            $script:Tcm.Form.Cursor = 'Default'; $script:Tcm.Status.Text = ''
+            [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Synchronisieren', 'OK', 'Warning'); return $false
+        } finally { $cpw = $null }
+        $script:Tcm.Form.Cursor = 'Default'; $script:Tcm.Status.Text = ''
+        & $script:Tcm.Reload
+        $msg = "Hochgeladen: $($r.Pushed), heruntergeladen: $($r.Pulled), gelöscht zentral/lokal: $($r.DeletedCentral)/$($r.DeletedLocal)`nTresor: $($r.Vault)"
+        if ($r.Conflicts.Count) { $msg += "`n`nKONFLIKTE: $($r.Conflicts.Count) Datei(en) wurden lokal und zentral geändert:`n  " + (($r.Conflicts | ForEach-Object { $_.Path }) -join "`n  ") + "`nBitte im Reiter ""Backup"" entscheiden." }
+        [void][Windows.Forms.MessageBox]::Show($msg, 'Synchronisieren', 'OK', $(if ($r.Conflicts.Count -or $r.Vault -match 'NICHT') { 'Warning' } else { 'Information' }))
+        return $true
+    }
+    $bSync.Add_Click({ [void](& $script:Tcm.Sync) })
+    $cAsk.Add_CheckedChanged({
+            $s = $script:Tcm.Settings; $s.SyncAsk = $script:Tcm.K.Ask.Checked
+            try { Save-TcmSettings $script:Tcm.Paths $s } catch { }
+        })
+    $script:Tcm.KResolve = {
+        param([string]$Keep)
+        $KS = $script:Tcm.K; $i = $KS.List.SelectedIndex
+        if ($i -lt 0 -or $i -ge $KS.Items.Count) { [void][Windows.Forms.MessageBox]::Show('Bitte einen Konflikt auswählen.', 'Konflikt', 'OK', 'Information'); return }
+        $k = $KS.Items[$i]
+        $q = $(if ($Keep -eq 'Lokal') { "Lokale Version von $($k.Path) behalten? Sie ersetzt beim nächsten Abgleich die zentrale." } else { "Zentrale Version von $($k.Path) übernehmen? Sie ersetzt die lokale." })
+        if ([Windows.Forms.MessageBox]::Show($q, 'Konflikt', 'YesNo', 'Question') -ne 'Yes') { return }
+        try { Resolve-TcmConflict -Paths $script:Tcm.Paths -Path $k.Path -Keep $Keep }
+        catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Konflikt', 'OK', 'Warning'); return }
+        & $script:Tcm.Reload
+        if ([Windows.Forms.MessageBox]::Show('Entschieden. Jetzt synchronisieren?', 'Konflikt', 'YesNo', 'Question') -eq 'Yes') { [void](& $script:Tcm.Sync) }
+    }
+    $bKL.Add_Click({ & $script:Tcm.KResolve 'Lokal' })
+    $bKZ.Add_Click({ & $script:Tcm.KResolve 'Zentral' })
+    $bKO.Add_Click({
+            $KS = $script:Tcm.K; $i = $KS.List.SelectedIndex
+            if ($i -lt 0 -or $i -ge $KS.Items.Count) { return }
+            $k = $KS.Items[$i]
+            foreach ($f in (Join-Path $script:Tcm.Paths.Data $k.Path.Replace('/', '\')), $k.Copy) { if (Test-Path -LiteralPath $f) { Start-Process -FilePath notepad.exe -ArgumentList "`"$f`"" } }
+        })
 
     # ---------------- Reiter Einstellungen ----------------
     [void](New-TcmControl Label $tSet 20 18 160 20 'Zentraler Ordner')
     $sSync = New-TcmControl TextBox $tSet 180 15 470 24; $sSync.Text = $script:Tcm.Settings.SyncPath
     $sBrowse = New-TcmControl Button $tSet 660 14 150 26 'Durchsuchen ...'
-    [void](New-TcmControl Label $tSet 180 44 630 34 'Netzlaufwerk für alle Mitarbeiter, z. B. \\server\freigabe\thinclients. Liegt dort ThinClientManager\app in neuerer Version, bietet das Tool die Aktualisierung an. (Abgleich der Daten folgt mit v0.7.0.)')
+    [void](New-TcmControl Label $tSet 180 44 630 34 'Netzlaufwerk für alle Mitarbeiter, z. B. \\server\freigabe\thinclients. Dorthin werden Verbindungen, Inventar und Tresor abgeglichen (Reiter "Backup"). Liegt dort ThinClientManager\app in neuerer Version, bietet das Tool die Aktualisierung an.')
     $sCheck = New-TcmControl CheckBox $tSet 180 84 630 24 'Beim Start nach neuer Version suchen (zentraler Ordner, sonst GitHub)'; $sCheck.Checked = $script:Tcm.Settings.CheckUpdatesOnStart
     $sSave = New-TcmControl Button $tSet 180 116 150 30 'Speichern'
     $sMsg = New-TcmControl Label $tSet 340 122 470 20 ''
@@ -1493,9 +2076,9 @@ function Show-TcmMain {
             if ($d.ShowDialog() -eq 'OK') { $script:Tcm.S.Sync.Text = (ConvertTo-TcUncPath $d.SelectedPath) }
         })
     $sSave.Add_Click({
-            $s = [pscustomobject]@{ SyncPath = $script:Tcm.S.Sync.Text.Trim(); CheckUpdatesOnStart = $script:Tcm.S.Check.Checked }
+            $s = [pscustomobject]@{ SyncPath = $script:Tcm.S.Sync.Text.Trim(); CheckUpdatesOnStart = $script:Tcm.S.Check.Checked; SyncAsk = $script:Tcm.Settings.SyncAsk }
             if ($s.SyncPath) { $s.SyncPath = ConvertTo-TcUncPath $s.SyncPath }
-            try { Save-TcmSettings $script:Tcm.Paths $s; $script:Tcm.Settings = $s; $script:Tcm.S.Msg.Text = 'Gespeichert.' }
+            try { Save-TcmSettings $script:Tcm.Paths $s; $script:Tcm.Settings = $s; $script:Tcm.S.Msg.Text = 'Gespeichert.'; & $script:Tcm.KFill }
             catch { $script:Tcm.S.Msg.Text = $_.Exception.Message }
         })
     $script:Tcm.OfferUpdate = {
@@ -1575,10 +2158,17 @@ function Show-TcmMain {
             foreach ($k in @($script:Tcm.KeyDirs)) { Remove-TcmKeyDir $k.Dir }
             Close-TcmVault
         })
-    $form.Add_FormClosing({ param($s, $e) if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true } })
+    $form.Add_FormClosing({
+            param($s, $e)
+            if ($script:TcBusy) { [void][Windows.Forms.MessageBox]::Show('Bitte warten, bis der Vorgang abgeschlossen ist.', 'Läuft noch', 'OK', 'Warning'); $e.Cancel = $true; return }
+            if ($env:TC_MANAGER_AUTOCLOSE -or $script:Tcm.Restart -or -not $script:Tcm.Settings.SyncPath -or -not $script:Tcm.Settings.SyncAsk) { return }
+            $a = [Windows.Forms.MessageBox]::Show("Vor dem Beenden mit dem zentralen Ordner abgleichen?`n$($script:Tcm.Settings.SyncPath)", 'Synchronisieren', 'YesNoCancel', 'Question')
+            if ($a -eq 'Cancel') { $e.Cancel = $true; return }
+            if ($a -eq 'Yes') { [void](& $script:Tcm.Sync) }
+        })
     if ($env:TC_MANAGER_AUTOCLOSE) { $form.StartPosition = 'Manual'; $form.Location = New-Object Drawing.Point(-3000, -3000); $form.ShowInTaskbar = $false }
     $form.Add_Shown({
-            & $script:Tcm.ConnList; & $script:Tcm.ConnShow (New-TcmConnection); & $script:Tcm.LoadClients; & $script:Tcm.VaultUi
+            & $script:Tcm.ConnList; & $script:Tcm.ConnShow (New-TcmConnection); & $script:Tcm.LoadClients; & $script:Tcm.VaultUi; & $script:Tcm.KFill
             if ($env:TC_MANAGER_AUTOCLOSE) {
                 # Nur Tests/Doku: jeden Reiter als Bild speichern (TC_MANAGER_AUTOCLOSE=<ordner>), dann schliessen
                 $f = $script:Tcm.Form
@@ -1601,6 +2191,9 @@ function Show-TcmMain {
                 try { $u = Find-TcmUpdate -Settings $script:Tcm.Settings -TimeoutSec 5 } catch { $u = $null }
                 $script:Tcm.Status.Text = ''
                 if ($u) { & $script:Tcm.OfferUpdate $u }
+            }
+            if ($script:Tcm.Settings.SyncPath -and $script:Tcm.Settings.SyncAsk -and -not $script:Tcm.Restart) {
+                if ([Windows.Forms.MessageBox]::Show("Jetzt mit dem zentralen Ordner abgleichen?`n$($script:Tcm.Settings.SyncPath)", 'Synchronisieren', 'YesNo', 'Question') -eq 'Yes') { [void](& $script:Tcm.Sync) }
             }
         })
     $script:Tcm.Restart = $false

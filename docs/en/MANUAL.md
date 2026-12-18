@@ -120,8 +120,9 @@ sticks ("Stick (neu)" (stick (new)) = not imported yet), with search. Nothing is
   This changes nothing on the device. **admin-Passwort kopieren** (copy admin password) puts it on the clipboard
   for 30 seconds (e.g. for `sudo` in the SSH window).
 
-**Tab Backup:** back up the stick and restore a backup (as in "Stick verwalten" (manage the stick)). Please back up
-the `data` folder yourself; a separate backup for it comes with v0.7.0.
+**Tab Backup:** back up the stick and restore a backup (as in "Stick verwalten" (manage the stick)), back up and
+restore the ThinClientManager's data, and sync with the central folder, see [Backing up the data](#backing-up-the-data)
+and [Central folder](#central-folder-several-staff-members).
 
 ### Vault
 
@@ -166,11 +167,65 @@ if the report is older than the one in the inventory. On a reinstallation (newer
 the old state moves to `data\clients-archiv\`. After the import only the
 ThinClientManager connects; `connect.cmd` and the overview page on the stick no longer have a key.
 
+### Central folder (several staff members)
+
+From v0.7.0 several staff members can work with the same data. Each has their own copy of the
+ThinClientManager and works on it, also without a network. Data is synced through a **central
+folder** on a network drive.
+
+1. **Einstellungen → Zentraler Ordner** (settings → central folder): enter the path, e.g.
+   `\\server\freigabe\thinclients`, **Speichern** (save). All staff members enter the same path.
+2. **Backup → Jetzt synchronisieren** (sync now). The first time, the first person uploads their data
+   and the others fetch it.
+3. If **Beim Start und beim Beenden fragen** (ask at start and exit) is ticked (default), the
+   ThinClientManager asks at start and at exit whether to sync.
+
+![ThinClientManager: Backup tab with sync and a conflict (example data)](../bilder/manager-abgleich.png)
+
+What is synced:
+
+- **Connections, inventory, Cisco files:** file by file. If a file was changed (or deleted) on one side
+  only, that side wins.
+- **Conflict:** if the same file was changed on both sides, the local version stays active, the
+  central one is kept in `data\konflikte\`, and the conflict is listed in the **Backup** tab. Nothing
+  is overwritten silently. Choose the file and **Lokale Version behalten** (keep local version) or
+  **Zentrale Version übernehmen** (take central version); **Beide Dateien zeigen** (show both files)
+  opens both in Notepad.
+- **Vault:** merged (KeePassXC merge) in both directions. It must be unlocked for this; otherwise it
+  stays unchanged and the message says so. If someone changed the master password, the
+  ThinClientManager asks for the new one at the next sync (or, for the person who changed it, for the
+  old one). After that the new one applies everywhere.
+
+So that two staff members do not get in each other's way, the sync sets a **lock** in the central
+folder (`sync.lock` with user, computer and time). If it is taken, a message says who is syncing; if
+it is older than 10 minutes (e.g. after a crash), it is removed. Files are first written under a
+temporary name and then renamed.
+
+The central folder also contains:
+
+- `audit.log`: who (Windows user, computer) did what and when: sync, import from stick, connections
+  saved, vault entries, connect, status, logs, backups. No passwords. Without a network the lines are
+  collected locally and appended at the next sync.
+- `sicherungen\` (backups): after every sync with changes a copy of the central state
+  (`tcm-<time>-<user>.zip`). The last 30 are kept.
+
+### Backing up the data
+
+**Backup → Daten sichern …** (back up data) writes an encrypted `.tcbak` file with connections,
+inventory (with reports and logs), Cisco files, vault and settings. It is encrypted like the stick
+backup, with its own password (at least 12 characters); the vault inside stays protected by the master
+password as well.
+
+**Backup → Daten wiederherstellen …** (restore data): choose the file, enter the password. A preview
+shows which files will be **ersetzt** (replaced), which are **neu** (new) and which stay the same. Only
+after **Ja** (yes) is the backup restored. Before that the ThinClientManager saves the current state to
+`data\vor-wiederherstellung-<time>.zip`. Files that are not in the backup stay.
+
 **Tab Einstellungen** (settings):
 
 - **Zentraler Ordner** (central folder): a network drive for all staff, e.g. `\\server\freigabe\thinclients`.
-  If it contains a newer version of `ThinClientManager\app`, the ThinClientManager offers at start
-  to update itself. (Syncing connections and inventory comes with v0.7.0.)
+  Data is synced there (see above). If it contains a newer version of `ThinClientManager\app`, the
+  ThinClientManager offers at start to update itself.
 - **Nach neuer Version suchen** (check for new version): first the central folder, then GitHub. From GitHub only a
   file with a matching SHA-256 checksum is taken. Only `app\` is replaced; `data\`, `tools\` and
   `settings.json` stay. After that the ThinClientManager restarts.

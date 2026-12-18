@@ -7,6 +7,12 @@
 # U+FEFF an, dann ist die erste Kommentarzeile kein Kommentar mehr (Fehler beim Auftraggeber 2026-12-10).
 & {
     $ErrorActionPreference = 'Stop'
+    # Aus PowerShell 7 gestartet (z. B. Windows-Terminal): Windows PowerShell 5.1 erbt dessen Modulpfad und findet
+    # dann Module wie Microsoft.PowerShell.Utility nicht (Fehler bis v0.6.0). Modulpfad auf die Ordner von 5.1 setzen.
+    if ($PSVersionTable.PSVersion.Major -le 5) {
+        $env:PSModulePath = (@((Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+                (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'), (Join-Path $PSHOME 'Modules')) -join ';')
+    }
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $repo = 'thefrozn/xubuntu-thinclient-builder'
@@ -27,7 +33,9 @@
     $digest = $null
     if ($a.PSObject.Properties['digest']) { $digest = [string]$a.digest }
     if ($digest -match '^sha256:([0-9a-fA-F]{64})$') {
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $Matches[1].ToUpper()) {
+        $fs = [IO.File]::OpenRead($zip)
+        try { $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($fs) | ForEach-Object { $_.ToString('X2') }) } finally { $fs.Dispose() }
+        if ($h -ne $Matches[1].ToUpper()) {
             Remove-Item -LiteralPath $zip -Force
             throw 'Pruefsumme stimmt nicht - Download beschaedigt oder veraendert. Abbruch.'
         }

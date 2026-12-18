@@ -50,5 +50,22 @@ installieren (neue SSH-Schlüssel) und `admin`-Passwörter ändern.
 Das Master-Passwort lässt sich **nicht zurückholen**. Ist es weg, sind die Schlüssel im Tresor
 verloren; die Geräte erreichst du dann erst nach einer Neuinstallation wieder.
 
+## Zentraler Ordner und Sicherungen
+
+- **Wer den zentralen Ordner lesen kann, hat den Tresor** (verschlüsselt) und das Inventar
+  (unverschlüsselt: Gerätenamen, IPs, MAC-Adressen, Hardware). Die Freigabe nur für die Mitarbeiter
+  freigeben, die Thin Clients verwalten. Ohne Master-Passwort ist der Tresor nicht lesbar.
+- **Nach einem Wechsel des Master-Passworts** liegen im zentralen Ordner unter `sicherungen\` noch
+  bis zu 30 ältere Sicherungen, deren Tresor sich mit dem **alten** Passwort öffnen lässt. Bei einem
+  Wechsel wegen Verdacht (jemand hat das Team verlassen): diese Sicherungen löschen, sobald alle
+  Mitarbeiter abgeglichen haben, und an Kopien in anderen Sicherungen (z. B. Bandsicherung des
+  Netzlaufwerks) denken. Deshalb zusätzlich die Schlüssel tauschen (Neuinstallation), siehe oben.
+- **`audit.log`** enthält keine Passwörter oder Schlüssel, aber Windows-Benutzernamen, Rechnernamen,
+  Gerätenamen und Uhrzeiten. Wer schreiben darf, kann es auch ändern; es ist ein Hilfsmittel für das
+  Team, kein manipulationssicherer Nachweis.
+- **Sicherung der Daten (`.tcbak`)**: mit eigenem Passwort verschlüsselt (PBKDF2-SHA256, 600.000
+  Runden, AES-256, HMAC). Der Tresor darin bleibt zusätzlich mit dem Master-Passwort geschützt; das
+  Inventar ist nur durch das Sicherungs-Passwort geschützt.
+
 Weitere Sicherheitsentscheidungen (SSH nur mit Schlüssel, kein Root-Login, automatische
 Sicherheitsupdates, Prüfungen mit Abbruch): [ARCHITEKTUR.md](ARCHITEKTUR.md).

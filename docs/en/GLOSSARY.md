@@ -6,16 +6,22 @@ New terms are added here first.
 
 - **admin / user:** The two accounts on the thin client. `admin` is the maintenance account with
   administrator rights (SSH with a key only). `user` logs on automatically and has no administrator rights.
+- **Audit log (`audit.log`) (Protokoll):** From v0.7.0, the file in the central folder that records who
+  (Windows user, computer) did what in the ThinClientManager and when. No passwords.
 - **Autoinstall:** The unattended installation of Ubuntu/Xubuntu. It reads its settings from a file
   on the stick and asks no questions.
 - **Automatic RDP logon (Automatische RDP-Anmeldung):** Optional. The thin client connects without a
   logon window, using a stored Windows password. Convenient, but the password is on the stick and on the device.
 - **Backup (`.tcbak`) (Sicherung):** Encrypted file with the settings, reports and SSH keys of a
-  stick. It is created in "Stick verwalten" (manage the stick) and opened with its own password.
+  stick. It is created in "Stick verwalten" (manage the stick) and opened with its own password. From
+  v0.7.0 there is also a backup of the ThinClientManager's data (connections, inventory, vault, settings)
+  in the **Backup** tab.
 - **Boot mode (Bootmodus):** Whether the computer was started via UEFI or via legacy BIOS. The thin client is
   installed in the same mode in which it was started from the stick.
 - **Central folder (Zentraler Ordner):** Network drive that is entered in the ThinClientManager. It fetches
-  new versions from there; from v0.7.0 also the data synchronisation.
+  new versions from there; from v0.7.0 it also syncs connections, inventory and vault with it (**sync**).
+- **Conflict (Konflikt):** From v0.7.0: the same file was changed locally and in the central folder.
+  Both versions are kept; you decide in the **Backup** tab which one applies.
 - **Cisco Secure Client:** VPN program from Cisco. Optional; your IT provides the package.
 - **connect.cmd:** File in the report folder on the stick. A double-click opens an SSH connection
   as `admin` to the device.
@@ -39,6 +45,8 @@ New terms are added here first.
   uses its command-line program `keepassxc-cli`.
 - **Kiosk:** After starting, the thin client shows only the logon to the office PC, nothing else.
 - **Legacy BIOS (Legacy-BIOS):** The older firmware of PCs, before UEFI. Also called "CSM" or "Legacy".
+- **Lock (`sync.lock`) (Sperre):** From v0.7.0, the file in the central folder while someone is syncing.
+  It names user, computer and time; after 10 minutes it counts as orphaned and is removed.
 - **Manage the stick (Stick verwalten):** `Stick-verwalten.cmd` on the stick. Change settings, apply updates,
   back up, restore, or rebuild with a new Xubuntu, without starting from scratch.
 - **Master password (Master-Passwort):** The one password with which the vault is encrypted. It is not

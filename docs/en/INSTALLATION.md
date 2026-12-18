@@ -36,8 +36,9 @@ powershell -c "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://
 
 It downloads the newest version to "Downloads", verifies the checksum and starts the **ThinClientManager**.
 
-**Known bug (up to v0.6.0):** in **PowerShell 7** (for example in Windows Terminal) the command stops with
-"Get-FileHash … is not recognized". Use the Command Prompt instead (Windows key, `cmd`, Enter) or way 1 below.
+Up to v0.6.0 the command stopped in **PowerShell 7** (for example in Windows Terminal) with "Get-FileHash … is not
+recognized". This is fixed from v0.7.0. If it still happens: use the Command Prompt instead (Windows key, `cmd`,
+Enter) or way 1 below.
 
 Then, in the ThinClientManager:
 

@@ -2,6 +2,28 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.7.0 (2026-12-18)
+
+Dritte Stufe des Verwaltungstools: mehrere Mitarbeiter, zentraler Ordner, Sicherung.
+
+- **Neu: Abgleich mit einem zentralen Ordner.** Jeder arbeitet auf seiner eigenen Kopie, auch ohne
+  Netz; **Backup → Jetzt synchronisieren** gleicht Verbindungen, Inventar und Cisco-Dateien Datei für
+  Datei mit einem Netzlaufwerk ab. Auf Wunsch fragt der ThinClientManager beim Start und Beenden.
+- **Konflikte werden angezeigt, nicht überschrieben.** Wurde dieselbe Datei auf beiden Seiten
+  geändert, bleiben beide Versionen; im Reiter Backup wird entschieden, welche gilt.
+- **Tresor zusammenführen** (KeePassXC merge) in beide Richtungen, auch nach einem Wechsel des
+  Master-Passworts (dann wird einmal nach dem neuen bzw. alten gefragt).
+- **Sperre** im zentralen Ordner mit Benutzer und Zeit; verwaiste Sperren (über 10 Minuten) werden
+  erkannt. Geschrieben wird immer erst in eine Temp-Datei, dann umbenannt.
+- **Protokoll** `audit.log` im zentralen Ordner: wer hat wann was gemacht (ohne Geheimnisse).
+- **Sicherung der Daten:** Verbindungen, Inventar, Tresor und Einstellungen als verschlüsselte
+  `.tcbak`; Wiederherstellen mit Vorschau und Bestätigung. Dazu automatische Sicherungen im
+  zentralen Ordner nach jedem Abgleich mit Änderungen (die letzten 30).
+- **Behoben:** Der Ein-Befehl-Weg (`schnellstart.ps1`) brach in PowerShell 7 ab.
+- Getestet auf einem PC mit zwei Datenordnern, lokal und über eine SMB-Freigabe, mit zwei Prozessen
+  gleichzeitig. Nicht getestet: zwei echte PCs an einem Server-Netzlaufwerk und Netzabbrüche während
+  des Abgleichs.
+
 ## v0.6.0 (2026-12-18)
 
 Zweite Stufe des Verwaltungstools (nächste: v0.7.0 zentraler Abgleich und Sicherung).

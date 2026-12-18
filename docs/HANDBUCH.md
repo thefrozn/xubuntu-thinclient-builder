@@ -119,8 +119,9 @@ Sticks („Stick (neu)“ = noch nicht übernommen), mit Suche. Nichts wird im H
   Das ändert nichts am Gerät. **admin-Passwort kopieren** legt es für 30 Sekunden in die
   Zwischenablage (z. B. für `sudo` im SSH-Fenster).
 
-**Reiter Backup:** Stick sichern und Sicherung zurückspielen (wie in „Stick verwalten“). Den Ordner
-`data` bitte selbst mitsichern; eine eigene Sicherung dafür kommt mit v0.7.0.
+**Reiter Backup:** Stick sichern und Sicherung zurückspielen (wie in „Stick verwalten“), die Daten des
+ThinClientManager sichern und wiederherstellen, und der Abgleich mit dem zentralen Ordner, siehe
+[Sicherung der Daten](#sicherung-der-daten) und [Zentraler Ordner](#zentraler-ordner-mehrere-mitarbeiter).
 
 ### Tresor
 
@@ -165,11 +166,64 @@ wenn der Report älter ist als der im Inventar. Bei einer Neuinstallation (neuer
 wandert der alte Stand nach `data\clients-archiv\`. Nach dem Übernehmen verbindet nur noch der
 ThinClientManager; `connect.cmd` und die Übersicht auf dem Stick haben keinen Schlüssel mehr.
 
+### Zentraler Ordner (mehrere Mitarbeiter)
+
+Ab v0.7.0 können mehrere Mitarbeiter mit denselben Daten arbeiten. Jeder hat seine eigene Kopie des
+ThinClientManager und arbeitet darauf, auch ohne Netz. Abgeglichen wird über einen **zentralen
+Ordner** auf einem Netzlaufwerk.
+
+1. **Einstellungen → Zentraler Ordner:** Pfad eintragen, z. B. `\\server\freigabe\thinclients`,
+   **Speichern**. Alle Mitarbeiter tragen denselben Pfad ein.
+2. **Backup → Jetzt synchronisieren.** Beim ersten Mal lädt der Erste seine Daten hoch, die anderen
+   holen sie.
+3. Ist **Beim Start und beim Beenden fragen** angehakt (Standard), fragt der ThinClientManager beim
+   Start und beim Beenden, ob er abgleichen soll.
+
+![ThinClientManager: Reiter Backup mit Abgleich und einem Konflikt (Beispieldaten)](bilder/manager-abgleich.png)
+
+Was abgeglichen wird:
+
+- **Verbindungen, Inventar, Cisco-Dateien:** Datei für Datei. Wurde eine Datei nur auf einer Seite
+  geändert (oder gelöscht), gilt diese Seite.
+- **Konflikt:** Wurde dieselbe Datei auf beiden Seiten geändert, bleibt die lokale Version aktiv,
+  die zentrale liegt in `data\konflikte\`, und der Konflikt steht im Reiter **Backup**. Nichts wird
+  still überschrieben. Datei wählen und **Lokale Version behalten** oder **Zentrale Version
+  übernehmen**; **Beide Dateien zeigen** öffnet beide im Editor.
+- **Tresor:** wird zusammengeführt (KeePassXC merge), in beide Richtungen. Dazu muss er entsperrt
+  sein; sonst bleibt er unverändert, und die Meldung sagt das. Hat jemand das Master-Passwort
+  geändert, fragt der ThinClientManager beim nächsten Abgleich nach dem neuen (bzw. beim Ändernden
+  nach dem alten). Danach gilt überall das neue.
+
+Damit sich zwei Mitarbeiter nicht gegenseitig stören, setzt der Abgleich im zentralen Ordner eine
+**Sperre** (`sync.lock` mit Benutzer, Rechner und Zeit). Ist sie belegt, kommt die Meldung, wer gerade
+abgleicht; ist sie älter als 10 Minuten (z. B. nach einem Absturz), wird sie entfernt. Dateien werden
+erst unter einem Temp-Namen geschrieben und dann umbenannt.
+
+Im zentralen Ordner liegen außerdem:
+
+- `audit.log`: wer (Windows-Benutzer, Rechner) wann was gemacht hat: Abgleich, Import vom Stick,
+  Verbindungen gespeichert, Tresor-Einträge, Verbinden, Status, Logs, Sicherungen. Ohne Passwörter.
+  Ohne Netz werden die Zeilen lokal gesammelt und beim nächsten Abgleich angehängt.
+- `sicherungen\`: nach jedem Abgleich mit Änderungen eine Kopie des zentralen Stands
+  (`tcm-<zeit>-<benutzer>.zip`). Die letzten 30 bleiben.
+
+### Sicherung der Daten
+
+**Backup → Daten sichern …** schreibt eine verschlüsselte `.tcbak`-Datei mit Verbindungen, Inventar
+(mit Reports und Logs), Cisco-Dateien, Tresor und Einstellungen. Verschlüsselt wird wie bei der
+Stick-Sicherung mit einem eigenen Passwort (mindestens 12 Zeichen); der Tresor darin bleibt zusätzlich
+mit dem Master-Passwort geschützt.
+
+**Backup → Daten wiederherstellen …**: Datei wählen, Passwort eingeben. Eine Vorschau zeigt, welche
+Dateien **ersetzt** werden, welche **neu** sind und welche gleich bleiben. Erst nach **Ja** wird
+zurückgespielt. Vorher sichert der ThinClientManager den aktuellen Stand nach
+`data\vor-wiederherstellung-<zeit>.zip`. Dateien, die nicht in der Sicherung sind, bleiben.
+
 **Reiter Einstellungen:**
 
 - **Zentraler Ordner:** ein Netzlaufwerk für alle Mitarbeiter, z. B. `\\server\freigabe\thinclients`.
-  Liegt dort ein `ThinClientManager\app` in neuerer Version, bietet der ThinClientManager beim Start
-  an, sich zu aktualisieren. (Der Abgleich von Verbindungen und Inventar kommt mit v0.7.0.)
+  Dorthin werden die Daten abgeglichen (siehe oben). Liegt dort ein `ThinClientManager\app` in
+  neuerer Version, bietet der ThinClientManager beim Start an, sich zu aktualisieren.
 - **Nach neuer Version suchen:** erst der zentrale Ordner, dann GitHub. Von GitHub wird nur eine
   Datei mit passender SHA-256-Prüfsumme übernommen. Ersetzt wird nur `app\`; `data\`, `tools\` und
   `settings.json` bleiben. Danach startet der ThinClientManager neu.

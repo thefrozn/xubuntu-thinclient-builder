@@ -125,6 +125,51 @@ ThinClientManager/settings.json  SyncPath (central folder), CheckUpdatesOnStart
   StrictHostKeyChecking, HostKeyAlias = device name, total time 40/90 s, no retry) with a
   script without sudo; output `TCSTAT name=wert` → `Status` with timestamp. Failure → only `LastCheck`.
 
+### Central folder, sync, backup (from v0.7.0)
+
+- **Layout of the central folder:** `data\` (same structure as locally: `connections.json`,
+  `clients\`, `cisco\`, `tresor.kdbx`), `sync.lock`, `audit.log`, `sicherungen\`. Locally in addition
+  `data\sync-state.json` (SHA-256 per file at the last sync and the path of the central folder),
+  `data\sync-konflikte.json`, `data\konflikte\`, `data\audit-pending.log`.
+- **Reachability:** `Test-TcmPathReachable` checks the path in its own runspace with a 5 s time limit;
+  a disconnected network drive does not block the window. Not reachable → abort before any change.
+- **Lock:** `Enter-TcmLock` creates `sync.lock` with `FileMode.CreateNew` (atomic, also over SMB);
+  content JSON with user, computer, time (UTC), token, PID. Taken: wait up to 15 s, then a message
+  with user and time. Older than 10 min: orphaned; it is removed by renaming it (only one wins) and
+  set again. `Exit-TcmLock` deletes only with its own token.
+- **Writing:** `Copy-TcmFileAtomic`: temporary file next to the target (`<file>.tmp-<random>`), then
+  `File.Replace` or `File.Move`. Others never see half a file.
+- **Sync** (`Invoke-TcmSync`, three-way comparison per file with the state from `sync-state.json`):
+  equal → nothing; changed locally only → upload (deleted → delete centrally); changed centrally only
+  → fetch (or delete locally); changed on both sides, or different without a common state →
+  **conflict**: the local file stays, the central copy goes to `data\konflikte\<path>.zentral`, an
+  entry in `sync-konflikte.json`, the state of this file stays unchanged (the next sync reports it
+  again). Deleted on one side, changed on the other → the changed one stays. `Resolve-TcmConflict`
+  sets the state so that the next sync goes in the chosen direction. Synced: `connections.json`,
+  `clients\**`, `cisco\**`; not `settings.json`, logs, temporary and conflict files.
+- **Vault** (`Invoke-TcmVaultSync`): only on one side → copy; equal → nothing; locked → not synced
+  (message). Otherwise a copy of the central vault in `data\`, `keepassxc-cli merge -s local copy`,
+  open the local file as a check, then copy it to the central folder. Different master passwords: the
+  marker `data\tresor-master-geaendert.txt` (no secret, created by `Set-TcmVaultMaster`) decides. With
+  the marker the local (new) password applies: ask for the old central one, `merge local central`.
+  Without the marker the central one applies: ask for the new one, `merge central local`, take the
+  result locally. As always, passwords go only via stdin.
+- **Audit log:** `Write-TcmAudit` appends a JSON line (time, user, computer, action, object) to
+  `data\audit-pending.log`; at the sync it is appended to `audit.log` under the lock. Callers: saving
+  connections, vault entry, master password, import, connect, status, logs, sync, conflict, backup,
+  restore.
+- **Automatic backups:** `New-TcmCentralSnapshot` after every sync with changes (and if there is none
+  yet): ZIP of the central `data\` to `sicherungen\tcm-<time>-<user>.zip` (temporary name, then
+  rename), after that the newest 30 are kept.
+- **Backing up the data** (`Save-TcmBackup`, `Get-TcmRestorePreview`, `Restore-TcmBackup`): ZIP in
+  memory with `manager.txt` (marker), `settings.json`, `data/connections.json`, `data/clients/**`,
+  `data/cisco/**`, `data/tresor.kdbx`, encrypted with `Protect-TcBytes` (the same format as the stick
+  backup). After writing, the file is decrypted as a check. When reading, only these names are allowed
+  (`Test-TcmBackupEntryName`, no `..`); a stick backup is rejected. The preview compares SHA-256 per
+  file (new / replaced / equal). Before restoring, the current state is saved to
+  `data\vor-wiederherstellung-<time>.zip`; each file is written via a temporary file and replace.
+  Nothing is deleted.
+
 ## Stick layout (MBR, since v0.2.0; GPT before)
 
 | Area | Type | File system | Label | Content |

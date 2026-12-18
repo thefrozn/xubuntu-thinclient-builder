@@ -34,6 +34,8 @@ Neue Begriffe kommen zuerst hierher.
 - **Inventar:** Ab v0.6.0 die Liste der Thin Clients im ThinClientManager: je Gerät eine Datei
   `data\clients\<gerät>.json` (Hardware, IP, MAC, Version, Optionen, letzter Status) und ein Ordner mit
   Report und Logs. Ohne private Schlüssel und Passwörter.
+- **Konflikt (Abgleich):** Ab v0.7.0: Dieselbe Datei wurde lokal und im zentralen Ordner geändert.
+  Beide Versionen bleiben; im Reiter **Backup** wird entschieden, welche gilt.
 - **KeePassXC:** Freier Passwort-Manager. Der Tresor ist eine KeePassXC-Datei; der ThinClientManager
   nutzt dessen Kommandozeilenprogramm `keepassxc-cli`.
 - **Kiosk:** Der Thin Client zeigt nach dem Start nur die Anmeldung am Firmen-PC, sonst nichts.
@@ -44,6 +46,8 @@ Neue Begriffe kommen zuerst hierher.
 - **NLA (Network Level Authentication):** Bei Windows-RDP-Servern wird die Anmeldung geprüft, bevor
   die Sitzung startet. Ein falsches Passwort meldet der Thin Client dann selbst.
 - **Nur-Lesen-Modus:** Änderungen auf dem Thin Client landen im RAM und sind nach einem Neustart weg.
+- **Protokoll (`audit.log`):** Ab v0.7.0 die Datei im zentralen Ordner, in der steht, wer (Windows-
+  Benutzer, Rechner) wann was im ThinClientManager gemacht hat. Ohne Passwörter.
 - **RDP (Remote Desktop Protocol):** Das Windows-Protokoll für die Fernanmeldung am Firmen-PC.
 - **Report:** Zusammenfassung einer Installation (Hardware, Netzwerk, Fingerabdrücke), am Bildschirm
   und auf dem Stick unter `reports\<gerätename>\`.
@@ -54,7 +58,11 @@ Neue Begriffe kommen zuerst hierher.
   fällt nicht auf, wenn sich ein anderes Gerät als Firmen-PC ausgibt, „Man-in-the-Middle“).
 - **Secure Boot:** UEFI-Funktion, die nur signierte Bootloader startet. Der Stick startet damit.
 - **Sicherung (`.tcbak`):** Verschlüsselte Datei mit Einstellungen, Reports und SSH-Schlüsseln eines
-  Sticks. Wird in „Stick verwalten“ erstellt und mit eigenem Passwort geöffnet.
+  Sticks. Wird in „Stick verwalten“ erstellt und mit eigenem Passwort geöffnet. Ab v0.7.0 gibt es auch
+  eine Sicherung der Daten des ThinClientManager (Verbindungen, Inventar, Tresor, Einstellungen),
+  im Reiter **Backup**.
+- **Sperre (`sync.lock`):** Ab v0.7.0 die Datei im zentralen Ordner, solange jemand abgleicht. Sie
+  nennt Benutzer, Rechner und Zeit; nach 10 Minuten gilt sie als verwaist und wird entfernt.
 - **SSH:** Verschlüsselter Fernzugang zur Kommandozeile des Thin Clients.
 - **Stick-Partitionen:** `TCBOOT` (versteckt, Startdateien) und `TCDATA` (sichtbar, Konfiguration und
   Reports).
@@ -82,4 +90,4 @@ Neue Begriffe kommen zuerst hierher.
 - **Xubuntu:** Eine Ubuntu-Variante mit der schlanken Oberfläche Xfce. Wird auf dem Thin Client
   installiert.
 - **Zentraler Ordner:** Netzlaufwerk, das im ThinClientManager eingetragen ist. Von dort holt er
-  neue Versionen; ab v0.7.0 auch den Abgleich der Daten.
+  neue Versionen; ab v0.7.0 gleicht er dorthin Verbindungen, Inventar und Tresor ab (**Abgleich**).

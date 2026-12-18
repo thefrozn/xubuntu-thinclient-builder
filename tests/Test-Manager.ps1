@@ -6,7 +6,9 @@
     (zentraler Ordner, GitHub mit Pruefsumme, falsche Pruefsumme abgelehnt), Start.cmd, Start ohne Adminrechte,
     Pfade vom Netzlaufwerk (UNC). Ab v0.6.0: Werkzeug-Download mit Pruefsumme, Tresor (echtes keepassxc-cli, einmal
     geladen nach %LOCALAPPDATA%\xubuntu-thinclient-builder\test-tools), Import vom Stick (Loeschen nur nach Pruefung),
-    Master-Passwort nie auf Platte/Log/Prozessliste, SSH-Status mit kurzem Zeitlimit.
+    Master-Passwort nie auf Platte/Log/Prozessliste, SSH-Status mit kurzem Zeitlimit. Ab v0.7.0: Abgleich mit dem zentralen
+    Ordner (Konflikte, Loeschen, Sperre mit zwei echten Instanzen, verwaiste Sperre, Protokoll, 30 Sicherungen), Sicherung/
+    Wiederherstellung mit Vorschau, Tresor zusammenfuehren (auch nach Wechsel des Master-Passworts).
     Aufruf:  powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Manager.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -419,6 +421,184 @@ if ($cli) {
     $script:TcLogFile = $null
 }
 
+
+# ------------------------------------------------------------------ 13. Zentraler Ordner: Abgleich und Konflikte (v0.7.0)
+Write-Host "`n== 13. Abgleich mit dem zentralen Ordner"
+$central = Join-Path $work 'zentral'; New-Item -ItemType Directory -Path $central -Force | Out-Null
+$A = Get-TcmPaths -Root (Join-Path $work 'mitarbeiter-a'); $B = Get-TcmPaths -Root (Join-Path $work 'mitarbeiter-b')
+function Set-TestClient($Paths, $Name, $Text) { $d = Get-TcmClientDir $Paths; New-Item -ItemType Directory -Path $d -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $d "$Name.json"), $Text) }
+function Get-TestClient($Paths, $Name) { $f = Join-Path (Get-TcmClientDir $Paths) "$Name.json"; if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } }
+Save-TcmConnections $A @((New-TcmConnection -Name 'Firmen-PC' -Server 'firmen-pc.local' -Login 'remember'))
+Set-TestClient $A 'tc-a' '{"Hostname":"tc-a","Version":"1"}'
+Set-TestClient $A 'tc-b' '{"Hostname":"tc-b","Version":"1"}'
+Check 'Nicht erreichbarer zentraler Ordner: klare Meldung, nichts geaendert' (Throws { Invoke-TcmSync -Paths $A -SyncPath (Join-Path $work 'gibt-es-nicht') } '*nicht erreichbar*')
+$r = Invoke-TcmSync -Paths $A -SyncPath $central
+Check "A: erster Abgleich laedt hoch ($($r.Pushed))" ($r.Pushed -eq 3 -and $r.Pulled -eq 0 -and -not $r.Conflicts.Count)
+$r = Invoke-TcmSync -Paths $B -SyncPath $central
+Check "B: holt alles ($($r.Pulled))" ($r.Pulled -eq 3 -and (Get-TestClient $B 'tc-a') -eq '{"Hostname":"tc-a","Version":"1"}' -and @(Read-TcmConnections $B).Count -eq 1)
+$r = Invoke-TcmSync -Paths $B -SyncPath $central
+Check 'Nochmal abgleichen: nichts zu tun' (($r.Pushed + $r.Pulled + $r.DeletedCentral + $r.DeletedLocal) -eq 0)
+Set-TestClient $A 'tc-a' '{"Hostname":"tc-a","Version":"2"}'
+$r = Invoke-TcmSync -Paths $A -SyncPath $central; $r2 = Invoke-TcmSync -Paths $B -SyncPath $central
+Check 'Nur eine Seite geaendert: Aenderung kommt beim anderen an' ($r.Pushed -eq 1 -and $r2.Pulled -eq 1 -and (Get-TestClient $B 'tc-a') -like '*"2"*')
+# Konflikt: beide aendern dieselbe Datei
+Set-TestClient $A 'tc-a' '{"Hostname":"tc-a","Version":"3-von-A"}'
+Set-TestClient $B 'tc-a' '{"Hostname":"tc-a","Version":"3-von-B"}'
+[void](Invoke-TcmSync -Paths $A -SyncPath $central)
+$r = Invoke-TcmSync -Paths $B -SyncPath $central
+$k = @(Get-TcmConflicts $B)
+Check 'Konflikt erkannt (beide Seiten geaendert)' ($r.Conflicts.Count -eq 1 -and $k.Count -eq 1 -and $k[0].Path -eq 'clients/tc-a.json')
+Check 'Konflikt: nichts still ueberschrieben (lokal B, zentral A, beide Versionen vorhanden)' ((Get-TestClient $B 'tc-a') -like '*von-B*' -and [IO.File]::ReadAllText((Join-Path $central 'data\clients\tc-a.json')) -like '*von-A*' -and [IO.File]::ReadAllText($k[0].Copy) -like '*von-A*')
+$r = Invoke-TcmSync -Paths $B -SyncPath $central
+Check 'Erneuter Abgleich: Konflikt bleibt, weiter nichts ueberschrieben' ($r.Conflicts.Count -eq 1 -and @(Get-TcmConflicts $B).Count -eq 1 -and [IO.File]::ReadAllText((Join-Path $central 'data\clients\tc-a.json')) -like '*von-A*')
+Resolve-TcmConflict -Paths $B -Path 'clients/tc-a.json' -Keep Lokal
+$r = Invoke-TcmSync -Paths $B -SyncPath $central; $r2 = Invoke-TcmSync -Paths $A -SyncPath $central
+Check 'Konflikt geloest (lokal behalten): B gewinnt ueberall' (-not @(Get-TcmConflicts $B).Count -and $r.Pushed -eq 1 -and (Get-TestClient $A 'tc-a') -like '*von-B*' -and -not (Test-Path -LiteralPath $k[0].Copy))
+Set-TestClient $A 'tc-a' '{"Hostname":"tc-a","Version":"4-A"}'; Set-TestClient $B 'tc-a' '{"Hostname":"tc-a","Version":"4-B"}'
+[void](Invoke-TcmSync -Paths $A -SyncPath $central); [void](Invoke-TcmSync -Paths $B -SyncPath $central)
+Resolve-TcmConflict -Paths $B -Path 'clients/tc-a.json' -Keep Zentral
+$r = Invoke-TcmSync -Paths $B -SyncPath $central
+Check 'Konflikt geloest (zentral uebernommen): A gilt, kein neuer Konflikt' ((Get-TestClient $B 'tc-a') -like '*4-A*' -and -not $r.Conflicts.Count -and -not @(Get-TcmConflicts $B).Count)
+Remove-Item -LiteralPath (Join-Path (Get-TcmClientDir $B) 'tc-b.json')
+$r = Invoke-TcmSync -Paths $B -SyncPath $central; $r2 = Invoke-TcmSync -Paths $A -SyncPath $central
+Check 'Loeschen kommt beim anderen an' ($r.DeletedCentral -eq 1 -and $r2.DeletedLocal -eq 1 -and -not (Get-TestClient $A 'tc-b'))
+Set-TestClient $A 'tc-c' '{"Hostname":"tc-c"}'; Set-TestClient $B 'tc-c' '{"Hostname":"tc-c","anders":1}'
+[void](Invoke-TcmSync -Paths $A -SyncPath $central); $r = Invoke-TcmSync -Paths $B -SyncPath $central
+Check 'Gleicher Name auf beiden Seiten neu angelegt: Konflikt statt Ueberschreiben' ($r.Conflicts.Count -eq 1 -and (Get-TestClient $B 'tc-c') -like '*anders*')
+$uncC = '\\localhost\' + $central.Substring(0, 1) + '$' + $central.Substring(2)
+if (Test-Path -LiteralPath $uncC) {
+    $U = Get-TcmPaths -Root (Join-Path $work 'mitarbeiter-unc')
+    $r = Invoke-TcmSync -Paths $U -SyncPath $uncC
+    Check "Abgleich ueber einen UNC-Pfad (Netzfreigabe): $($r.Pulled) Dateien geholt" ($r.Pulled -ge 3 -and (Get-TestClient $U 'tc-a'))
+} else { Write-Host "SKIP Abgleich ueber UNC: $uncC nicht erreichbar" -ForegroundColor Yellow }
+# Fenster mit offenem Konflikt (Reiter Backup listet ihn) - startet und schliesst ohne Fehlerdialog
+$snapB = Join-Path $work 'snap-konflikt'; New-Item -ItemType Directory -Path $snapB -Force | Out-Null
+$env:TC_MANAGER_AUTOCLOSE = $snapB; $env:TC_MANAGER_NO_UPDATECHECK = '1'
+$prB = Start-Process -FilePath powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$(Join-Path $repo 'ThinClientManager.ps1')`" -Root `"$(Join-Path $work 'mitarbeiter-b')`"" -PassThru -WindowStyle Hidden
+$endB = $prB.WaitForExit(60000); if (-not $endB) { Stop-Process -Id $prB.Id -Force }
+$env:TC_MANAGER_AUTOCLOSE = $null; $env:TC_MANAGER_NO_UPDATECHECK = $null
+Check 'Fenster mit offenem Konflikt: startet, zeigt alle Reiter, schliesst' ($endB -and $prB.ExitCode -eq 0 -and @(Get-ChildItem -LiteralPath $snapB -Filter 'tab*.png').Count -eq 5)
+Check 'Keine Temp-Dateien im zentralen Ordner' (-not @(Get-ChildItem -LiteralPath $central -Recurse -File | Where-Object { $_.Name -match '\.tmp-' }).Count)
+$audit = [IO.File]::ReadAllText((Join-Path $central 'audit.log'))
+Check 'Protokoll: Windows-Benutzer, Rechner, Aktionen (Abgleich, Verbindungen, Konflikt)' ($audit -match [regex]::Escape("`"User`":`"$env:USERNAME`"") -and $audit -match 'Abgleich' -and $audit -match 'Verbindungen gespeichert' -and $audit -match 'Konflikt aufgeloest')
+Check 'Protokoll: lokal nichts mehr ausstehend' (-not (Test-Path -LiteralPath (Join-Path $A.Data 'audit-pending.log')))
+$snaps = @(Get-ChildItem -LiteralPath (Join-Path $central 'sicherungen') -Filter 'tcm-*.zip')
+Check "Automatische Sicherungen im zentralen Ordner ($($snaps.Count))" ($snaps.Count -ge 3)
+for ($i = 0; $i -lt 35; $i++) { [IO.File]::WriteAllText((Join-Path $central ('sicherungen\tcm-2020{0:D4}-000000-000-alt.zip' -f $i)), 'x') }
+[void](New-TcmCentralSnapshot (Get-TcmCentral $central))
+$snaps = @(Get-ChildItem -LiteralPath (Join-Path $central 'sicherungen') -Filter 'tcm-*.zip' | Sort-Object Name)
+Check "Nur die letzten 30 Sicherungen bleiben ($($snaps.Count)), die neueste ist dabei" ($snaps.Count -eq 30 -and $snaps[-1].Name -notlike '*-alt.zip' -and $snaps[0].Name -like 'tcm-2020*')
+
+# ------------------------------------------------------------------ 14. Sperre
+Write-Host "`n== 14. Sperre im zentralen Ordner"
+$lp = Join-Path $central 'sync.lock'
+$l1 = Enter-TcmLock -Path $lp -WaitSec 1
+Check 'Sperre: Datei mit Benutzer und Zeit' ((Get-TcmLockInfo $lp).User -eq $env:USERNAME)
+Check 'Zweiter Versuch: gesperrt, Meldung nennt Benutzer' (Throws { Enter-TcmLock -Path $lp -WaitSec 1 } "*gesperrt: $env:USERNAME*")
+Check 'Abgleich waehrend der Sperre: klare Meldung' (Throws { Invoke-TcmSync -Paths $A -SyncPath $central -WaitSec 1 } '*gesperrt*')
+Exit-TcmLock ([pscustomobject]@{ Path = $lp; Token = 'falsch' })
+Check 'Fremde Sperre wird nicht entfernt' (Test-Path -LiteralPath $lp)
+Exit-TcmLock $l1
+Check 'Eigene Sperre wird entfernt' (-not (Test-Path -LiteralPath $lp))
+[IO.File]::WriteAllText($lp, (@{ User = 'jemand'; Computer = 'PC1'; Time = (Get-Date).AddMinutes(-30).ToUniversalTime().ToString('o'); Token = 'alt' } | ConvertTo-Json -Compress))
+$l2 = Enter-TcmLock -Path $lp -WaitSec 1
+Check 'Verwaiste Sperre (30 min alt) wird erkannt und uebernommen' ((Get-TcmLockInfo $lp).Token -eq $l2.Token); Exit-TcmLock $l2
+# Zwei echte Instanzen gleichzeitig: Zaehler unter der Sperre hochzaehlen - ohne Sperre gingen Schritte verloren
+$cnt = Join-Path $central 'zaehler.txt'; [IO.File]::WriteAllText($cnt, '0')
+$child = Join-Path $work 'lock-child.ps1'
+[IO.File]::WriteAllText($child, @"
+. '$(Join-Path $repo 'ThinClientManager.ps1')' -Library -Root '$(Join-Path $work 'kind')'
+`$script:TcLogFile = `$null
+for (`$i = 0; `$i -lt 25; `$i++) {
+    `$l = Enter-TcmLock -Path '$lp' -WaitSec 60
+    try { `$n = [int][IO.File]::ReadAllText('$cnt'); Start-Sleep -Milliseconds 15; [IO.File]::WriteAllText('$cnt', [string](`$n + 1)) } finally { Exit-TcmLock `$l }
+}
+"@, (New-Object Text.UTF8Encoding($true)))
+$procs = 1..2 | ForEach-Object { Start-Process -FilePath powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$child`"" -PassThru -WindowStyle Hidden }
+$okEnd = $true; foreach ($q in $procs) { if (-not $q.WaitForExit(180000)) { Stop-Process -Id $q.Id -Force; $okEnd = $false } }
+Check "Zwei Instanzen gleichzeitig: Sperre schuetzt (Zaehler $([IO.File]::ReadAllText($cnt)) von 50)" ($okEnd -and [IO.File]::ReadAllText($cnt) -eq '50' -and -not (Test-Path -LiteralPath $lp))
+
+# ------------------------------------------------------------------ 15. Sicherung und Wiederherstellung
+Write-Host "`n== 15. Sicherung des ThinClientManager (.tcbak)"
+Save-TcmSettings $A ([pscustomobject]@{ SyncPath = $central; CheckUpdatesOnStart = $false; SyncAsk = $true })
+$bak = Join-Path $work 'manager.tcbak'; $bpw = 'Sicherung-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+Check 'Sicherung: Passwort unter 12 Zeichen abgelehnt' (Throws { Save-TcmBackup -Paths $A -Path $bak -Password 'kurz' } '*12 Zeichen*')
+$sb = Save-TcmBackup -Paths $A -Path $bak -Password $bpw
+Check "Sicherung erstellt ($($sb.Files) Dateien, $($sb.Devices) Geraete)" ((Test-Path -LiteralPath $bak) -and $sb.Devices -ge 2)
+Check 'Sicherung ist verschluesselt (kein Klartext)' (-not ([IO.File]::ReadAllText($bak) -match 'Hostname|firmen-pc'))
+Check 'Falsches Passwort: Fehler' (Throws { Get-TcmRestorePreview -Paths $A -Path $bak -Password 'falsch-falsch-falsch' })
+Set-TestClient $A 'tc-a' '{"geaendert":true}'
+Remove-Item -LiteralPath (Join-Path (Get-TcmClientDir $A) 'tc-c.json')
+Set-TestClient $A 'tc-neu' '{"nach":"sicherung"}'
+$pv = Get-TcmRestorePreview -Paths $A -Path $bak -Password $bpw
+$st = @{}; foreach ($i in $pv.Items) { $st[$i.Name] = $i.Status }
+Check 'Vorschau: geaendert -> ersetzt, geloescht -> neu, unveraendert -> gleich' ($st['data/clients/tc-a.json'] -eq 'ersetzt' -and $st['data/clients/tc-c.json'] -eq 'neu' -and $st['data/connections.json'] -eq 'gleich' -and $st['settings.json'] -eq 'gleich' -and $pv.Info -match 'Sicherung des ThinClientManager')
+$rr = Restore-TcmBackup -Paths $A -Path $bak -Password $bpw
+Check 'Wiederhergestellt: alter Inhalt zurueck, spaetere Datei bleibt' ((Get-TestClient $A 'tc-a') -like '*4-*' -and (Get-TestClient $A 'tc-c') -and (Get-TestClient $A 'tc-neu'))
+Check 'Vorheriger Stand gesichert (vor-wiederherstellung-*.zip)' (Test-Path -LiteralPath $rr.Before)
+Check 'Stick-Sicherung wird nicht als Manager-Sicherung angenommen' (-not (Test-TcmBackupEntryName 'autoinstall/user-data') -and -not (Test-TcmBackupEntryName 'data/../x') -and -not (Test-TcmBackupEntryName 'data/clients/../../x') -and (Test-TcmBackupEntryName 'data/clients/tc-a/report.txt'))
+$fake = Join-Path $work 'fremd.tcbak'
+Add-Type -AssemblyName System.IO.Compression
+$ms = New-Object IO.MemoryStream; $z = New-Object IO.Compression.ZipArchive($ms, [IO.Compression.ZipArchiveMode]::Create, $true); $e = $z.CreateEntry('data/../../boese.txt'); $s = $e.Open(); $s.WriteByte(65); $s.Dispose(); $z.Dispose()
+[IO.File]::WriteAllBytes($fake, (Protect-TcBytes -Data $ms.ToArray() -Password $bpw))
+Check 'Sicherung mit fremdem Pfad (../) wird abgelehnt' ((Throws { Restore-TcmBackup -Paths $A -Path $fake -Password $bpw } '*unerwarteter Pfad*') -and -not (Test-Path -LiteralPath (Join-Path $work 'boese.txt')))
+
+# ------------------------------------------------------------------ 16. Tresor zusammenfuehren
+if ($cli) {
+    Write-Host "`n== 16. Tresor lokal <-> zentral zusammenfuehren"
+    $vc = Join-Path $work 'zentral-tresor'; New-Item -ItemType Directory -Path $vc -Force | Out-Null
+    $VA = Get-TcmPaths -Root (Join-Path $work 'tresor-a'); $VB = Get-TcmPaths -Root (Join-Path $work 'tresor-b')
+    $m1 = 'Alt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $m2 = 'Neu-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    New-TcmVault -Paths $VA -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultSecret -Entry 'ThinClients/e1' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-1')
+    $r = Invoke-TcmSync -Paths $VA -SyncPath $vc
+    Check "Nur lokal ein Tresor: nach zentral kopiert ($($r.Vault))" ($r.Vault -like '*lokal -> zentral*' -and (Test-Path -LiteralPath (Join-Path $vc 'data\tresor.kdbx')))
+    Close-TcmVault
+    $r = Invoke-TcmSync -Paths $VB -SyncPath $vc
+    Check "Nur zentral ein Tresor: nach lokal kopiert ($($r.Vault))" ($r.Vault -like '*zentral -> lokal*')
+    Open-TcmVault -Paths $VB -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultSecret -Entry 'ThinClients/e2' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-2')
+    $r = Invoke-TcmSync -Paths $VB -SyncPath $vc; Close-TcmVault
+    Check "B: zusammengefuehrt ($($r.Vault))" ($r.Vault -eq 'zusammengefuehrt')
+    Open-TcmVault -Paths $VA -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultSecret -Entry 'ThinClients/e3' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-3')
+    $r = Invoke-TcmSync -Paths $VA -SyncPath $vc
+    Check 'A hat danach e1, e2 und e3' ($r.Vault -eq 'zusammengefuehrt' -and (ConvertFrom-TcmSecure (Get-TcmVaultSecret 'ThinClients/e2')) -eq 'geheim-2' -and (Get-TcmVaultSecret 'ThinClients/e3'))
+    Close-TcmVault
+    Open-TcmVault -Paths $VB -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    [void](Invoke-TcmSync -Paths $VB -SyncPath $vc)
+    Check 'B hat danach e3 (von A)' ((ConvertFrom-TcmSecure (Get-TcmVaultSecret 'ThinClients/e3')) -eq 'geheim-3')
+    Close-TcmVault
+    Open-TcmVault -Paths $VA -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultSecret -Entry 'ThinClients/e3b' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-3b')
+    [void](Invoke-TcmSync -Paths $VA -SyncPath $vc); Close-TcmVault
+    $r = Invoke-TcmSync -Paths $VB -SyncPath $vc
+    Check "Gesperrter Tresor: nicht abgeglichen, klare Angabe ($($r.Vault))" ($r.Vault -like 'NICHT abgeglichen*')
+    # A aendert das Master-Passwort
+    Open-TcmVault -Paths $VA -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultMaster -Current (ConvertTo-TcmSecure $m1) -New (ConvertTo-TcmSecure $m2)
+    Set-TcmVaultSecret -Entry 'ThinClients/e4' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-4')
+    Check 'A nach Wechsel ohne altes Passwort: Abfrage des ALTEN' (Throws { Invoke-TcmSync -Paths $VA -SyncPath $vc } 'TCM-OTHER-MASTER-ALT*')
+    $r = Invoke-TcmSync -Paths $VA -SyncPath $vc -CentralPassword (ConvertTo-TcmSecure $m1)
+    Close-TcmVault
+    Check "A: neues Master-Passwort gilt jetzt zentral ($($r.Vault))" ($r.Vault -like '*neue Master-Passwort gilt jetzt auch zentral*' -and -not (Throws { Open-TcmVault -Paths ([pscustomobject]@{ Data = (Join-Path $vc 'data') }) -Password (ConvertTo-TcmSecure $m2) -Cli $cli }))
+    Close-TcmVault
+    Open-TcmVault -Paths $VB -Password (ConvertTo-TcmSecure $m1) -Cli $cli
+    Set-TcmVaultSecret -Entry 'ThinClients/e5' -UserName 'admin' -Password (ConvertTo-TcmSecure 'geheim-5')
+    Check 'B mit altem Passwort: Abfrage des NEUEN' (Throws { Invoke-TcmSync -Paths $VB -SyncPath $vc } 'TCM-OTHER-MASTER-NEU*')
+    Check 'B: falsches neues Passwort abgelehnt' (Throws { Invoke-TcmSync -Paths $VB -SyncPath $vc -CentralPassword (ConvertTo-TcmSecure 'falsch-falsch-falsch') } '*stimmt nicht*')
+    $r = Invoke-TcmSync -Paths $VB -SyncPath $vc -CentralPassword (ConvertTo-TcmSecure $m2)
+    Check "B: zusammengefuehrt, neues Passwort uebernommen, e4 und e5 da ($($r.Vault))" ($r.Vault -like '*gilt jetzt auch hier*' -and (Get-TcmVaultSecret 'ThinClients/e4') -and (Get-TcmVaultSecret 'ThinClients/e5'))
+    Close-TcmVault
+    Check 'B: lokaler Tresor jetzt mit neuem Passwort' (-not (Throws { Open-TcmVault -Paths $VB -Password (ConvertTo-TcmSecure $m2) -Cli $cli }))
+    Close-TcmVault
+    Open-TcmVault -Paths ([pscustomobject]@{ Data = (Join-Path $vc 'data') }) -Password (ConvertTo-TcmSecure $m2) -Cli $cli
+    Check 'Zentral: e3b, e4 und e5 angekommen' ((Get-TcmVaultSecret 'ThinClients/e3b') -and (Get-TcmVaultSecret 'ThinClients/e4') -and (ConvertFrom-TcmSecure (Get-TcmVaultSecret 'ThinClients/e5')) -eq 'geheim-5')
+    Close-TcmVault
+    $hits = @(Get-ChildItem -LiteralPath $vc, $VA.Data, $VB.Data -Recurse -File | Where-Object { $_.Extension -ne '.kdbx' -and $_.Extension -ne '.zip' } | Where-Object { $t = [IO.File]::ReadAllText($_.FullName); $t.Contains($m1) -or $t.Contains($m2) -or $t.Contains('geheim-') })
+    Check 'Keine Passwoerter im Klartext in zentralem Ordner, Protokoll und Abgleich-Dateien' (-not $hits.Count) (($hits | ForEach-Object FullName) -join ', ')
+    Check 'Tresor im zentralen Ordner: kein Klartext' (-not ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $vc 'data\tresor.kdbx'))) -match 'geheim-|admin'))
+}
 
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "`n$fail Test(s) fehlgeschlagen" -ForegroundColor Red; exit 1 }

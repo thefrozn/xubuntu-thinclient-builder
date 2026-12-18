@@ -223,7 +223,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.6.0' ((Get-TcVersion) -eq '0.6.0')
+Check 'Version 0.7.0' ((Get-TcVersion) -eq '0.7.0')
 # v0.5.0: Im Fenster fehlte seit v0.4.0 der Start fuer einen NEUEN Stick (nur "Einstellungen aendern" lief).
 $guiSrc = [IO.File]::ReadAllText((Join-Path $root 'Build-ThinClientStick.ps1'))
 $clickM = [regex]::Match($guiSrc, '(?s)\$btnBuild\.Add_Click\(\{(.*?)\r?\n    \}\)')

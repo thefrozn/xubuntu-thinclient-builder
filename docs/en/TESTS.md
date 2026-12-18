@@ -298,6 +298,38 @@ thin client hardware.
 
 !["ACHTUNG – DIESE PLATTE IST NICHT LEER" with the disk contents and a four-digit code](../bilder/test-loeschen-code.png)
 
+### Central folder, sync, backup (v0.7.0)
+
+- Windows 11 Pro, Windows PowerShell 5.1 and PowerShell 7, user **without** administrator rights. Two
+  "staff members" as two data folders on one PC, central folder locally and via the network share
+  `\\localhost\…` (SMB).
+- Sync: upload, fetch, change and delete arrive at the other side; syncing again changes nothing. The
+  same file changed or newly created on both sides: conflict, both versions are kept, and syncing
+  again does not overwrite anything either. Both resolutions (keep local, take central) checked.
+  Folder not reachable: message, nothing changed.
+- Lock: second attempt locked (message names the user), someone else's lock stays, an orphaned one
+  (30 min old) is taken over. **Two real processes at the same time** each increment a counter 25
+  times under the lock: result 50, nothing lost.
+- Vault merge with the real `keepassxc-cli`: only local or only central → copied; entries from both
+  sides arrive everywhere; a locked vault is not synced (message). Master password changed by A: A is
+  asked for the old one, after that the new one applies centrally; B (old password) is asked for the
+  new one, a wrong one is rejected, after that B has all entries and the new password.
+- Audit log `audit.log` with Windows user, computer and actions; no passwords in the central folder,
+  the audit log or the sync files. Automatic backups: of 36, the newest 30 are kept.
+- Backing up the data: short password rejected, file encrypted, wrong password → error; preview
+  (replaced / new / equal) is correct; restoring brings back the old state, later files stay, previous
+  state saved; a backup with `../` in a path is rejected.
+- Window started with an open conflict (Backup tab, see picture). Found and fixed in doing so: the
+  conflict list stopped with an error dialog.
+- `schnellstart.ps1` in Windows PowerShell 5.1 started from PowerShell 7 (module path inherited):
+  checksum and extraction work. The original error could not be reproduced on this PC; the fix sets
+  the module path like `Start.cmd` and no longer needs `Get-FileHash`.
+- **Not checked:** two real PCs on a real network drive of a server, slow or dropping network
+  connections during the sync, the dialogs (question at start/exit, password prompt during the sync,
+  restore preview) by a human.
+
+![ThinClientManager v0.7.0: Backup tab with a conflict (example data)](../bilder/manager-abgleich.png)
+
 ### Vault, inventory, import from stick (v0.6.0)
 
 - Windows 11 Pro, Windows PowerShell 5.1 and PowerShell 7, user **without** administrator rights, PC without

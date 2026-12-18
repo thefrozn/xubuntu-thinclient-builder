@@ -50,5 +50,22 @@ with the old password. If you have a real suspicion, also: reinstall the affecte
 The master password **cannot be recovered**. If it is lost, the keys in the vault are
 lost; you can then only reach the devices again after a reinstallation.
 
+## Central folder and backups
+
+- **Whoever can read the central folder has the vault** (encrypted) and the inventory (not encrypted:
+  device names, IPs, MAC addresses, hardware). Share it only with the staff members who manage thin
+  clients. Without the master password the vault cannot be read.
+- **After a change of the master password**, the central folder still holds up to 30 older backups
+  under `sicherungen\` whose vault opens with the **old** password. If the change was made because of a
+  suspicion (someone left the team): delete these backups as soon as all staff members have synced,
+  and think of copies in other backups (e.g. tape backup of the network drive). That is why the keys
+  should be replaced too (reinstallation), see above.
+- **`audit.log`** contains no passwords or keys, but Windows user names, computer names, device names
+  and times. Whoever may write to it can also change it; it is a tool for the team, not tamper-proof
+  evidence.
+- **Backing up the data (`.tcbak`)**: encrypted with its own password (PBKDF2-SHA256, 600,000
+  rounds, AES-256, HMAC). The vault inside stays protected by the master password as well; the
+  inventory is protected only by the backup password.
+
 Further security decisions (SSH with keys only, no root login, automatic
 security updates, checks that abort): [ARCHITECTURE.md](ARCHITECTURE.md).
