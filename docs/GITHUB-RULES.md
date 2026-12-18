@@ -167,6 +167,12 @@ Vom Auftraggeber am 2026-12-18 entschieden, sofern nicht anders angegeben.
 - **Marken-Logos in Raumfotos werden immer überdeckt** (Auftraggeber 2026-12-18: „logos immer überdecken, wichtig
   damit keine lizenz geschichten aufkommen“), auch kleine oder unscharfe. Die Bearbeitung steht in
   `docs/bilder/LIZENZEN.md`. Werkzeug: `tools/medien/New-Hauptbild.ps1` (Fotos zur Laufzeit mit fester SHA-256).
+- **Hauptbild ist immer animiert** (Auftraggeber 2026-12-18, Grundregel für jedes Release): Im Monitor des Raumfotos
+  läuft der Ablauf vom Einschalten bis zum Desktop, kein starres Bild. Windows- und Xubuntu-Logos im Bildschirm werden
+  verpixelt. Animiertes WebP plus JPG-Standbild für reduzierte Bewegung.
+- **Realistisches Gerät:** Das Raumfoto zeigt einen echten Thin-Client-Arbeitsplatz (normaler Monitor, kleines
+  Gerät oder alter Büro-PC), keinen iMac oder anderes Gerät, das niemand als Thin Client nutzt (Auftraggeber 2026-12-18).
+  Echtheit geht vor der Jahreszeit aus Regel 4, wenn kein passendes Foto der Jahreszeit frei verfügbar ist.
 - Bisher (bis v0.6.0): Hauptbild `docs/bilder/anmeldung.gif`, FreeRDP mit automatischer Anmeldung bis zum
   Windows-Desktop (Auftraggeber 2026-12-10: „mach das gif … neu mit auto rdp login“); Galerie mit
   `anmeldung-remmina.gif` (Remmina, Benutzer fest) und `installation.gif` (Ablauf in gut einer Minute,

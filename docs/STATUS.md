@@ -724,3 +724,8 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
   `docs/bilder/LIZENZEN.md` und THIRD_PARTY_NOTICES. Werkzeug `tools/medien/New-Hauptbild.ps1`. Regel „Logos immer
   überdecken“ in GITHUB-RULES (DE/EN). Bisherige Anmelde-Animation ins Handbuch (DE/EN) verschoben. Offen: Winter-Foto
   ohne Marken mit ≥ 40 % Bildschirmanteil fehlt noch (V1 hatte 38 %).
+  Hauptbild neu (2026-12-18, Auftraggeber: „realistische Thin-Client-Bilder“, „v2 nah“, „das gif laufen … vom boot bis
+  zum desktop“, „windows logos müssen weg … verpixeln“, Animation als Grundregel je Release): Foto CC0 „NComputing L300
+  thin client“, Logos an Monitor/Tastatur/Maus/Gerät überdeckt; im Monitor `anmeldung.gif` mit verpixelten Windows-
+  und Xubuntu-Logos. `hauptbild-v0.6.0.webp` (8,8 s) + Standbild `.jpg`; iMac-Bild ersetzt. Test-Readme prüft
+  „Hauptbild ist animiert“. Regeln (DE/EN) ergänzt.

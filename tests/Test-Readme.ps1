@@ -129,6 +129,9 @@ foreach ($L in $langs) {
         Check "$($f): Hauptbild mit Bild" ([bool]$img)
         Check "$($f): Hauptbild mit Alternativtext" ($alt.Trim().Length -ge 20) $alt
         $hero = @($still, $img) | Where-Object { $_ }
+        # Grundregel (Auftraggeber 2026-12-18): Hauptbild ist animiert, kein starres Bild
+        $imgInfo = if ($img -and (Test-Path -LiteralPath (Join-Path $root $img))) { Get-ImageInfo (Join-Path $root $img) } else { $null }
+        Check "$($f): Hauptbild ist animiert" ($null -ne $imgInfo -and [bool]$imgInfo.Anim) $img
         foreach ($b in $hero) {
             $bp = Join-Path $root $b
             if (-not (Test-Path -LiteralPath $bp)) { Check "$($f): Hauptbild vorhanden: $b" $false; continue }

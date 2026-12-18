@@ -2,19 +2,21 @@
 # Thin Clients perspektivisch in ein freies Raumfoto (CC0, Quelle in docs/bilder/LIZENZEN.md).
 # Marken-Logos im Foto werden immer überdeckt (Auftraggeber 2026-12-18).
 # Nur Werkzeug fürs Repo, nicht Teil des Produkts. Fotos werden zur Laufzeit geladen (feste SHA-256).
-# Aufruf: powershell -NoProfile -ExecutionPolicy Bypass -File tools\medien\New-Hauptbild.ps1 [-Ziel <Ordner>]
-param([string]$Ziel = (Join-Path $env:TEMP 'tc-hauptbild'))
+# Grundregel (Auftraggeber 2026-12-18): Das Hauptbild ist animiert; im Monitor läuft der Ablauf vom Einschalten bis
+# zum Desktop (docs/bilder/anmeldung.gif). Windows- und Xubuntu-Logos darin werden verpixelt.
+# Ergebnis: hauptbild-<Version>.webp (Animation), hauptbild-<Version>.jpg (Standbild), <Version>-pruefung.json.
+# Aufruf: powershell -NoProfile -ExecutionPolicy Bypass -File tools\medien\New-Hauptbild.ps1 [-Version v0.6.0] [-Ziel <Ordner>]
+param([string]$Version = 'v0.6.0', [string]$Ziel = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $cache = Join-Path $env:TEMP 'tc-medien-fotos'
+if (-not $Ziel) { $Ziel = Join-Path $root 'docs\bilder' }
 New-Item -ItemType Directory -Force $cache, $Ziel | Out-Null
 
 $fotos = @{
-    winter = @{ url = 'https://upload.wikimedia.org/wikipedia/commons/d/d6/Winter_Workspace_%28Unsplash%29.jpg'
-                sha = 'B3C21E13062B997B705049453EE7573731D8CF67F00BAD78D716C8849F41D31C'; datei = 'winter-workspace.jpg' }
-    buero  = @{ url = 'https://upload.wikimedia.org/wikipedia/commons/6/60/Clean_minimalist_office_%28Unsplash%29.jpg'
-                sha = '6176A837548DF41474E4286FCE22BF3D0B891D6A9D1E2B83574FC6C8A612262F'; datei = 'clean-office.jpg' }
+    thinclient = @{ url = 'https://upload.wikimedia.org/wikipedia/commons/1/11/NComputingThinClient.jpg'
+                sha = 'C2FA1CD57F96C1262E8B9F5313C4681F895F19BA5791F9BD464107D21A7E2DCC'; datei = 'ncomputing-thinclient.jpg' }
 }
 
 function Get-Sha256([string]$p) {
@@ -82,6 +84,14 @@ public static class TcWarp {
         System.Runtime.InteropServices.Marshal.Copy(db, 0, dd.Scan0, db.Length);
         dst.UnlockBits(dd); src.UnlockBits(sd);
     }
+    // Deckt einen Bereich mit einer festen Farbe ab, weich ausgeblendet (für Logos auf glatten Flächen).
+    public static void Fill(Bitmap b, int cx, int cy, int rad, int r, int g, int bl) {
+        for (int y=cy-rad; y<=cy+rad; y++) for (int x=cx-rad; x<=cx+rad; x++) {
+            double dist=Math.Sqrt((x-cx)*(x-cx)+(y-cy)*(y-cy))/rad; if (dist>=1) continue;
+            double w = dist<0.6 ? 1 : (1-dist)/0.4; Color o=b.GetPixel(x,y);
+            b.SetPixel(x,y,Color.FromArgb((int)(o.R*(1-w)+r*w),(int)(o.G*(1-w)+g*w),(int)(o.B*(1-w)+bl*w)));
+        }
+    }
     // Überdeckt einen Bereich (Logo) mit dem Inhalt eines Nachbarbereichs, weich ausgeblendet (Stempel).
     public static void Cover(Bitmap b, int cx, int cy, int rad, int ox, int oy) {
         BitmapData d = b.LockBits(new Rectangle(0,0,b.Width,b.Height), ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
@@ -110,57 +120,107 @@ function Get-Luma([Drawing.Bitmap]$b) {
 }
 function Get-Len($q, $i, $j) { [math]::Sqrt([math]::Pow($q[2 * $j] - $q[2 * $i], 2) + [math]::Pow($q[2 * $j + 1] - $q[2 * $i + 1], 2)) }
 
-# Screenshot: Windows-Anmeldung über den Thin Client (docs/bilder/anmeldung.png ohne Untertitel, 16:9-Ausschnitt)
-$shotPfad = Join-Path $root 'docs\bilder\anmeldung.png'
-$roh = New-Object Drawing.Bitmap $shotPfad
-# VM-Bild (800x500, 16:10) mittig auf schwarzem 16:9-Grund, damit nichts verzerrt wird
-$shot = New-Object Drawing.Bitmap 889, 500, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
-$gs = [Drawing.Graphics]::FromImage($shot); $gs.Clear([Drawing.Color]::Black)
-$gs.DrawImage($roh, (New-Object Drawing.Rectangle 44, 0, 800, 500), (New-Object Drawing.Rectangle 80, 0, 800, 500), 'Pixel'); $gs.Dispose(); $roh.Dispose()
-$sr = New-Object Drawing.Rectangle 0, 0, 889, 500
-$schriftQuelle = 15   # kleinste Schrift im Screenshot („Willkommen“), Pixel bei 500 px Höhe
-
-$varianten = @(
-    @{ name = 'v1-winter'; foto = 'winter'; quad = @(2668, 512, 4015, 832, 3830, 2465, 2540, 1745)
-       crop = @(1290, 352, 3825, 2152); logos = @(, @(3045, 2285, 115, 230, 131)); hell = 0.92 }
-    @{ name = 'v2-buero'; foto = 'buero'; quad = @(5740, 2662, 7690, 2662, 7690, 3759, 5740, 3759)
-       crop = @(4380, 2480, 3420, 1924); logos = @(, @(6687, 3884, 95, -230, 0)); hell = 0.95 }
-    @{ name = 'v3-buero-nah'; foto = 'buero'; quad = @(5740, 2662, 7690, 2662, 7690, 3759, 5740, 3759)
-       crop = @(4900, 2490, 2900, 1631); logos = @(, @(6687, 3884, 95, -230, 0)); hell = 0.95 }
-)
-
-$ergebnis = @()
-foreach ($v in $varianten) {
-    $foto = New-Object Drawing.Bitmap (Get-Foto $fotos[$v.foto])
-    $bild = $foto.Clone((New-Object Drawing.Rectangle 0, 0, $foto.Width, $foto.Height), [Drawing.Imaging.PixelFormat]::Format24bppRgb); $foto.Dispose()
-    foreach ($l in $v.logos) { [TcWarp]::Cover($bild, $l[0], $l[1], $l[2], $l[3], $l[4]) }
-    $q = [double[]]$v.quad
-    [TcWarp]::Warp($bild, $shot, $sr, $q, $v.hell)
-    $c = $v.crop
-    $out = New-Object Drawing.Bitmap 1600, 900
-    $g = [Drawing.Graphics]::FromImage($out); $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-    $g.DrawImage($bild, (New-Object Drawing.Rectangle 0, 0, 1600, 900), (New-Object Drawing.Rectangle $c[0], $c[1], $c[2], $c[3]), 'Pixel'); $g.Dispose()
-    $skal = 1600 / $c[2]
-    $jpg = Join-Path $Ziel "$($v.name).jpg"
-    $qual = 88; do { Save-Jpg $out $jpg $qual; $qual -= 4 } while ((Get-Item $jpg).Length -gt 400KB -and $qual -gt 50)
-    # Prüfwerte
-    $xs = @($q[0], $q[2], $q[4], $q[6]); $breite = (($xs | Measure-Object -Maximum).Maximum - ($xs | Measure-Object -Minimum).Minimum) * $skal
-    $links = Get-Len $q 0 3; $rechts = Get-Len $q 1 2
-    $hoeheMax = [math]::Max($links, $rechts); $schrift = $schriftQuelle * ($hoeheMax / 500) * $skal
-    $oben = Get-Len $q 0 1; $unten = Get-Len $q 3 2
-    $verzerr = if ($v.foto -eq 'buero') { [math]::Abs(($oben / $links) / (889 / 500) - 1) } else { $null }
-    $ergebnis += [ordered]@{
-        variante = $v.name; foto = $fotos[$v.foto].url; groesse = '1600x900'; seitenverhaeltnis = '16:9'
-        jpg_kb = [math]::Round((Get-Item $jpg).Length / 1KB); jpg_qualitaet = $qual + 4
-        produkt_anteil_breite = [math]::Round($breite / 1600, 3); foto_vergroesserung = [math]::Round($skal, 3)
-        kleinste_schrift_anteil_hoehe = [math]::Round($schrift / 900, 4); helligkeit_mittel = Get-Luma $out
-        verzerrung = if ($null -ne $verzerr) { [math]::Round($verzerr, 4) } else { 'perspektivisch, Ecken von Hand gesetzt' }
-        logos_ueberdeckt = $v.logos.Count
-    }
-    $out.Dispose(); $bild.Dispose()
-    Write-Host "$($v.name): $jpg"
+# libwebp (BSD, Google) für die WebP-Animation; gleiche Quelle und Prüfsumme wie New-Galerie.ps1
+function Get-Libwebp {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) 'tc-medien-libwebp-1.6.0'
+    $exe = Join-Path $dir 'libwebp-1.6.0-windows-x64\bin\img2webp.exe'
+    if (Test-Path $exe) { return Split-Path $exe }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $zip = Join-Path $dir 'libwebp.zip'
+    [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+    Invoke-WebRequest 'https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0-windows-x64.zip' -OutFile $zip -UseBasicParsing
+    if ((Get-Sha256 $zip) -ne '48886F506B21F62E4661F0F4CBFCA19800897C385128E8902542D29A950C93F1') { Remove-Item $zip -Force; throw 'libwebp: Prüfsumme falsch' }
+    Expand-Archive $zip $dir -Force
+    Split-Path $exe
 }
-$shot.Dispose()
-$json = Join-Path $Ziel 'pruefung.json'
-[IO.File]::WriteAllText($json, ($ergebnis | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
-Write-Host "Prüfwerte: $json"
+
+# Verpixelt ein Rechteck (Logos im Bildschirminhalt), Blockgröße in Pixeln
+function Set-Pixelated([Drawing.Bitmap]$b, [int]$x0, [int]$y0, [int]$w, [int]$h, [int]$blk) {
+    for ($by = $y0; $by -lt $y0 + $h; $by += $blk) { for ($bx = $x0; $bx -lt $x0 + $w; $bx += $blk) {
+        $r = 0; $g = 0; $bl = 0; $n = 0
+        for ($y = $by; $y -lt [math]::Min($by + $blk, $y0 + $h); $y++) { for ($x = $bx; $x -lt [math]::Min($bx + $blk, $x0 + $w); $x++) { $c = $b.GetPixel($x, $y); $r += $c.R; $g += $c.G; $bl += $c.B; $n++ } }
+        $col = [Drawing.Color]::FromArgb([int]($r / $n), [int]($g / $n), [int]($bl / $n))
+        for ($y = $by; $y -lt [math]::Min($by + $blk, $y0 + $h); $y++) { for ($x = $bx; $x -lt [math]::Min($bx + $blk, $x0 + $w); $x++) { $b.SetPixel($x, $y, $col) } }
+    } }
+}
+
+# Bildschirminhalt: Einzelbilder aus docs/bilder/anmeldung.gif (960x540, VM-Bild 800x500 bei x=80, darunter Untertitel)
+$gif = [Drawing.Image]::FromFile((Join-Path $root 'docs\bilder\anmeldung.gif'))
+$fd = New-Object Drawing.Imaging.FrameDimension $gif.FrameDimensionsList[0]
+$anzahl = $gif.GetFrameCount($fd); $delays = $gif.GetPropertyItem(0x5100).Value
+# Logos im VM-Bild (Koordinaten im 960x540-Bild): Xubuntu-Schriftzug beim Start, Windows-Taskleiste (Start, Edge, Store, Outlook), Widget
+$pixel = @(@(400, 226, 160, 48, 8), @(322, 471, 318, 28, 28), @(86, 471, 32, 28, 28))   # x, y, Breite, Höhe, Blockgröße
+$frames = @()
+for ($i = 0; $i -lt $anzahl; $i++) {
+    $gif.SelectActiveFrame($fd, $i) | Out-Null
+    $f = New-Object Drawing.Bitmap 960, 540, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $gg = [Drawing.Graphics]::FromImage($f); $gg.DrawImage($gif, 0, 0, 960, 540); $gg.Dispose()
+    foreach ($r in $pixel) { Set-Pixelated $f $r[0] $r[1] $r[2] $r[3] $r[4] }
+    # VM-Bild (16:10) mittig auf schwarzem 16:9-Grund, damit nichts verzerrt wird
+    $s = New-Object Drawing.Bitmap 889, 500, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $gs = [Drawing.Graphics]::FromImage($s); $gs.Clear([Drawing.Color]::Black)
+    $gs.DrawImage($f, (New-Object Drawing.Rectangle 44, 0, 800, 500), (New-Object Drawing.Rectangle 80, 0, 800, 500), 'Pixel'); $gs.Dispose(); $f.Dispose()
+    $frames += @{ bild = $s; ms = [math]::Max(40, [BitConverter]::ToInt32($delays, 4 * $i) * 10) }
+}
+$gif.Dispose()
+$standbildIndex = 4      # „Willkommen, Max Muster“: größte Schrift, für reduzierte Bewegung und als JPG
+$schriftQuelle = 15      # kleinste Schrift im Standbild („Willkommen“), Pixel bei 500 px Höhe
+
+# Raumfoto: Thin-Client-Arbeitsplatz (CC0), Ausschnitt nah am Monitor; Logos von Monitor, Tastatur, Maus und Gerät überdeckt
+$tx = 0..8 | ForEach-Object { , @((905 + 30 * $_), 1941, 30, 300, 0) }
+$v = @{ foto = 'thinclient'; quad = @(865, 311, 3581, 311, 3559, 1841, 886, 1841); crop = @(360, 150, 3800, 2138); hell = 0.95
+    logos = @(, @(2219, 1915, 100, -270, 0)) + $tx + @(, @(2305, 2400, 42, 150, 0)) + @(, @(4630, 2685, 45, 0, 55))
+    fuell = @(0..5 | ForEach-Object { , @((3620 + 44 * $_), 2165, 58, 8, 5, 3) }) + @(0..9 | ForEach-Object { , @((3625 + 28 * $_), 2244, 26, 8, 5, 3) }) + @(0..4 | ForEach-Object { , @((4025 + 33 * $_), (2322 - 14 * $_), 36, 10, 8, 6) }) }
+$foto = New-Object Drawing.Bitmap (Get-Foto $fotos[$v.foto])
+$basis = $foto.Clone((New-Object Drawing.Rectangle 0, 0, $foto.Width, $foto.Height), [Drawing.Imaging.PixelFormat]::Format24bppRgb); $foto.Dispose()
+foreach ($l in $v.logos) { [TcWarp]::Cover($basis, $l[0], $l[1], $l[2], $l[3], $l[4]) }
+foreach ($l in $v.fuell) { [TcWarp]::Fill($basis, $l[0], $l[1], $l[2], $l[3], $l[4], $l[5]) }
+# Nur den Ausschnitt weiterverarbeiten (schneller); Viereck in Ausschnitt-Koordinaten
+$c = $v.crop
+$aus = $basis.Clone((New-Object Drawing.Rectangle $c[0], $c[1], $c[2], $c[3]), [Drawing.Imaging.PixelFormat]::Format24bppRgb); $basis.Dispose()
+$q = [double[]]@(for ($k = 0; $k -lt 8; $k++) { $v.quad[$k] - $(if ($k % 2) { $c[1] } else { $c[0] }) })
+$sr = New-Object Drawing.Rectangle 0, 0, 889, 500
+$tmp = Join-Path $env:TEMP ('tc-hauptbild-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $tmp | Out-Null
+$skal = 1600 / $c[2]; $webpArgs = @('-loop', '0', '-lossy', '-q', '80', '-m', '6')
+try {
+    for ($i = 0; $i -lt $frames.Count; $i++) {
+        $b = $aus.Clone((New-Object Drawing.Rectangle 0, 0, $aus.Width, $aus.Height), [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        [TcWarp]::Warp($b, $frames[$i].bild, $sr, $q, $v.hell)
+        $out = New-Object Drawing.Bitmap 1600, 900
+        $g = [Drawing.Graphics]::FromImage($out); $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+        $g.DrawImage($b, 0, 0, 1600, 900); $g.Dispose(); $b.Dispose()
+        $png = Join-Path $tmp ('f{0:D2}.png' -f $i); $out.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        $webpArgs += @('-d', "$($frames[$i].ms)", $png)
+        if ($i -eq $standbildIndex) {
+            $jpg = Join-Path $Ziel "hauptbild-$Version.jpg"
+            $qual = 88; do { Save-Jpg $out $jpg $qual; $qual -= 4 } while ((Get-Item $jpg).Length -gt 400KB -and $qual -gt 50)
+            $hell = Get-Luma $out
+        }
+        $out.Dispose()
+    }
+    $webp = Join-Path $Ziel "hauptbild-$Version.webp"
+    # img2webp schreibt seine Meldungen nach stderr; das ist kein Fehler (PS 5.1 würde es sonst als Fehler werten)
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & (Join-Path (Get-Libwebp) 'img2webp.exe') @webpArgs -o $webp 2>$null
+    $ErrorActionPreference = $alt
+    if ($LASTEXITCODE) { throw 'img2webp fehlgeschlagen' }
+} finally { Remove-Item -Recurse -Force $tmp; $aus.Dispose(); foreach ($f in $frames) { $f.bild.Dispose() } }
+
+# Prüfwerte
+$xs = @($v.quad[0], $v.quad[2], $v.quad[4], $v.quad[6]); $breite = (($xs | Measure-Object -Maximum).Maximum - ($xs | Measure-Object -Minimum).Minimum) * $skal
+$links = Get-Len $v.quad 0 3; $oben = Get-Len $v.quad 0 1
+$ergebnis = [ordered]@{
+    version = $Version; erzeugt = (Get-Date -Format 'yyyy-MM-dd'); foto = $fotos[$v.foto].url
+    bildschirminhalt = 'docs/bilder/anmeldung.gif (Einschalten bis Desktop), Windows- und Xubuntu-Logos verpixelt'
+    groesse = '1600x900'; seitenverhaeltnis = '16:9'
+    jpg_kb = [math]::Round((Get-Item $jpg).Length / 1KB); webp_kb = [math]::Round((Get-Item $webp).Length / 1KB)
+    loop_sekunden = [math]::Round((($frames | ForEach-Object { $_.ms }) | Measure-Object -Sum).Sum / 1000, 2)
+    loop_nahtlos = 'Ende (Desktop) und Anfang (Start) sind eigene Szenen, kein Sprung innerhalb einer Szene'
+    produkt_anteil_breite = [math]::Round($breite / 1600, 3); foto_vergroesserung = [math]::Round($skal, 3)
+    kleinste_schrift_anteil_hoehe = [math]::Round($schriftQuelle * ($links / 500) * $skal / 900, 4); helligkeit_mittel_standbild = $hell
+    verzerrung = [math]::Round([math]::Abs(($oben / $links) / (889 / 500) - 1), 4)
+    logos_ueberdeckt = $v.logos.Count + $v.fuell.Count; logos_verpixelt = $pixel.Count
+}
+$json = Join-Path $Ziel "$Version-pruefung.json"
+[IO.File]::WriteAllText($json, ($ergebnis | ConvertTo-Json) + "`n", (New-Object Text.UTF8Encoding($false)))
+Write-Host "Hauptbild: $webp, Standbild: $jpg, Prüfwerte: $json"

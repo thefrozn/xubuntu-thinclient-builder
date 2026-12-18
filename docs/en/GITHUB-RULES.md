@@ -167,6 +167,12 @@ Decided by the project owner on 2026-12-18 unless stated otherwise.
 - **Brand logos in room photos are always covered** (project owner 2026-12-18: "always cover logos, important so
   that no licence issues come up"), even small or blurred ones. The edit is noted in `docs/bilder/LIZENZEN.md`.
   Tool: `tools/medien/New-Hauptbild.ps1` (photos loaded at run time with a fixed SHA-256).
+- **The main image is always animated** (project owner 2026-12-18, basic rule for every release): the monitor in the
+  room photo plays the flow from switching on to the desktop, not a static picture. Windows and Xubuntu logos on the
+  screen are pixelated. Animated WebP plus a JPG still for reduced motion.
+- **Realistic device:** the room photo shows a real thin client workstation (ordinary monitor, small device or old
+  office PC), not an iMac or another device nobody uses as a thin client (project owner 2026-12-18). Authenticity
+  comes before the season from rule 4 when no free photo of that season fits.
 - Until v0.6.0: main image `docs/bilder/anmeldung.gif`, FreeRDP with automatic logon up to the Windows desktop
   (project owner 2026-12-10); gallery with `anmeldung-remmina.gif` (Remmina, fixed user) and `installation.gif`
   (the whole setup in about one minute, project owner 2026-12-11; also in INSTALLATION.md).
