@@ -37,8 +37,10 @@ Release-ZIP (gebaut von `tools/New-ReleaseZip.ps1`):
 ThinClientManager/Start.cmd      ASCII/CRLF; AllSigned-Prüfung, Unblock-File nur in app\, startet
                                  app\ThinClientManager.ps1 (-STA, Fenster ohne Konsole)
 ThinClientManager/app/           Programm = Repo-Inhalt (ohne tests/ und interne Doku)
-ThinClientManager/tools/         zur Laufzeit geladen: Xubuntu-ISO, GRUB, VNC-Viewer (feste SHA-256)
-ThinClientManager/data/          connections.json, cisco\, logs\ (ab v0.6.0 clients\, Tresor)
+ThinClientManager/tools/         zur Laufzeit geladen: Xubuntu-ISO, GRUB, VNC-Viewer, KeePassXC, ggf. OpenSSH
+                                 (feste SHA-256)
+ThinClientManager/data/          connections.json, cisco\, logs\, clients\ (Inventar), clients-archiv\,
+                                 tresor.kdbx (ab v0.6.0)
 ThinClientManager/settings.json  SyncPath (zentraler Ordner), CheckUpdatesOnStart
 ```
 
@@ -77,8 +79,47 @@ ThinClientManager/settings.json  SyncPath (zentraler Ordner), CheckUpdatesOnStar
   suchen“) lädt die ZIP, prüft die SHA-256 aus der GitHub-API (Pflicht) und entpackt. `Install-TcmApp`
   kopiert nach `app.neu`, prüft die Version, benennt `app` → `app.alt` und `app.neu` → `app` um,
   ersetzt `Start.cmd` und löscht `app.alt`. `data\`, `tools\`, `settings.json` bleiben. Danach Neustart.
-- **Thin Clients:** Phase 1 liest die `reports\` aller angeschlossenen Sticks (`Get-TcClients` der
-  Übersicht). Erreichbarkeit (`Test-TcReach`, 1,5 s) und Aktionen (`Start-TcRunner`) nur auf Knopfdruck.
+- **Thin Clients:** Liste = Inventar (`data\clients\`) plus Reports angeschlossener Sticks, die noch
+  nicht übernommen sind (`Get-TcClients` der Übersicht). Erreichbarkeit (`Test-TcReach`, 1,5 s) und
+  Aktionen (`Start-TcRunner`) nur auf Knopfdruck.
+
+### Tresor, Inventar, Import (ab v0.6.0)
+
+- **Werkzeuge:** `$script:TcmTools` (Name, Version, URL, SHA-256, Zielordner). `Get-TcmTool` lädt über
+  `Save-TcRelease` (dieselbe Prüfsummen-Logik wie die Updates) nach `tools\<name>-<version>\`.
+  KeePassXC 2.8.0 braucht die Visual-C++-Laufzeit: `Add-TcmVcRuntime` sucht in `vc_redist.x64.exe` die
+  eingebetteten CAB-Archive (Signatur `MSCF`), entpackt sie mit `expand.exe` (auch verschachtelt) und
+  legt die `*_amd64`-DLLs neben `keepassxc-cli.exe`, nur bei gültiger Microsoft-Signatur. SSH:
+  `ssh.exe` aus Windows, sonst Win32-OpenSSH (`Get-TcmSshDir`).
+- **Tresor:** `data\tresor.kdbx`, nur Master-Passwort. `Invoke-TcmKpx` startet `keepassxc-cli` mit
+  umgeleiteter Standardeingabe; Geheimnisse (SecureString) gehen zeilenweise als UTF-8 über stdin, nie
+  als Argument. Das Master-Passwort liegt als SecureString in `$script:TcmVault` (nur im Speicher).
+  Aufbau: `ThinClients/<gerät>` (Benutzer `admin`, Passwort falls eingetragen, Notizen = Fingerprints,
+  Anhänge `admin_ed25519` und `known_hosts`), `ThinClients/<gerät> (user)`, `Verbindungen/<name>`
+  (`/` → `_`). Anhänge werden über eine Datei im privaten Temp-Ordner exportiert, nicht über stdout:
+  Windows würde dort LF in CRLF ändern. Master-Passwort ändern: `db-edit -p` (aktuelles, neues,
+  neues), danach Gegenprobe.
+- **Inventar:** `data\clients\<gerät>.json` (`Format = 1`: Hostname, IP, MAC, NIC, Hardware, OS,
+  Bootmodus, Version, Build, InstalledAt, Result, Options, Fingerprints, KeyInVault, KeyFingerprint,
+  Imported, Status, LastCheck, LastLogs) und `data\clients\<gerät>\` mit Report, Status, Logs,
+  `known_hosts`, öffentlichem Schlüssel. `Save-TcmInventory` lehnt Felder mit „Password“/„PrivateKey“ ab.
+- **Import** (`Find-TcmNewReports`, `Import-TcmReport`): neu = privater Schlüssel auf dem Stick oder
+  Report neuer als das Inventar. Ablauf: Report lesen → Abgleich (gleicher Name mit anderer MAC oder
+  älterer Report → Abbruch) → bei Neuinstallation alter Stand nach `clients-archiv\` → Dateien und JSON
+  ins Inventar → Fingerprint des Stick-Schlüssels gegen den Report (`Get-TcmKeyFingerprint` liest den
+  öffentlichen Teil aus dem OpenSSH-Format, Ergebnis wie `ssh-keygen -l`) → Eintrag und Anhänge in den
+  Tresor → Anhang zurückexportieren, SHA-256 und Fingerprint vergleichen → erst dann
+  `Remove-TcmSecretFile` (Zufallsdaten, WriteThrough, löschen) für `admin_ed25519` und `connect.cmd`,
+  `UEBERNOMMEN.txt` anlegen. Jeder Fehler vorher: nichts gelöscht. Der Report-Ordner bleibt, damit der
+  Stick den Gerätenamen nicht erneut vergibt.
+- **Neue Sticks erkennen:** Ein Timer (3 s) vergleicht die Laufwerksliste; ändert sie sich, wird
+  `Find-TcmNewReports` aufgerufen und einmal gefragt (eine abgelehnte Auswahl wird nicht erneut angeboten).
+- **SSH aus dem Tresor:** `New-TcmKeyDir` → `%TEMP%\tc-key-<guid>\<gerät>\` (ACL nur Benutzer) mit
+  Schlüssel und `known_hosts`. Fenster: `Start-TcRunner -RemoveDir`; die Übersicht löscht den Ordner am
+  Ende, der Manager zusätzlich, sobald der Prozess beendet ist (Timer, beim Schließen, beim nächsten
+  Start Reste älter als 12 h). Status/Logs: `Invoke-TcmSsh` (BatchMode, ConnectTimeout 5 s,
+  StrictHostKeyChecking, HostKeyAlias = Gerätename, Gesamtzeit 40/90 s, keine Wiederholung) mit einem
+  Skript ohne sudo; Ausgabe `TCSTAT name=wert` → `Status` mit Zeitstempel. Fehlschlag → nur `LastCheck`.
 
 ## Stick-Layout (MBR, seit v0.2.0; vorher GPT)
 

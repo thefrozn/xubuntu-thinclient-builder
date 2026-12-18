@@ -289,6 +289,29 @@ ist v0.3.2 noch nicht getestet.
 
 ![„ACHTUNG – DIESE PLATTE IST NICHT LEER“ mit Inhalt der Platte und vierstelligem Code](bilder/test-loeschen-code.png)
 
+### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
+
+- Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte, PC ohne
+  installierte Visual-C++-Laufzeit.
+- KeePassXC 2.8.0 von GitHub geladen, Prüfsumme geprüft, Laufzeit-DLLs aus dem beiliegenden
+  Microsoft-Paket entpackt (Signatur geprüft); `keepassxc-cli` läuft danach ohne Installation.
+- Tresor in einem Pfad mit Leerzeichen angelegt, Master-Passwort mit Umlauten und Leerzeichen.
+  Während aller Tresor-Aufrufe die Prozessliste mitgelesen: das Master-Passwort steht in keiner
+  Kommandozeile, in keiner Datei unter `data\` und `%TEMP%` und nicht im Log.
+- Übernahme von Kopien echter Reports dreier Test-VMs: Schlüssel im Tresor byte-gleich, Fingerprint
+  wie `ssh-keygen -l`, danach auf der Kopie gelöscht, `UEBERNOMMEN.txt` geschrieben.
+- Fehlerfälle (automatisch): Tresor gesperrt, beschädigtes Zurücklesen, Schlüssel passt nicht zum
+  Report, gleicher Name mit anderer MAC, älterer Report. Jedes Mal blieb der Stick unverändert.
+- Gegen eine laufende Test-VM: **Status abfragen** (8 s, alle Felder gefüllt) und **Logs holen**
+  (1 s). Ausgeschaltetes Gerät bzw. Adresse ohne Gerät: Meldung nach 6–7 s, letzter Stand bleibt.
+  Danach kein `tc-key-`-Ordner mehr im Temp-Ordner.
+- Master-Passwort geändert: das alte öffnet nicht mehr, das neue schon, Schlüssel weiter lesbar.
+- **Nicht geprüft:** das interaktive SSH-Fenster mit Schlüssel aus dem Tresor von Hand (nur
+  automatisch nachgebildet), die Fenster zum Entsperren durch einen Menschen, Win32-OpenSSH auf einem
+  PC ohne eingebautes SSH.
+
+![ThinClientManager v0.6.0: Inventar mit Beispielgeräten und Tresor-Einstellungen](bilder/manager-tresor.png)
+
 ### ThinClientManager am Windows-PC (v0.5.0)
 
 - Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte.

@@ -2,6 +2,31 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.6.0 (2026-12-18)
+
+Zweite Stufe des Verwaltungstools (nächste: v0.7.0 zentraler Abgleich und Sicherung).
+
+- **Neu: Tresor.** Private SSH-Schlüssel der Thin Clients und Passwörter liegen in einer
+  KeePassXC-Datei (`data\tresor.kdbx`) mit Master-Passwort. Das Master-Passwort steht nur im
+  Arbeitsspeicher und geht nie auf Platte, ins Log oder auf die Kommandozeile (automatisch geprüft).
+  KeePassXC 2.8.0 wird beim ersten Bedarf mit fester Prüfsumme geladen. **Master-Passwort ändern**
+  unter Einstellungen.
+- **Neu: Inventar.** Je Thin Client eine Datei `data\clients\<gerät>.json` mit Hardware, IP, MAC,
+  Version, Optionen, Bootmodus und letztem Status; Report und Logs daneben. Keine Datenbank.
+- **Neu: Vom Stick übernehmen.** Steckt ein Stick mit neuen Reports, bietet der ThinClientManager an,
+  sie ins Inventar und den Schlüssel in den Tresor zu übernehmen. Erst wenn der Schlüssel aus dem
+  Tresor zurückgelesen und geprüft ist, wird er auf dem Stick überschrieben und gelöscht (auf Flash
+  ohne Garantie, siehe Sicherheit). Bei jedem Fehler bleibt der Stick unverändert.
+- **Reiter Thin Clients:** Verbinden mit dem Schlüssel aus dem Tresor (eigener Temp-Ordner, danach
+  gelöscht), **Status abfragen** (Laufzeit, Version, offene Updates, Platte, Nur-Lesen, Terminal-Sperre,
+  Cisco, Fernwartung, letzter Start) und **Logs holen**, alles nur auf Knopfdruck mit kurzem Timeout.
+  Nicht erreichbar: kurze Meldung, der letzte Stand mit Datum bleibt. **Passwörter …** speichert
+  `admin`-/`user`-Passwort eines Geräts im Tresor.
+- **Verbindungen:** Das Windows-Passwort der automatischen Anmeldung kann im Tresor stehen und wird
+  beim Stick-Bau vorbelegt.
+- Getestet gegen eine Test-VM: Status und Logs. Nicht am Gerät getestet: das SSH-Fenster mit Schlüssel
+  aus dem Tresor (nur automatisch nachgebildet) und Win32-OpenSSH auf einem PC ohne eingebautes SSH.
+
 ## v0.5.0 (2026-12-18)
 
 Erste Stufe des Verwaltungstools (weitere Stufen: v0.6.0 Tresor, Inventar, Import vom Stick; v0.7.0

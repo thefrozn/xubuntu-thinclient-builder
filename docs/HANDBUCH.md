@@ -56,8 +56,8 @@ Registry, zum Starten keine Adminrechte.
    |---|---|
    | `Start.cmd` | Start per Doppelklick |
    | `app\` | das Programm (wird bei einer neuen Version ersetzt) |
-   | `tools\` | zur Laufzeit geladene Werkzeuge, z. B. der VNC-Viewer, und das Xubuntu-Abbild |
-   | `data\` | deine Daten: Verbindungen, Cisco-Dateien, Logs. **Mitsichern.** |
+   | `tools\` | zur Laufzeit geladene Werkzeuge (VNC-Viewer, KeePassXC, ggf. OpenSSH) und das Xubuntu-Abbild |
+   | `data\` | deine Daten: Verbindungen, Cisco-Dateien, Inventar (`clients\`), Tresor (`tresor.kdbx`), Logs. **Mitsichern.** |
    | `settings.json` | Einstellungen, z. B. der zentrale Ordner |
 
 2. Den Ordner dorthin legen, wo du ihn brauchst: auf den PC, einen USB-Stick oder ein Netzlaufwerk
@@ -75,9 +75,10 @@ Registry, zum Starten keine Adminrechte.
 4. **Vom Stick übernehmen …** liest die Verbindungen aller angeschlossenen Sticks ein. Schon
    vorhandene werden übersprungen.
 
-Passwörter werden hier **nie** gespeichert. Bei **automatischer Anmeldung** fragt erst das Fenster
-zum Stick-Bau nach dem Windows-Passwort; es landet dann auf dem Stick und den Geräten (siehe
-[Sicherheit](SICHERHEIT.md)).
+In `connections.json` stehen **nie** Passwörter. Bei **automatischer Anmeldung** kannst du das
+Windows-Passwort im Feld **Windows-Passwort** eintragen; es kommt nur in den [Tresor](#tresor).
+Beim Stick-Bau wird es von dort vorbelegt. Ohne Eintrag fragt das Fenster zum Stick-Bau danach. Auf
+dem Stick und den Geräten liegt es dann lesbar (siehe [Sicherheit](SICHERHEIT.md)).
 
 **Reiter Sticks:** oben **Neuen Stick bauen …**, darunter dieselben Knöpfe wie in
 [Stick verwalten](#stick-verwalten).
@@ -89,18 +90,71 @@ zum Stick-Bau nach dem Windows-Passwort; es landet dann auf dem Stick und den Ge
    bestätigen, Passwörter für `admin` und `user` eintragen, **Stick erstellen**.
 4. **Windows fragt jetzt nach Adminrechten:** **Ja**. Nur dieser Schritt läuft mit Adminrechten.
 
-**Reiter Thin Clients:** alle Geräte aus den `reports\`-Ordnern der angeschlossenen Sticks, mit Suche.
-Nichts wird im Hintergrund abgefragt.
+**Reiter Thin Clients:** alle Geräte aus dem Inventar (Quelle „Inventar“) und von angeschlossenen
+Sticks („Stick (neu)“ = noch nicht übernommen), mit Suche. Nichts wird im Hintergrund abgefragt.
 
+- **Vom Stick übernehmen …** holt neue Reports ins Inventar, siehe [Vom Stick übernehmen](#vom-stick-übernehmen).
 - **Erreichbarkeit prüfen** testet den SSH-Port aller Geräte einmal kurz.
 - **SSH als admin**, **Updates**, **Nur-Lesen-Modus**, **RDP-Einstellungen**, **Bildschirm
   (Fernwartung)** öffnen dieselben Fenster wie die Knöpfe der [Übersicht](#übersicht-aller-thin-clients).
-  Vorher wird das Gerät kurz geprüft; ist es nicht erreichbar (z. B. weil du in einem anderen Netz
-  bist), kommt eine Meldung mit dem Datum des letzten Reports.
-- **Report öffnen** zeigt `report.txt`.
+  Bei Geräten aus dem Inventar kommt der Schlüssel aus dem Tresor (in einen eigenen Temp-Ordner,
+  danach gelöscht). Vorher wird das Gerät kurz geprüft; ist es nicht erreichbar (z. B. weil du in
+  einem anderen Netz bist), kommt eine Meldung mit dem letzten bekannten Stand.
+- **Status abfragen** (nur Inventar): Laufzeit, letzter Start, System, offene Updates, Platte,
+  Nur-Lesen-Modus, Terminal-Sperre, Cisco, Fernwartung. Das Ergebnis steht mit Datum im Inventar und
+  unten im Fenster. Nicht erreichbar: Meldung nach wenigen Sekunden, der letzte Stand bleibt.
+- **Logs holen** (nur Inventar): Systemjournal, Update-Verlauf, Plattenplatz als
+  `data\clients\<gerät>\logs-<zeit>.txt`.
+- **Report öffnen**, **Ordner öffnen**.
+- **Passwörter …**: `admin`- und `user`-Passwort des Geräts im Tresor eintragen, wenn du sie kennst.
+  Das ändert nichts am Gerät. **admin-Passwort kopieren** legt es für 30 Sekunden in die
+  Zwischenablage (z. B. für `sudo` im SSH-Fenster).
 
 **Reiter Backup:** Stick sichern und Sicherung zurückspielen (wie in „Stick verwalten“). Den Ordner
 `data` bitte selbst mitsichern; eine eigene Sicherung dafür kommt mit v0.7.0.
+
+### Tresor
+
+Ab v0.6.0 liegen die privaten SSH-Schlüssel der Thin Clients und Passwörter in einem **Tresor**: der
+KeePassXC-Datei `data\tresor.kdbx`, verschlüsselt mit einem **Master-Passwort** (ohne
+Schlüsseldatei). Du kannst sie auch mit [KeePassXC](https://keepassxc.org) öffnen.
+
+![ThinClientManager: Inventar und Tresor (Beispieldaten)](bilder/manager-tresor.png)
+
+1. Beim ersten Bedarf (oder **Einstellungen → Entsperren / anlegen …**) lädt der ThinClientManager
+   einmal KeePassXC 2.8.0 (ca. 70 MB) nach `tools\`, mit fester Prüfsumme.
+2. **Tresor anlegen:** Master-Passwort zweimal eingeben, mindestens 12 Zeichen. **Gut aufbewahren:**
+   Ohne das Passwort sind Schlüssel und Passwörter verloren.
+3. Bei jedem Start fragt der ThinClientManager nach dem Master-Passwort. **Abbrechen** geht auch;
+   dann funktionieren nur die Teile ohne Tresor.
+4. **Sperren** vergisst das Passwort sofort, beim Beenden sowieso.
+5. **Master-Passwort ändern …**: aktuelles und neues eingeben. Danach gilt nur noch das neue.
+
+Im Tresor steht je Thin Client ein Eintrag `ThinClients/<gerät>` (privater Schlüssel und
+`known_hosts` als Anhang, Fingerprints in den Notizen, `admin`-Passwort falls eingetragen), dazu
+`ThinClients/<gerät> (user)` und `Verbindungen/<name>`, falls eingetragen.
+
+Wann das Master-Passwort zu wechseln ist, steht in [Sicherheit](SICHERHEIT.md#tresor-und-master-passwort).
+
+### Vom Stick übernehmen
+
+Der Stick sammelt nach jeder Installation einen Report mit privatem SSH-Schlüssel. Der
+ThinClientManager holt das ins **Inventar** und den Schlüssel in den Tresor:
+
+1. Stick einstecken. Der ThinClientManager erkennt neue Reports und fragt **Jetzt ins Inventar
+   übernehmen?** (oder: **Thin Clients → Vom Stick übernehmen …**).
+2. Ist der Tresor gesperrt, fragt er nach dem Master-Passwort.
+3. Je Report: Inventar-Eintrag `data\clients\<gerät>.json` (Hardware, IP, MAC, Version, Optionen,
+   Bootmodus, Datum) und Report und Logs in `data\clients\<gerät>\`. Der Schlüssel kommt in den
+   Tresor und wird **zur Prüfung zurückgelesen** (Inhalt und Fingerprint, auch gegen den Report).
+4. **Erst danach** werden `admin_ed25519` und `connect.cmd` auf dem Stick überschrieben und
+   gelöscht. Im Report-Ordner liegt dann `UEBERNOMMEN.txt`. Schlägt etwas fehl, wird auf dem Stick
+   nichts gelöscht, und du bekommst eine Meldung.
+
+Abgelehnt wird ein Report, wenn es schon ein Gerät gleichen Namens mit anderer MAC-Adresse gibt oder
+wenn der Report älter ist als der im Inventar. Bei einer Neuinstallation (neuerer Report, gleiche MAC)
+wandert der alte Stand nach `data\clients-archiv\`. Nach dem Übernehmen verbindet nur noch der
+ThinClientManager; `connect.cmd` und die Übersicht auf dem Stick haben keinen Schlüssel mehr.
 
 **Reiter Einstellungen:**
 

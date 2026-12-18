@@ -1,10 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    Tests fuer den ThinClientManager (v0.5.0) ohne Adminrechte und ohne Stick:
+    Tests fuer den ThinClientManager (v0.5.0/v0.6.0) ohne Adminrechte und ohne Stick:
     Verbindungen (Speichern ohne Passwoerter, Pruefregeln, Auswahl fuer den Stick, Uebernahme vom Stick),
     Adminrechte nur fuers Schreiben (Hilfsprozess, keine Klartext-Passwoerter im Auftrag), Selbstaktualisierung
     (zentraler Ordner, GitHub mit Pruefsumme, falsche Pruefsumme abgelehnt), Start.cmd, Start ohne Adminrechte,
-    Pfade vom Netzlaufwerk (UNC).
+    Pfade vom Netzlaufwerk (UNC). Ab v0.6.0: Werkzeug-Download mit Pruefsumme, Tresor (echtes keepassxc-cli, einmal
+    geladen nach %LOCALAPPDATA%\xubuntu-thinclient-builder\test-tools), Import vom Stick (Loeschen nur nach Pruefung),
+    Master-Passwort nie auf Platte/Log/Prozessliste, SSH-Status mit kurzem Zeitlimit.
     Aufruf:  powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Manager.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -178,7 +180,7 @@ function New-FakeApp([string]$Dir, [string]$Ver) {
     [IO.File]::WriteAllText((Join-Path $Dir 'ThinClientManager.ps1'), "# $Ver")
 }
 $PP = Get-TcmPaths -Root $tcmDir
-New-FakeApp (Join-Path $tcmDir 'app') '0.5.0'
+New-FakeApp (Join-Path $tcmDir 'app') '0.6.0'
 New-Item -ItemType Directory -Path (Join-Path $tcmDir 'data') -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $tcmDir 'data\connections.json'), '{"x":1}')
 $central = Join-Path $work 'zentral'
 New-FakeApp (Join-Path $central 'ThinClientManager\app') '9.1.0'
@@ -244,6 +246,179 @@ if (Test-Path -LiteralPath $unc) {
     Check 'Pfade vom UNC-Pfad: portabel, Daten auf der Freigabe' ($pu.Portable -and $pu.Data -eq "$unc\TCM\data")
 } else { Write-Host "SKIP Start vom UNC-Pfad: $unc nicht erreichbar (Admin-Freigabe braucht Adminrechte) - nur Pfadlogik geprueft" -ForegroundColor Yellow
     Check 'Pfade mit UNC-Schreibweise' ((Get-TcmPaths -Root '\\server\freigabe\TCM').Data -eq '\\server\freigabe\TCM\data') }
+
+# ------------------------------------------------------------------ 8. Werkzeuge, Tresor, Inventar, Import (v0.6.0)
+Write-Host "`n== 8. Werkzeuge mit Pruefsumme"
+Check 'Write-TcmFile: zweites Speichern derselben Datei (PS 5.1: Replace mit Backup-Pfad null)' $(try { $wf = Join-Path $work 'w.json'; Write-TcmFile $wf 'a'; Write-TcmFile $wf 'b'; ([IO.File]::ReadAllText($wf) -eq 'b') -and -not @(Get-ChildItem -LiteralPath $work -Filter 'w.json.tmp*').Count } catch { $false })
+$fakeSrc = Join-Path $work 'fake-tool'; New-Item -ItemType Directory -Path (Join-Path $fakeSrc 'Tool') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $fakeSrc 'Tool\tool.exe') -Value 'x'
+$fakeZip = Join-Path $work 'tool.zip'; Compress-Archive -Path (Join-Path $fakeSrc 'Tool') -DestinationPath $fakeZip
+$tdir = Join-Path $work 'tools'
+$bad = [pscustomobject]@{ Name = 'Test'; Version = '1'; File = 'tool.zip'; SizeMB = 1; Url = $fakeZip; Sha256 = ('0' * 64); Dir = 'tool-1'; Exe = 'Tool\tool.exe' }
+Check 'Werkzeug mit falscher Pruefsumme wird abgelehnt' (Throws { Get-TcmTool -Name OpenSSH -ToolsDir $tdir -Tool $bad } '*Pruefsumme*')
+Check 'Falsche Pruefsumme: nichts entpackt, keine Reste in tools\' (-not (Test-Path -LiteralPath (Join-Path $tdir 'tool-1')) -and -not @(Get-ChildItem -LiteralPath $tdir -ErrorAction SilentlyContinue).Count)
+$good = $bad.PSObject.Copy(); $good.Sha256 = (Get-FileHash -LiteralPath $fakeZip -Algorithm SHA256).Hash
+$exe = Get-TcmTool -Name OpenSSH -ToolsDir $tdir -Tool $good
+Check 'Werkzeug mit richtiger Pruefsumme: entpackt nach tools\<name>' ($exe -eq (Join-Path $tdir 'tool-1\Tool\tool.exe') -and (Test-Path -LiteralPath $exe))
+Check 'Werkzeug-Tabelle: KeePassXC und OpenSSH mit fester SHA-256 von GitHub' (($script:TcmTools.Values | Where-Object { $_.Sha256 -match '^[0-9A-F]{64}$' -and $_.Url -match '^https://github\.com/(keepassxreboot|PowerShell)/' }).Count -eq 2)
+
+Write-Host "`n== 9. Tresor (keepassxc-cli)"
+$kpxTools = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\test-tools'     # bleibt zwischen Testlaeufen (ca. 70 MB)
+$cli = $null
+try { $cli = Get-TcmTool -Name KeePassXC -ToolsDir $kpxTools } catch { Write-Host "SKIP Tresor-Tests: KeePassXC nicht verfuegbar ($($_.Exception.Message))" -ForegroundColor Yellow }
+if ($cli) {
+    $vroot = Join-Path $work 'mit Leerzeichen'          # Pfade mit Leerzeichen -> Quoting der Kommandozeile
+    $VP = Get-TcmPaths -Root $vroot
+    $marker = 'Mst-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '-Ünï'
+    $script:TcLogFile = Join-Path $work 'manager-test.log'
+    # Prozessliste waehrend der Tresor-Aufrufe mitschreiben (eigener Runspace)
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({ param($stopFile) $seen = @(); while (-not (Test-Path $stopFile)) { foreach ($q in @(Get-CimInstance Win32_Process -Filter "Name='keepassxc-cli.exe'" -ErrorAction SilentlyContinue)) { $seen += [string]$q.CommandLine }; Start-Sleep -Milliseconds 40 }; , $seen }).AddArgument((Join-Path $work 'stop-watch'))
+    $wh = $watch.BeginInvoke()
+    $allArgs = @()
+    New-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure $marker) -Cli $cli; $allArgs += $script:TcmKpxArgs
+    Check 'Tresor angelegt (data\tresor.kdbx) und entsperrt' ((Test-Path -LiteralPath (Get-TcmVaultPath $VP)) -and (Test-TcmVaultOpen))
+    Check 'Tresor: Gruppen ThinClients und Verbindungen' ((Invoke-TcmVault -Command 'ls').Out -match 'ThinClients/' -and (Invoke-TcmVault -Command 'ls').Out -match 'Verbindungen/')
+    Close-TcmVault
+    Check 'Falsches Master-Passwort: Fehler, bleibt gesperrt' ((Throws { Open-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure 'falsch-falsch-falsch') -Cli $cli } '*Master-Passwort falsch*') -and -not (Test-TcmVaultOpen))
+    Open-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure $marker) -Cli $cli; $allArgs += $script:TcmKpxArgs
+    $cpw = 'Wïndows Pässwort "mit" Zeichen \ 1'
+    Set-TcmVaultSecret -Entry (Get-TcmConnEntry 'Lager/Halle 2') -UserName 'max' -Password (ConvertTo-TcmSecure $cpw); $allArgs += $script:TcmKpxArgs
+    Check 'Verbindungs-Passwort: Eintrag Verbindungen/<name>, "/" ersetzt' ((Get-TcmConnEntry 'Lager/Halle 2') -eq 'Verbindungen/Lager_Halle 2')
+    Check 'Verbindungs-Passwort: zurueckgelesen wie gespeichert (Umlaute, Anfuehrungszeichen)' ((ConvertFrom-TcmSecure (Get-TcmVaultSecret (Get-TcmConnEntry 'Lager/Halle 2'))) -eq $cpw)
+    Rename-TcmVaultEntry (Get-TcmConnEntry 'Lager/Halle 2') 'Lager'
+    Check 'Verbindungs-Passwort: Umbenennen' ((Test-TcmVaultEntry 'Verbindungen/Lager') -and -not (Test-TcmVaultEntry 'Verbindungen/Lager_Halle 2'))
+    Remove-TcmVaultEntry 'Verbindungen/Lager'
+    Check 'Verbindungs-Passwort: Loeschen' (-not (Test-TcmVaultEntry 'Verbindungen/Lager'))
+    $pre = ConvertTo-TcmPreset -Paths $VP -Connections @((New-TcmConnection -Name 'A' -Server 'a.example.com' -Login 'auto' -User 'u'), (New-TcmConnection -Name 'B' -Server 'b.example.com' -Login 'auto' -User 'v')) -PasswordsB64 @{ A = 'QUE='; B = 'QkI=' }
+    Check 'Neuer Stick: Passwoerter aus dem Tresor als Base64 vorbelegt (Haupt- und weitere Verbindung)' ($pre.RdpPasswordB64 -eq 'QUE=' -and $pre.RdpExtra[0].RdpPasswordB64 -eq 'QkI=' -and -not $pre.RdpPassword)
+
+    Write-Host "`n== 10. Import vom Stick (Inventar + Tresor, Loeschen erst nach Pruefung)"
+    $kg = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+    if (-not (Test-Path -LiteralPath $kg)) { $kg = Join-Path (Get-TcmSshDir -ToolsDir $kpxTools) 'ssh-keygen.exe' }
+    $stick = Join-Path $work 'stick'
+    $mkReport = {
+        param([string]$Name, [string]$Date = '2026-12-01 10:00:00', [string]$Mac = 'aa:bb:cc:dd:ee:01', [switch]$WrongFp)
+        $d = Join-Path $stick "reports\$Name"; New-Item -ItemType Directory -Path (Join-Path $d 'logs') -Force | Out-Null
+        $k = Join-Path $d 'admin_ed25519'
+        & $kg -q -t ed25519 -N '""' -C "admin@$Name" -f $k | Out-Null
+        if (-not (Test-Path -LiteralPath $k)) { & $kg -q -t ed25519 -N '' -C "admin@$Name" -f $k | Out-Null }
+        $fp = ((& $kg -l -f "$k.pub") -split ' ')[1]
+        if ($WrongFp) { $fp = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }
+        $rep = @("=================== THIN-CLIENT-INSTALLATIONSREPORT ===================", "Datum             : $Date CET", "Hostname          : $Name",
+            "IP-Adresse (LAN)  : 192.0.2.50   (per DHCP - kann sich aendern)", "MAC-Adresse       : $Mac (enp1s0)", "Hersteller        : Beispiel", "Modell            : TC 1",
+            "Seriennummer      : ", "CPU               : Test-CPU (4 Threads)", "Bootmodus         : UEFI (Secure Boot an)",
+            "SSH-Host-Key      : 256 SHA256:hostkeyED25519 root@xubuntu (ED25519)", "                    256 SHA256:hostkeyECDSA root@xubuntu (ECDSA)",
+            "Admin-Schluessel  : 256 $fp admin@$Name (ED25519)", "Nur-Lesen-Modus   : aus", "Stick-Build       : 1 vom 2026-12-01 (Builder v0.6.0)", "=====")
+        [IO.File]::WriteAllText((Join-Path $d 'report.txt'), ($rep -join "`r`n") + "`r`n")
+        Set-Content -LiteralPath (Join-Path $d 'status.txt') -Value 'ERFOLGREICH (test)'
+        Set-Content -LiteralPath (Join-Path $d 'known_hosts') -Value "$Name ssh-ed25519 AAAAtest"
+        Set-Content -LiteralPath (Join-Path $d 'connect.cmd') -Value '@echo off'
+        Set-Content -LiteralPath (Join-Path $d 'logs\install.log') -Value 'log'
+        return $d
+    }
+    $sticks = @([pscustomobject]@{ DataRoot = $stick })
+    $d1 = & $mkReport 'tc-test-01'
+    $orig = [IO.File]::ReadAllBytes((Join-Path $d1 'admin_ed25519'))
+    $fpKg = ((& $kg -l -f (Join-Path $d1 'admin_ed25519.pub')) -split ' ')[1]
+    Check 'Fingerprint aus dem privaten Schluessel = ssh-keygen -l' ((Get-TcmKeyFingerprint $orig) -eq $fpKg) "$(Get-TcmKeyFingerprint $orig) / $fpKg"
+    $inf = ConvertFrom-TcmReport ([IO.File]::ReadAllText((Join-Path $d1 'report.txt')))
+    Check 'Report: leeres Feld greift nicht in die naechste Zeile (Seriennummer)' ($inf.Hardware.Serial -eq '' -and $inf.Hardware.Cpu -eq 'Test-CPU (4 Threads)')
+    Check 'Report: Host-Keys (Folgezeilen), MAC, Datum' ($inf.Fingerprints.HostKeys.Count -eq 2 -and $inf.Mac -eq 'aa:bb:cc:dd:ee:01' -and $inf.InstalledAt -eq '2026-12-01 10:00:00')
+    $n = Find-TcmNewReports -Paths $VP -Sticks $sticks
+    Check 'Neuer Report wird erkannt (mit Schluessel)' (@($n).Count -eq 1 -and $n[0].HasKey -and $n[0].Hostname -eq 'tc-test-01')
+    # a) Tresor gesperrt -> nichts geloescht
+    Close-TcmVault
+    $r = Import-TcmReport -Paths $VP -Dir $d1
+    Check 'Import bei gesperrtem Tresor: Fehler, Schluessel und connect.cmd bleiben' (-not $r.Ok -and (Test-Path (Join-Path $d1 'admin_ed25519')) -and (Test-Path (Join-Path $d1 'connect.cmd'))) $r.Message
+    Open-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure $marker) -Cli $cli
+    # b) Pruefung scheitert (Inhalt aus dem Tresor weicht ab) -> nichts geloescht
+    $env:TC_MANAGER_TEST_CORRUPT_EXPORT = '1'
+    $r = Import-TcmReport -Paths $VP -Dir $d1
+    $env:TC_MANAGER_TEST_CORRUPT_EXPORT = $null
+    Check 'Import: Pruefung scheitert -> Meldung, Schluessel und connect.cmd bleiben auf dem Stick' (-not $r.Ok -and $r.Message -match 'Pruefung fehlgeschlagen' -and ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $d1 'admin_ed25519'))) -eq [Convert]::ToBase64String($orig)) -and (Test-Path (Join-Path $d1 'connect.cmd'))) $r.Message
+    # c) Schluessel passt nicht zum Report
+    $d2 = & $mkReport 'tc-test-02' -WrongFp
+    $r = Import-TcmReport -Paths $VP -Dir $d2
+    Check 'Import: Schluessel passt nicht zum Report -> nichts geloescht' (-not $r.Ok -and $r.Message -match 'passt nicht' -and (Test-Path (Join-Path $d2 'admin_ed25519'))) $r.Message
+    # d) Erfolg
+    $r = Import-TcmReport -Paths $VP -Dir $d1
+    Check 'Import: erfolgreich' ($r.Ok -and $r.KeyDeleted) $r.Message
+    Check 'Import: privater Schluessel und connect.cmd auf dem Stick geloescht, Hinweisdatei da' (-not (Test-Path (Join-Path $d1 'admin_ed25519')) -and -not (Test-Path (Join-Path $d1 'connect.cmd')) -and (Test-Path (Join-Path $d1 'UEBERNOMMEN.txt')))
+    $back = Get-TcmVaultAttachment -Entry 'ThinClients/tc-test-01' -Name 'admin_ed25519'
+    Check 'Import: Schluessel im Tresor byte-genau wie vom Stick' ($back -and [Convert]::ToBase64String($back) -eq [Convert]::ToBase64String($orig))
+    Check 'Import: known_hosts im Tresor' ([bool](Get-TcmVaultAttachment -Entry 'ThinClients/tc-test-01' -Name 'known_hosts'))
+    $inv = Read-TcmInventory $VP 'tc-test-01'
+    Check 'Inventar: data\clients\<geraet>.json mit Hardware, Version, Bootmodus, KeyInVault' ($inv.KeyInVault -and $inv.Version -eq '0.6.0' -and $inv.BootMode -match 'UEFI' -and $inv.Hardware.Model -eq 'TC 1' -and $inv.KeyFingerprint -eq $fpKg)
+    Check 'Inventar: Report und Logs als Dateien daneben, OHNE privaten Schluessel' ((Test-Path (Join-Path $VP.Data 'clients\tc-test-01\report.txt')) -and (Test-Path (Join-Path $VP.Data 'clients\tc-test-01\logs\install.log')) -and -not (Test-Path (Join-Path $VP.Data 'clients\tc-test-01\admin_ed25519')))
+    $privInData = @(Get-ChildItem -LiteralPath $VP.Data -Recurse -File | Where-Object { $_.Extension -ne '.kdbx' -and [IO.File]::ReadAllText($_.FullName) -match 'PRIVATE KEY' })
+    Check 'Kein privater Schluessel im Klartext unter data\' ($privInData.Count -eq 0) (@($privInData | ForEach-Object { $_.FullName }) -join ', ')
+    $list = Get-TcmInventory $VP
+    Check 'Inventarliste: Geraet mit Schluessel im Tresor' (@($list | Where-Object { $_.Id -eq 'tc-test-01' -and $_.Login -and $_.Source -eq 'Inventar' }).Count -eq 1)
+    $n = Find-TcmNewReports -Paths $VP -Sticks $sticks
+    Check 'Nach dem Import: nur noch der fehlerhafte Report gilt als neu' (@($n | Where-Object { $_.Hostname -eq 'tc-test-01' }).Count -eq 0 -and @($n | Where-Object { $_.Hostname -eq 'tc-test-02' }).Count -eq 1)
+    # e) gleicher Name, andere MAC / aelterer Report
+    $d3 = & $mkReport 'tc-test-03' -Date '2026-12-05 10:00:00'
+    [void](Import-TcmReport -Paths $VP -Dir $d3)
+    Remove-Item -LiteralPath $d3 -Recurse -Force
+    $d3 = & $mkReport 'tc-test-03' -Date '2026-12-06 10:00:00' -Mac 'aa:bb:cc:dd:ee:99'
+    $r = Import-TcmReport -Paths $VP -Dir $d3
+    Check 'Import: gleicher Name mit anderer MAC -> abgelehnt, nichts geloescht' (-not $r.Ok -and $r.Message -match 'anderer MAC' -and (Test-Path (Join-Path $d3 'admin_ed25519'))) $r.Message
+    Remove-Item -LiteralPath $d3 -Recurse -Force
+    $d3 = & $mkReport 'tc-test-03' -Date '2026-12-01 09:00:00'
+    $r = Import-TcmReport -Paths $VP -Dir $d3
+    Check 'Import: aelterer Report als im Inventar -> abgelehnt, nichts geloescht' (-not $r.Ok -and $r.Message -match 'aelter' -and (Test-Path (Join-Path $d3 'admin_ed25519'))) $r.Message
+    Remove-Item -LiteralPath $d3 -Recurse -Force
+    $d3 = & $mkReport 'tc-test-03' -Date '2026-12-07 10:00:00'
+    $r = Import-TcmReport -Paths $VP -Dir $d3
+    Check 'Import: Neuinstallation (neuerer Report, gleiche MAC) -> alter Stand im Archiv' ($r.Ok -and @(Get-ChildItem -LiteralPath (Join-Path $VP.Data 'clients-archiv') -Directory -Filter 'tc-test-03-*').Count -eq 1) $r.Message
+
+    Write-Host "`n== 11. Verbinden, Status, Master-Passwort"
+    $kd = New-TcmKeyDir -Hostname 'tc-test-01'
+    $acl = @((Get-Acl -LiteralPath (Split-Path -Parent $kd)).Access | ForEach-Object { [string]$_.IdentityReference })
+    Check 'Schluessel aus dem Tresor: eigener Temp-Ordner tc-key-<guid>\<geraet>, nur fuer den Benutzer' ((Split-Path -Leaf (Split-Path -Parent $kd)) -match '^tc-key-[0-9a-f]{32}$' -and (Test-Path (Join-Path $kd 'admin_ed25519')) -and $acl.Count -eq 1 -and $acl[0] -like "*$env:USERNAME")
+    $dry = Join-Path $work 'dry.txt'; $env:TC_UEBERSICHT_DRYRUN = $dry
+    $o = powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'src\windows\Thin-Clients-Uebersicht.ps1') -Run connect -Dir $kd -Addr 192.0.2.50 -RemoveDir 2>&1 | Out-String
+    $env:TC_UEBERSICHT_DRYRUN = $null
+    Check 'SSH-Fenster mit -RemoveDir: HostKeyAlias = Geraetename, Schluessel-Ordner danach geloescht' ((Get-Content -LiteralPath $dry -Raw) -match 'HostKeyAlias=tc-test-01' -and -not (Test-Path -LiteralPath (Split-Path -Parent $kd))) $o
+    Check 'Remove-TcKeyDir loescht nur tc-key-Ordner' $(New-Item -ItemType Directory -Path (Join-Path $work 'andere\x') -Force | Out-Null; Remove-TcKeyDir (Join-Path $work 'andere\x'); Test-Path (Join-Path $work 'andere\x'))
+    $inv = Read-TcmInventory $VP 'tc-test-01'
+    $inv | Add-Member -NotePropertyName Status -NotePropertyValue ([pscustomobject]@{ At = '2026-12-02 08:00:00'; uptime = 'up 1 day' }) -Force; Save-TcmInventory $VP $inv
+    $t0 = Get-Date
+    $u = Update-TcmClientStatus -Paths $VP -Hostname 'tc-test-01' -Address '192.0.2.1'
+    $sec = ((Get-Date) - $t0).TotalSeconds
+    Check "Status, Geraet nicht erreichbar: kurze Meldung nach $([int]$sec) s (keine Wiederholung)" ($u.Error -and $sec -lt 25) $u.Error
+    $inv = Read-TcmInventory $VP 'tc-test-01'
+    Check 'Status nicht erreichbar: Versuch mit Zeitstempel vermerkt, letzter bekannter Stand bleibt' (-not $inv.LastCheck.Ok -and $inv.LastCheck.At -and $inv.Status.At -eq '2026-12-02 08:00:00')
+    Check 'Kein Schluessel-Ordner bleibt liegen' (@(Get-ChildItem -LiteralPath $env:TEMP -Directory | Where-Object { $_.Name -match '^tc-key-' -and $_.LastWriteTime -gt $t0.AddMinutes(-10) }).Count -eq 0)
+    $new = 'Neu-' + [guid]::NewGuid().ToString('N').Substring(0, 10) + '-ä'
+    Check 'Master-Passwort aendern: falsches aktuelles wird abgelehnt' (Throws { Set-TcmVaultMaster -Current (ConvertTo-TcmSecure 'falsch-falsch-falsch') -New (ConvertTo-TcmSecure $new) } '*stimmt nicht*')
+    Set-TcmVaultMaster -Current (ConvertTo-TcmSecure $marker) -New (ConvertTo-TcmSecure $new); $allArgs += $script:TcmKpxArgs
+    Close-TcmVault
+    Check 'Master-Passwort geaendert: altes geht nicht mehr, neues schon' ((Throws { Open-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure $marker) -Cli $cli }) -and -not (Throws { Open-TcmVault -Paths $VP -Password (ConvertTo-TcmSecure $new) -Cli $cli }))
+    Check 'Nach dem Wechsel: Schluessel weiter lesbar' ([bool](Get-TcmVaultAttachment -Entry 'ThinClients/tc-test-01' -Name 'admin_ed25519'))
+    Close-TcmVault
+    Set-Content -LiteralPath (Join-Path $work 'stop-watch') -Value 'x'
+    $seen = @($watch.EndInvoke($wh)); $watch.Dispose()
+    $seen = @($seen | ForEach-Object { $_ } | Where-Object { $_ })
+
+    Write-Host "`n== 12. Master-Passwort nirgends auf Platte, im Log oder in der Prozessliste"
+    Check "Prozessliste: keepassxc-cli gesehen ($($seen.Count)x), nie mit Master-Passwort" ($seen.Count -gt 0 -and -not @($seen | Where-Object { $_ -like "*$marker*" -or $_ -like "*$new*" }).Count)
+    Check 'Kommandozeilen aller Tresor-Aufrufe ohne Master-Passwort' (-not @($allArgs | Where-Object { $_ -like "*$marker*" -or $_ -like "*$new*" -or $_ -like "*$cpw*" }).Count)
+    $hits = @()
+    $scan = @(Get-ChildItem -LiteralPath $work -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.zip' }) + @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'tc-*' -ErrorAction SilentlyContinue | Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue)
+    foreach ($f in $scan) {
+        try { $b = [IO.File]::ReadAllBytes($f.FullName) } catch { continue }
+        foreach ($enc in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+            $s = $enc.GetString($b)
+            foreach ($m in $marker, $new, $cpw) { if ($s.Contains($m)) { $hits += $f.FullName } }
+        }
+    }
+    Check "Keine Datei (Daten, Log, Temp; $($scan.Count) geprueft) enthaelt ein Passwort im Klartext" ($hits.Count -eq 0) (($hits | Sort-Object -Unique) -join ', ')
+    Check 'Log enthaelt Tresor-Aktionen (aber keine Geheimnisse)' ((Test-Path -LiteralPath $script:TcLogFile) -and ([IO.File]::ReadAllText($script:TcLogFile) -match 'Tresor angelegt'))
+    $script:TcLogFile = $null
+}
+
 
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "`n$fail Test(s) fehlgeschlagen" -ForegroundColor Red; exit 1 }

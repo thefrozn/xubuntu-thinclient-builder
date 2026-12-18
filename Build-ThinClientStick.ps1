@@ -92,7 +92,7 @@ if ($script:TcPortableRoot) {
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.5.0' }
+function Get-TcVersion { '0.6.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -2478,7 +2478,7 @@ function Show-TcGui {
 
 function Read-TcPasswordDialog {
     <# Kleines Passwortfenster. Mit -Confirm zweimal eingeben, mindestens 12 Zeichen. $null = Abbruch. #>
-    param([string]$Title, [string]$Text, [switch]$Confirm)
+    param([string]$Title, [string]$Text, [switch]$Confirm, [string]$Hint = 'Mindestens 12 Zeichen. Ohne dieses Passwort ist die Sicherung nicht lesbar - gut aufbewahren.')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $f = New-Object Windows.Forms.Form
     $f.Text = $Title; $f.StartPosition = 'CenterParent'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
@@ -2489,7 +2489,7 @@ function Read-TcPasswordDialog {
     if ($Confirm) {
         $l2 = New-Object Windows.Forms.Label; $l2.Text = 'Wiederholen:'; $l2.Location = New-Object Drawing.Point(14, $y); $l2.Size = New-Object Drawing.Size(200, 20); $f.Controls.Add($l2)
         $t2 = New-Object Windows.Forms.TextBox; $t2.UseSystemPasswordChar = $true; $t2.Location = New-Object Drawing.Point(14, ($y + 22)); $t2.Size = New-Object Drawing.Size(435, 24); $f.Controls.Add($t2)
-        $hint = New-Object Windows.Forms.Label; $hint.Text = 'Mindestens 12 Zeichen. Ohne dieses Passwort ist die Sicherung nicht lesbar - gut aufbewahren.'
+        $hint = New-Object Windows.Forms.Label; $hint.Text = $Hint
         $hint.ForeColor = [Drawing.Color]::DimGray; $hint.Location = New-Object Drawing.Point(14, ($y + 52)); $hint.Size = New-Object Drawing.Size(440, 20); $f.Controls.Add($hint)
         $y += 80
     }

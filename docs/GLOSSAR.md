@@ -29,8 +29,15 @@ Neue Begriffe kommen zuerst hierher.
   bedienen (Knopf **Bildschirm** der Übersicht). Standard: an, der Benutzer muss jedes Mal zustimmen.
 - **FreeRDP / Remmina:** Zwei RDP-Programme unter Linux. Standard ist FreeRDP.
 - **GRUB:** Der Bootloader, der Linux startet. Auf dem Stick liegt für Legacy-BIOS GNU GRUB 2.12.
+- **Inventar:** Ab v0.6.0 die Liste der Thin Clients im ThinClientManager: je Gerät eine Datei
+  `data\clients\<gerät>.json` (Hardware, IP, MAC, Version, Optionen, letzter Status) und ein Ordner mit
+  Report und Logs. Ohne private Schlüssel und Passwörter.
+- **KeePassXC:** Freier Passwort-Manager. Der Tresor ist eine KeePassXC-Datei; der ThinClientManager
+  nutzt dessen Kommandozeilenprogramm `keepassxc-cli`.
 - **Kiosk:** Der Thin Client zeigt nach dem Start nur die Anmeldung am Firmen-PC, sonst nichts.
 - **Legacy-BIOS:** Die ältere Firmware von PCs, vor UEFI. Auch „CSM“ oder „Legacy“ genannt.
+- **Master-Passwort:** Das eine Passwort, mit dem der Tresor verschlüsselt ist. Wird nirgends
+  gespeichert und lässt sich nicht zurückholen.
 - **MBR:** Die Partitionstabelle des Sticks. Sie funktioniert mit UEFI und Legacy-BIOS.
 - **NLA (Network Level Authentication):** Bei Windows-RDP-Servern wird die Anmeldung geprüft, bevor
   die Sitzung startet. Ein falsches Passwort meldet der Thin Client dann selbst.
@@ -60,9 +67,14 @@ Neue Begriffe kommen zuerst hierher.
   [Handbuch](HANDBUCH.md#thinclientmanager-verwaltungstool).
 - **Übersichtsseite:** `Thin-Clients-Uebersicht.cmd` auf dem Stick. Zeigt alle installierten Geräte im
   Browser, mit Verbinden, Log und Updates per Klick. Läuft nur auf dem eigenen PC.
+- **Tresor:** Ab v0.6.0 die verschlüsselte Datei `data\tresor.kdbx` des ThinClientManager mit den
+  privaten SSH-Schlüsseln der Thin Clients und Passwörtern. Öffnet sich nur mit dem Master-Passwort.
 - **UEFI:** Die moderne Firmware von PCs, Nachfolger des BIOS.
+- **Vom Stick übernehmen:** Ab v0.6.0: Der ThinClientManager holt neue Reports vom Stick ins Inventar und
+  den privaten Schlüssel in den Tresor; erst nach erfolgreicher Prüfung wird der Schlüssel auf dem Stick gelöscht.
 - **Verbindung (ThinClientManager):** Eine gespeicherte RDP-Verbindung (Name, Server, Domäne,
-  Anmeldeart, optional Cisco), ohne Passwort. Beim Bau eines Sticks werden die gewünschten angehakt.
+  Anmeldeart, optional Cisco). Das Windows-Passwort der automatischen Anmeldung liegt nur im Tresor.
+  Beim Bau eines Sticks werden die gewünschten angehakt.
 - **VNC:** Verfahren, einen Bildschirm über das Netz zu übertragen und fernzubedienen. Hier nur über
   einen SSH-Tunnel genutzt (Server TigerVNC am Thin Client, Viewer TigerVNC unter Windows).
 - **Xubuntu:** Eine Ubuntu-Variante mit der schlanken Oberfläche Xfce. Wird auf dem Thin Client

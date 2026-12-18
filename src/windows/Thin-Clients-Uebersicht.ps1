@@ -18,7 +18,8 @@
 
     Aufruf (sonst nur intern):
       Thin-Clients-Uebersicht.ps1 [-Reports <ordner>] [-NoBrowser] [-Port <n>]
-      Thin-Clients-Uebersicht.ps1 -Run connect|update|readonly|rdp|screen -Dir <reports\name> -Addr <ip|name>
+      Thin-Clients-Uebersicht.ps1 -Run connect|update|readonly|rdp|screen -Dir <reports\name> -Addr <ip|name> [-RemoveDir]
+      -RemoveDir: -Dir ist ein Temp-Ordner mit Schluessel (ThinClientManager, aus dem Tresor) - danach loeschen.
     Windows PowerShell 5.1, nur Bordmittel, keine Adminrechte. Datei nur ASCII.
 #>
 param(
@@ -27,7 +28,8 @@ param(
     [int]$Port = 0,
     [ValidateSet('', 'connect', 'update', 'readonly', 'rdp', 'screen')][string]$Run = '',
     [string]$Dir = '',
-    [string]$Addr = ''
+    [string]$Addr = '',
+    [switch]$RemoveDir
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
@@ -296,7 +298,8 @@ function Get-TcVncScript {
 }
 
 function Get-TcField([string]$Text, [string]$Name) {
-    $m = [regex]::Match($Text, '(?m)^' + [regex]::Escape($Name) + '\s*:\s*(.*?)\s*$')
+    # [ \t] statt \s: ein leeres Feld darf nicht in die naechste Zeile greifen (z. B. Seriennummer leer)
+    $m = [regex]::Match($Text, '(?m)^' + [regex]::Escape($Name) + '[ \t]*:[ \t]*(.*?)[ \t]*\r?$')
     if ($m.Success) { return $m.Groups[1].Value } else { return '' }
 }
 
@@ -506,12 +509,21 @@ function Test-TcReach {
 
 function Start-TcRunner {
     <# Oeffnet ein eigenes Fenster fuer SSH (connect) bzw. Updates. #>
-    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)]$Client, [Parameter(Mandatory)][string]$Address)
+    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)]$Client, [Parameter(Mandatory)][string]$Address, [switch]$RemoveDir)
     if ($Address -notmatch '^[A-Za-z0-9.-]+$') { throw 'Adresse ungueltig' }
     $self = $PSCommandPath
     $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$self`" -Run $Action -Dir `"$($Client.Path)`" -Addr $Address"
+    if ($RemoveDir) { $argLine += ' -RemoveDir' }
     if ($script:DryRun) { Add-Content -LiteralPath $script:DryRun -Value "START powershell.exe $argLine"; return }
-    Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine | Out-Null
+    return (Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -PassThru)
+}
+
+function Remove-TcKeyDir([string]$Dir) {
+    <# Temp-Ordner des ThinClientManager mit Schluessel aus dem Tresor (tc-key-*\<geraet>) loeschen - nur diesen Aufbau. #>
+    $parent = Split-Path -Parent $Dir
+    if ((Split-Path -Leaf $parent) -notmatch '^tc-key-[0-9a-f]{32}$') { return }
+    Remove-Item -LiteralPath $parent -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $parent) { Write-Host "WARNUNG: Temporaerer Schluessel konnte nicht geloescht werden: $parent - bitte von Hand loeschen." }
 }
 
 function New-TcRemoteCommand([string]$Script) {
@@ -528,7 +540,7 @@ function New-TcRemoteCommand([string]$Script) {
 
 function Invoke-TcRun {
     <# Laeuft im eigenen Fenster: Schluessel in einen geschuetzten Temp-Ordner, ssh, aufraeumen. #>
-    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address)
+    param([Parameter(Mandatory)][string]$Action, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Address, [switch]$RemoveDir)
     $name = Split-Path -Leaf $Dir
     $host.UI.RawUI.WindowTitle = "$name - $(@{ update = 'Updates'; readonly = 'Nur-Lesen-Modus'; rdp = 'RDP-Einstellungen'; screen = 'Fernwartung (Bildschirm)'; connect = 'SSH als admin' }[$Action])"
     if ($Address -notmatch '^[A-Za-z0-9.-]+$' -or $name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Adresse oder Geraetename ungueltig' }
@@ -570,6 +582,7 @@ function Invoke-TcRun {
         & icacls.exe $wd /grant "$($env:USERNAME):F" /T /C 2>$null | Out-Null
         Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $wd) { Write-Host "WARNUNG: Temporaerer Schluessel konnte nicht geloescht werden: $wd - bitte von Hand loeschen." }
+        if ($RemoveDir) { Remove-TcKeyDir $Dir }
     }
     if (-not $script:DryRun) { Write-Host ''; Read-Host 'Enter druecken zum Schliessen' | Out-Null }
 }
@@ -641,7 +654,7 @@ function Invoke-TcRequest {
             $addr = $cl.Ip
             if ($State.Reach -and $State.Reach.ContainsKey($cl.Id) -and $State.Reach[$cl.Id].ok) { $addr = $State.Reach[$cl.Id].addr }
             if (-not $addr) { $addr = $cl.Id }
-            Start-TcRunner -Action $a -Client $cl -Address $addr
+            [void](Start-TcRunner -Action $a -Client $cl -Address $addr)
             $what = @{ update = 'Fenster fuer Updates geoeffnet'; readonly = 'Fenster fuer den Nur-Lesen-Modus geoeffnet (Umstellung wirkt erst nach einem Neustart)'; rdp = 'Fenster fuer die RDP-Einstellungen geoeffnet'; screen = 'Fenster fuer die Fernwartung geoeffnet (der Viewer startet, sobald der Bildschirm bereitsteht)'; connect = 'SSH-Fenster geoeffnet' }[$a]
             return (& $r 200 $txt "$what (admin@$addr).")
         }
@@ -701,7 +714,7 @@ function Start-TcServer {
 # ------------------------------ Einstieg ------------------------------
 if ($MyInvocation.InvocationName -eq '.') { return }     # nur Funktionen laden (Tests)
 if ($Run) {
-    try { Invoke-TcRun -Action $Run -Dir $Dir -Address $Addr }
+    try { Invoke-TcRun -Action $Run -Dir $Dir -Address $Addr -RemoveDir:$RemoveDir }
     catch { Write-Host "FEHLER: $($_.Exception.Message)" -ForegroundColor Red; if (-not $script:DryRun) { Read-Host 'Enter druecken zum Schliessen' | Out-Null }; exit 1 }
     exit 0
 }

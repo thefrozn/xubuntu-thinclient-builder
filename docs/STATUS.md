@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.5.0 ThinClientManager Phase 1)
+Letzte Aktualisierung: 2026-12-18 (v0.6.0 ThinClientManager Phase 2)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -672,3 +672,17 @@ Letzte Aktualisierung: 2026-12-18 (v0.5.0 ThinClientManager Phase 1)
   Test-PrivateData -History -Online OK. Live gegen GitHub: Save-TcRelease lädt v0.5.0, Prüfsumme OK, app\ erkannt.
   **STOPP: Auf OK des Auftraggebers warten**, dann Phase 2 (v0.6.0). Offen bis dahin: echte UAC-Abfrage und
   Stick-Bau über den ThinClientManager (Auftraggeber bitten oder gemeinsam testen).
+- **v0.6.0 ThinClientManager, Phase 2 (2026-12-18, OK des Auftraggebers: „ok“):** Tresor (KeePassXC 2.8.0,
+  keepassxc-cli, Master-Passwort nur per stdin, VC-Laufzeit aus vc_redist.x64.exe entpackt, weil auf dem PC
+  nicht installiert und ohne Adminrechte), Inventar `data\clients\`, Import vom Stick mit Prüfung vor dem
+  Löschen, Status/Logs per SSH (Schlüssel aus dem Tresor in `%TEMP%\tc-key-<guid>`), Passwörter je Gerät,
+  Verbindungs-Passwort im Tresor. Win32-OpenSSH 10.4.0.0p1 als Ersatz, wenn ssh.exe fehlt.
+  Tests: Test-Manager Abschnitte 8–12 (122 OK). Gegen Test-VM geprüft: Status (8 s), Logs (1 s), nicht
+  erreichbar (6 s). Nicht geprüft: interaktives SSH-Fenster aus dem Tresor von Hand, Entsperr-Dialoge durch
+  einen Menschen, Win32-OpenSSH-Fallback auf einem PC ohne OpenSSH.
+  Achtung: Der echte Test-Stick (F:) hat Reports mit privaten Schlüsseln; startet der Auftraggeber den
+  ThinClientManager, bietet er die Übernahme an (dann werden die Schlüssel auf dem Stick gelöscht).
+  Doku-Bild `docs/bilder/manager-tresor.png` aus Beispieldaten (über `subst T:` erzeugt, kein lokaler Pfad).
+  Danach: **STOPP**, Bericht, auf OK für Phase 3 (v0.7.0) warten. Anschließend wartet der Auftrag
+  „GitHub-Auftritt nach Standard – nicht destruktiv“ (Schritt 1 Bestandsaufnahme, dann Haltepunkt; keine
+  Version, kein Release in diesem Auftrag).
