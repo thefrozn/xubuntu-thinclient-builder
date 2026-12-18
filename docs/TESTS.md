@@ -339,16 +339,34 @@ ist v0.3.2 noch nicht getestet.
   von Hand geprüft. Tailscale für Windows auf dem Admin-PC installiert und angemeldet.
 - **Am Gerät (VM, UEFI + Secure Boot, Nur-Lesen-Modus an, tailscale.com, Tailnet ohne Geräte-Freigabe):** Anmeldung
   schon bei der Installation, Report zeigt „Tailscale: an, verbunden“ mit Tailnet-IP, Name und Geräteschlüssel. Nach dem
-  Neustart von der Platte ist das Gerät im Tailnet als getaggtes Gerät (	ag:thinclient) sichtbar. SSH als dmin mit
+  Neustart von der Platte ist das Gerät im Tailnet als getaggtes Gerät (`tag:thinclient`) sichtbar. SSH als `admin` mit
   dem Schlüssel vom Stick über die Tailnet-IP: geht, Host-Schlüssel passt zu known_hosts aus dem Report.
-  	ailscaled und die Firewall-Regel laufen, der Anmelde-Dienst startet nicht (kein Key mehr), der Key ist auf
+  `tailscaled` und die Firewall-Regel laufen, der Anmelde-Dienst startet nicht (kein Key mehr), der Key ist auf
   dem Gerät gelöscht. Aus dem Tailnet ist nur Port 22 erreichbar (5900, 3389, 80, 631 zu; Ping kommt nicht an).
 
   ![Report-Ausschnitt: Tailscale an, verbunden; Tailnet-Adresse, Geräteschlüssel und IP abgedeckt](bilder/report-tailscale.png)
 
 - **Noch nicht geprüft:** Geräte-Freigabe (wartender Zustand), Anmeldung beim ersten Start nach einem Fehlschlag,
-  	hinclient-tailscale on/off am Gerät, die Firewall-Regel allein (die Tailnet-Regeln erlauben ohnehin nur Port 22),
+  `thinclient-tailscale on/off` am Gerät, die Firewall-Regel allein (die Tailnet-Regeln erlauben ohnehin nur Port 22),
   Headscale.
+
+### Tailnet im ThinClientManager (v0.8.1)
+
+- `Test-Manager.ps1`, Abschnitt 10b (29 Prüfungen), die API ist durch eine Attrappe ersetzt: Tailscale-Zeilen aus
+  dem Report ins Inventar; Erreichbarkeit nimmt die Tailnet-IP, wenn LAN und Name nicht gehen (echter TCP-Port);
+  OAuth-Token per POST mit Secret aus dem Tresor; Geräteliste; Zuordnung über den Geräteschlüssel; Freigabe und
+  Entfernen mit den richtigen Adressen; Geräte ohne Thin-Client-Tag werden nicht angefasst (kein API-Aufruf);
+  mehrdeutiger Name ohne Zuordnung; Headscale (API-Key, `/api/v1/node`, keine Freigabe); fehlende Felder in der
+  Antwort; erzeugte Regeln sind gültiges HuJSON; das Secret steht nirgends außerhalb des Tresors.
+- Feldnamen und Adressen der APIs aus den Quellen geprüft (Tailscale-Go-Client `devices.go`, Headscale
+  `hscontrol/api/v1/nodes.go`, v0.29.8) und aus der Doku (OAuth-Token, Recht `devices:core`).
+- Fenster echt gestartet (unsichtbar): Reiter Thin Clients mit den neuen Knöpfen, Reiter Einstellungen mit dem
+  Tailnet-Bereich.
+
+  ![ThinClientManager v0.8.1: Einstellungen, Bereich Tailnet](bilder/manager-tailnet.png)
+
+- **Noch nicht geprüft:** gegen das echte Tailscale-API mit einem OAuth-Client (Abfrage, Freigabe, Entfernen),
+  Verbinden über die Tailnet-IP aus dem ThinClientManager, Headscale, die Dialoge durch einen Menschen.
 
 ### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
 

@@ -86,6 +86,10 @@ After a successful installation you can delete `logs\`.
 | Report: "Tailscale: … Anmeldung beim ersten Start" (join at first start) | During installation the thin client did not get into the tailnet (internet, key expired?). It tries again at every start. On the device: `sudo thinclient-tailscale status`, log: `journalctl -u thinclient-tailscale-join`. Key expired: put a new key in a file, `sudo thinclient-tailscale join <file>`. |
 | Report: "TAILSCALE GEWAEHLT, ABER …" / "FEHLER bei der Installation" (error during installation) | Package source or signing key not reachable or wrong checksum. The device runs without remote access. Reason in `logs\skripte\late.log` and `tailscale-install.log`. |
 | Thin client is in the tailnet, but SSH does not work | Check the tailnet rules (`tcp:22` from your account to `tag:thinclient`), device approved? Is Tailscale on on the admin notebook? On the device: `sudo thinclient-tailscale status`, `sudo nft list table inet thinclient_tailscale`. |
+| ThinClientManager, tailnet: "Zugang abgelehnt (401)" (access denied) | Client ID or secret wrong, or OAuth client deleted (Headscale: API key expired). Enter it again under **Einstellungen → Tailnet** (Settings → Tailnet), **Speichern** (Save), **Testen** (Test). |
+| ThinClientManager, tailnet: "Keine Berechtigung (403)" (no permission) | The OAuth client lacks the scope **Devices: Core** with write, or it does not have the thin clients' tags. Create a new OAuth client with this scope and the tags in the console. |
+| ThinClientManager, tailnet: "nicht im Tailnet gefunden" (not found in the tailnet) | Device never joined, already removed or reinstalled (new node key; import the report again). Under **Tags** in the settings enter the same tags as when building the stick. |
+| ThinClientManager, tailnet: "trägt keinen der Tags" (has none of the tags) | Safeguard: devices without one of the configured tags are neither approved nor removed. Check the tags in the settings; manage personal devices in the console yourself. |
 
 ## Operation in detail
 

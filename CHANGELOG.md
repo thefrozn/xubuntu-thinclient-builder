@@ -2,6 +2,22 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.8.1 (2026-12-18)
+
+Fernzugang im ThinClientManager: Thin Clients im Tailnet finden, freigeben und entfernen.
+
+- **Neu: Tailnet-Zugang** unter Einstellungen → Tailnet. Tailscale über einen OAuth-Client nur mit dem Recht
+  „Devices: Core“, Headscale über einen API-Key. Secret bzw. Key liegen nur im Tresor.
+- **Neu im Reiter Thin Clients:** „Tailnet: Status“, „Im Tailnet freigeben“ und „Aus Tailnet entfernen“. Das Gerät
+  wird über den Geräteschlüssel aus dem Report zugeordnet. Freigeben und Entfernen gehen nur bei Geräten mit einem
+  der Thin-Client-Tags, mit Rückfrage und Eintrag im Protokoll.
+- **Neu: Tailnet-Regeln erzeugen** passend zu den Tags, zum Kopieren in die Admin-Konsole (oder die Policy-Datei
+  von Headscale).
+- **Verbinden über das Tailnet:** Verbinden, Status, Logs und die Übersichtsseite nehmen automatisch die
+  Tailnet-IP, wenn das Gerät im LAN nicht erreichbar ist. „Status abfragen“ zeigt den Tailscale-Zustand.
+- Getestet mit ersetzter API (Tailscale und Headscale) und am echten Fenster. Noch **ungetestet**: gegen das echte
+  Tailscale-API mit einem OAuth-Client, Headscale.
+
 ## v0.8.0 (2026-12-18)
 
 Fernzugang zu Thin Clients beim Kunden über Tailscale oder Headscale (nächste Stufe: v0.8.1 im ThinClientManager).

@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.8.0: Fernzugang über Tailscale/Headscale)
+Letzte Aktualisierung: 2026-12-18 (v0.8.1: Tailnet im ThinClientManager)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -774,3 +774,17 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.0: Fernzugang über Tailscale/Headscale)
   Original-Hashes, danach gestoppt; sie ist noch im Tailnet (Auftraggeber kann sie entfernen oder für v0.8.1 lassen).
   Testkonfiguration ohne Key zurückgesetzt; der Key liegt weiter auf dem Test-Stick (gewollt). Offen: Geräte-Freigabe
   (Auftraggeber sieht nach), on/off am Gerät (braucht sudo-Passwort), Headscale.
+- **v0.8.1 Tailnet im ThinClientManager (2026-12-18, Auftraggeber: Freigabe über die Verwaltungskonsole, Regeln
+  „muss natürlich auch in den manager“).** Einstellungen → Tailnet: Server (leer = Tailscale), Tags, OAuth-Client-ID,
+  Secret/API-Key (nur im Tresor, Eintrag `Tailnet/API-Zugang`; fehlende Gruppe wird angelegt). Reiter Thin Clients:
+  „Tailnet: Status“, „Im Tailnet freigeben“, „Aus Tailnet entfernen“ (Zuordnung über nodekey aus dem Report, sonst
+  Tailnet-IP, sonst eindeutiger Name; nur Geräte mit einem der Tags; Rückfrage; Protokoll). „Tailnet-Regeln erzeugen“
+  (HuJSON aus den Tags, Zwischenablage, Konsole öffnen; Headscale ohne tests/ssh, autogroup:member). Erreichbarkeit
+  (gemeinsam mit der Übersichtsseite): LAN-IP, Name, dann Tailnet-IP; Status-Skript mit Zeile Tailscale; Status
+  speichert keine Tailnet-IP als LAN-IP. API geprüft: Tailscale-Go-Client devices.go (nodeId, nodeKey, authorized,
+  addresses, tags; POST device/{id}/authorized {"authorized":true}; DELETE device/{id}), OAuth-Token
+  api/v2/oauth/token (client_credentials, 1 h), Recht devices:core; Headscale v0.29.8 nodes.go (GET/DELETE
+  /api/v1/node[/{nodeId}], Felder id, givenName, ipAddresses, nodeKey, online, tags), keine Freigabe, kein
+  autogroup:admin. Tests: Test-Manager 201 OK (Abschnitt 10b, 29 neu, API-Attrappe), alle PS-Tests grün (auch PS 7).
+  Nebenbei: Steuerzeichen in TESTS.md (DE/EN, v0.8.0-Eintrag, `t/`a aus PowerShell) korrigiert. Hauptbild v0.8.1.
+  **Offen:** echter Test gegen Tailscale-API (OAuth-Client vom Auftraggeber nötig), Headscale, Geräte-Freigabe.

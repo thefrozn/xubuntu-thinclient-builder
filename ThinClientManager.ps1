@@ -73,11 +73,12 @@ function Read-TcmJson {
 function Read-TcmSettings {
     param([Parameter(Mandatory)]$Paths)
     $s = Read-TcmJson $Paths.Settings
-    $o = [pscustomobject]@{ SyncPath = ''; CheckUpdatesOnStart = $true; SyncAsk = $true }
+    $o = [pscustomobject]@{ SyncPath = ''; CheckUpdatesOnStart = $true; SyncAsk = $true; Tailnet = [pscustomobject]@{ Server = ''; Tags = 'tag:thinclient'; ClientId = ''; Admins = '' } }
     if ($s) {
         if ($s.PSObject.Properties['SyncPath']) { $o.SyncPath = [string]$s.SyncPath }
         if ($s.PSObject.Properties['CheckUpdatesOnStart']) { $o.CheckUpdatesOnStart = [bool]$s.CheckUpdatesOnStart }
         if ($s.PSObject.Properties['SyncAsk']) { $o.SyncAsk = [bool]$s.SyncAsk }
+        if ($s.PSObject.Properties['Tailnet'] -and $s.Tailnet) { foreach ($k in 'Server', 'Tags', 'ClientId', 'Admins') { if ($s.Tailnet.PSObject.Properties[$k]) { $o.Tailnet.$k = [string]$s.Tailnet.$k } } }
     }
     return $o
 }
@@ -85,6 +86,7 @@ function Read-TcmSettings {
 function Save-TcmSettings {
     param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)]$Settings)
     if ($Settings.SyncPath -and $Settings.SyncPath -notmatch '^(\\\\[^\\]+\\[^\\]+|[A-Za-z]:\\)') { throw 'Zentraler Ordner: bitte einen vollstaendigen Pfad angeben (z. B. \\server\freigabe\thinclients).' }
+    if ($Settings.PSObject.Properties['Tailnet'] -and $Settings.Tailnet -and $Settings.Tailnet.Server -and $Settings.Tailnet.Server -notmatch '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$') { throw 'Tailnet-Server: bitte als https://name angeben (leer = tailscale.com).' }
     Write-TcmFile $Paths.Settings ($Settings | ConvertTo-Json)
 }
 
@@ -550,6 +552,8 @@ function Set-TcmVaultSecret {
     if ($Password -and $Password.Length) { $opt += '-p'; $sec = @($Password) }
     $cmd = $(if (Test-TcmVaultEntry $Entry) { 'edit' } else { 'add' })
     if ($cmd -eq 'edit' -and -not $opt.Count) { return }
+    # Gruppe fehlt in aelteren Tresoren (z. B. Tailnet ab v0.8.1): anlegen, 'gibt es schon' ignorieren
+    if ($cmd -eq 'add' -and $Entry.Contains('/')) { [void](Invoke-TcmVault -Command 'mkdir' -Rest @($Entry.Substring(0, $Entry.LastIndexOf('/'))) -NoThrow) }
     [void](Invoke-TcmVault -Command $cmd -Options $opt -Rest @($Entry) -Secrets $sec)
     Write-TcmAudit 'Tresor-Eintrag gespeichert' $Entry
 }
@@ -638,6 +642,12 @@ function ConvertFrom-TcmReport {
     $akfp = ''; $am = [regex]::Match((& $f 'Admin-Schluessel'), 'SHA256:[A-Za-z0-9+/]+')
     if ($am.Success) { $akfp = $am.Value }
     $cisco = @($lines | Where-Object { $_ -match '^Cisco' } | ForEach-Object { $_.Trim() }) -join '; '
+    $ts = $null                                     # Fernzugang ueber Tailscale (ab v0.8.0)
+    if (& $f 'Tailscale') {
+        $tsIp = & $f 'Tailnet-IP'; if (-not (Test-TcmTailnetIp $tsIp)) { $tsIp = '' }
+        $nk = & $f 'Tailnet-Geraet'; if ($nk -notmatch '^nodekey:[0-9a-f]+$') { $nk = '' }
+        $ts = [pscustomobject]@{ Text = & $f 'Tailscale'; Server = & $f 'Tailnet-Server'; NodeKey = $nk; Ip = $tsIp }
+    }
     [pscustomobject]@{
         Hostname = & $f 'Hostname'; Ip = $ip; Mac = $mac; Nic = $nic; InstalledAt = $iso; DateText = $date
         Hardware = [pscustomobject]@{ Vendor = & $f 'Hersteller'; Model = & $f 'Modell'; Serial = & $f 'Seriennummer'; Cpu = & $f 'CPU'; Ram = & $f 'RAM'; Disk = & $f 'Platte' }
@@ -645,6 +655,7 @@ function ConvertFrom-TcmReport {
         Options = [pscustomobject]@{ Rdp = & $f 'RDP-Server'; RdpLogin = & $f 'RDP-Anmeldung'; RdpCert = & $f 'RDP-Zertifikat'; Terminal = & $f 'Terminal (user)'
             ReadOnly = & $f 'Nur-Lesen-Modus'; Vnc = & $f 'Fernwartung (VNC)'; Updates = & $f 'Updates'; Cisco = $cisco }
         Fingerprints = [pscustomobject]@{ HostKeys = @($hk); AdminKey = $akfp }
+        Tailnet = $ts
     }
 }
 
@@ -672,6 +683,7 @@ function Get-TcmInventory {
         $c | Add-Member -NotePropertyName Inv -NotePropertyValue $j -Force
         $c.Login = [bool]($j.PSObject.Properties['KeyInVault'] -and $j.KeyInVault)
         if ((-not $c.Ip) -and $j.Ip) { $c.Ip = [string]$j.Ip }
+        if ($j.PSObject.Properties['Tailnet'] -and $j.Tailnet -and $j.Tailnet.PSObject.Properties['Ip'] -and $j.Tailnet.Ip) { $c.TailnetIp = [string]$j.Tailnet.Ip }
         $list += $c
     }
     return , $list
@@ -755,7 +767,8 @@ function Import-TcmReport {
             Format = 1; Hostname = $hn; Ip = $info.Ip; Mac = $info.Mac; Nic = $info.Nic; Hardware = $info.Hardware; Os = $info.Os
             BootMode = $info.BootMode; Version = $info.Version; Build = $info.Build; InstalledAt = $info.InstalledAt
             Result = ((Get-Content -LiteralPath (Join-Path $Dir 'status.txt') -TotalCount 1 -ErrorAction SilentlyContinue) -join '').Trim()
-            Options = $info.Options; Fingerprints = $info.Fingerprints
+            Options = $info.Options; Fingerprints = $info.Fingerprints; TailnetReport = $info.Tailnet
+            Tailnet = $(if ($sameInstall -and $inv.PSObject.Properties['Tailnet']) { $inv.Tailnet } else { $null })
             KeyInVault = $(if ($sameInstall) { [bool]$inv.KeyInVault } else { $false })
             Imported = [pscustomobject]@{ At = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); By = $env:USERNAME; From = $Dir }
             Status = $(if ($sameInstall -and $inv.PSObject.Properties['Status']) { $inv.Status } else { $null })
@@ -861,6 +874,7 @@ if [ -x /opt/cisco/secureclient/bin/vpn ]; then
     v cisco "installiert, Dienst $(systemctl is-active vpnagentd 2>/dev/null); $(timeout 10 /opt/cisco/secureclient/bin/vpn -s state 2>/dev/null | grep -m1 -i 'state:' | sed 's/.*[Ss]tate: *//')"
 else v cisco "nicht installiert"; fi
 v vnc "$(. /etc/thinclient/thinclient.conf 2>/dev/null; echo "an: ${TC_VNC:-?}, Zustimmung: ${TC_VNC_CONSENT:-?}")"
+if [ -x /usr/local/sbin/thinclient-tailscale ]; then v tailscale "$(/usr/local/sbin/thinclient-tailscale status 2>/dev/null | sed -n 's/^Fernzugang *: //p;s/^Zustand *: //p;s/^Tailnet-IP *: //p' | paste -sd',' | sed 's/,/, /g')"; else v tailscale "nicht eingerichtet"; fi
 '@
 
 $script:TcmLogsScript = @'
@@ -926,7 +940,7 @@ function Update-TcmClientStatus {
         $st = [ordered]@{ At = $now; Address = $Address }
         foreach ($l in ($r.Out -split "`r?`n")) { if ($l -match '^TCSTAT ([a-z]+)=(.*)$') { $st[$Matches[1]] = $Matches[2] } }
         $inv | Add-Member -NotePropertyName Status -NotePropertyValue ([pscustomobject]$st) -Force
-        if ($Address -match '^[0-9.]+$') { $inv.Ip = $Address }
+        if ($Address -match '^[0-9.]+$' -and -not (Test-TcmTailnetIp $Address)) { $inv.Ip = $Address }
     } else { $err = Get-TcmSshError $r }
     $inv | Add-Member -NotePropertyName LastCheck -NotePropertyValue ([pscustomobject]@{ At = $now; Ok = ($r.Rc -eq 0); Address = $Address; Message = $(if ($err) { $err } else { '' }) }) -Force
     Save-TcmInventory $Paths $inv
@@ -949,6 +963,220 @@ function Save-TcmClientLogs {
     Write-TcLog "Logs von $Hostname gespeichert: $f" 'OK'
     Write-TcmAudit 'Logs geholt' $Hostname $Paths
     return $f
+}
+
+# -----------------------------------------------------------------------------
+#  Tailnet (ab v0.8.1): Geraete im Tailnet anzeigen, freigeben und entfernen, Regeln erzeugen.
+#  Tailscale: OAuth-Client (Client-ID in settings.json, Secret im Tresor), Recht devices:core.
+#  Headscale: API-Key (im Tresor; volle Admin-Rechte - siehe SICHERHEIT.md). Kein Freigabe-Schritt:
+#  mit Auth-Key angemeldete Geraete sind dort sofort drin.
+#  Sicherheitsregel: Freigeben/Entfernen nur fuer Geraete mit einem der eingestellten Tags.
+# -----------------------------------------------------------------------------
+$script:TcmTailnetEntry = 'Tailnet/API-Zugang'
+
+function Get-TcmTailnetConfig {
+    param([Parameter(Mandatory)]$Settings)
+    $t = $Settings.Tailnet
+    $server = ([string]$t.Server).Trim().TrimEnd('/')
+    $hs = [bool]($server -and $server -notmatch '^https://(login|controlplane)\.tailscale\.com$')
+    $tags = @(([string]$t.Tags) -split '[,\s]+' | Where-Object { $_ -match '^tag:[A-Za-z0-9-]+$' })
+    if (-not $tags.Count) { $tags = @('tag:thinclient') }
+    [pscustomobject]@{
+        Headscale = $hs; Server = $server; ClientId = ([string]$t.ClientId).Trim(); Tags = $tags
+        Api = $(if ($hs) { "$server/api/v1" } else { 'https://api.tailscale.com/api/v2' })
+        Console = $(if ($hs) { '' } else { 'https://login.tailscale.com/admin/machines' })
+        PolicyConsole = $(if ($hs) { '' } else { 'https://login.tailscale.com/admin/acls/file' })
+    }
+}
+
+function Test-TcmTailnetIp { param([string]$Ip) return ($Ip -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$') }
+
+function Invoke-TcmTailnetApi {
+    <# Einziger Weg zur API (Tests ersetzen diese Funktion). Kurzes Zeitlimit, keine Wiederholung. #>
+    param([Parameter(Mandatory)][string]$Method, [Parameter(Mandatory)][string]$Url, [string]$Token, $Body, [string]$ContentType = 'application/json')
+    $a = @{ Method = $Method; Uri = $Url; TimeoutSec = 20; UseBasicParsing = $true; Headers = @{ 'User-Agent' = 'ThinClientManager' } }
+    if ($Token) { $a.Headers['Authorization'] = "Bearer $Token" }
+    if ($null -ne $Body) { $a.Body = $Body; $a.ContentType = $ContentType }
+    try { return (Invoke-RestMethod @a) }
+    catch {
+        $code = $null; try { $code = [int]$_.Exception.Response.StatusCode } catch { }
+        $msg = switch ($code) {
+            401 { 'Zugang abgelehnt (401): Client-ID/Secret bzw. API-Key falsch oder abgelaufen.' }
+            403 { 'Keine Berechtigung (403): Der Zugang braucht das Recht "Devices: Core" (Lesen und Schreiben) mit den Tags der Thin Clients.' }
+            404 { 'Nicht gefunden (404): Gerät schon entfernt oder Server-Adresse falsch.' }
+            default { "Tailnet nicht erreichbar: $($_.Exception.Message)" }
+        }
+        throw $msg
+    }
+}
+
+function Get-TcmTailnetToken {
+    <# Zugangs-Token. Tailscale: OAuth-Client gegen ein Token (1 Stunde gueltig) tauschen. Headscale: API-Key. #>
+    param([Parameter(Mandatory)]$Config)
+    Assert-TcmVaultOpen
+    $sec = Get-TcmVaultSecret $script:TcmTailnetEntry
+    if (-not $sec) { throw 'Kein Tailnet-Zugang im Tresor. Bitte unter Einstellungen > Tailnet eintragen.' }
+    if ($Config.Headscale) { return (ConvertFrom-TcmSecure $sec) }
+    if (-not $Config.ClientId) { throw 'Keine OAuth-Client-ID eingetragen (Einstellungen > Tailnet).' }
+    $r = Invoke-TcmTailnetApi -Method POST -Url "$($Config.Api)/oauth/token" -ContentType 'application/x-www-form-urlencoded' `
+        -Body @{ client_id = $Config.ClientId; client_secret = (ConvertFrom-TcmSecure $sec); grant_type = 'client_credentials' }
+    if (-not $r -or -not $r.access_token) { throw 'Tailscale hat kein Zugangs-Token geliefert.' }
+    return [string]$r.access_token
+}
+
+function Get-TcmProp {
+    <# Feld einer API-Antwort oder $null (die APIs lassen leere Felder weg; StrictMode). #>
+    param($Object, [Parameter(Mandatory)][string]$Name)
+    if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name }
+    return $null
+}
+
+function Get-TcmTailnetDevices {
+    <# Alle Geraete im Tailnet, einheitlich fuer Tailscale und Headscale. #>
+    param([Parameter(Mandatory)]$Config, [Parameter(Mandatory)][string]$Token)
+    $out = @()
+    if ($Config.Headscale) {
+        $r = Invoke-TcmTailnetApi -Method GET -Url "$($Config.Api)/node" -Token $Token
+        foreach ($n in @(Get-TcmProp $r 'nodes')) {
+            if (-not $n) { continue }
+            $tags = @()
+            foreach ($p in 'tags', 'forcedTags', 'validTags') { $tags += @(Get-TcmProp $n $p) }
+            $out += [pscustomobject]@{ Id = [string](Get-TcmProp $n 'id'); Name = [string](Get-TcmProp $n 'givenName'); Host = [string](Get-TcmProp $n 'name'); Ips = @(Get-TcmProp $n 'ipAddresses')
+                NodeKey = [string](Get-TcmProp $n 'nodeKey'); Authorized = $true; Online = [bool](Get-TcmProp $n 'online'); LastSeen = [string](Get-TcmProp $n 'lastSeen'); Tags = @($tags | Where-Object { $_ } | Select-Object -Unique) }
+        }
+    } else {
+        $r = Invoke-TcmTailnetApi -Method GET -Url "$($Config.Api)/tailnet/-/devices" -Token $Token
+        foreach ($d in @(Get-TcmProp $r 'devices')) {
+            if (-not $d) { continue }
+            $out += [pscustomobject]@{ Id = [string](Get-TcmProp $d 'nodeId'); Name = [string](Get-TcmProp $d 'name'); Host = [string](Get-TcmProp $d 'hostname'); Ips = @(Get-TcmProp $d 'addresses')
+                NodeKey = [string](Get-TcmProp $d 'nodeKey'); Authorized = [bool](Get-TcmProp $d 'authorized'); Online = [bool](Get-TcmProp $d 'connectedToControl')
+                LastSeen = [string](Get-TcmProp $d 'lastSeen'); Tags = @(@(Get-TcmProp $d 'tags') | Where-Object { $_ }) }
+        }
+    }
+    return , $out
+}
+
+function Find-TcmTailnetDevice {
+    <# Geraet zum Inventar-Eintrag: zuerst ueber den Geraeteschluessel aus dem Report (eindeutig), sonst ueber
+       Tailnet-IP oder Geraetenamen (dann nur, wenn genau ein Treffer). Match = nodekey | ip | name. #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Devices, [Parameter(Mandatory)][string]$Hostname, [string]$NodeKey, [string]$Ip)
+    if ($NodeKey) { foreach ($d in $Devices) { if ($d.NodeKey -and $d.NodeKey -ieq $NodeKey) { return [pscustomobject]@{ Device = $d; Match = 'nodekey' } } } }
+    if ($Ip) { $m = @($Devices | Where-Object { @($_.Ips) -contains $Ip }); if ($m.Count -eq 1) { return [pscustomobject]@{ Device = $m[0]; Match = 'ip' } } }
+    $m = @($Devices | Where-Object { $_.Host -ieq $Hostname -or (($_.Name -split '\.')[0]) -ieq $Hostname })
+    if ($m.Count -eq 1) { return [pscustomobject]@{ Device = $m[0]; Match = 'name' } }
+    return $null
+}
+
+function Test-TcmTailnetTagged {
+    param([Parameter(Mandatory)]$Device, [Parameter(Mandatory)]$Config)
+    foreach ($t in @($Device.Tags)) { if ($Config.Tags -contains $t) { return $true } }
+    return $false
+}
+
+function Save-TcmTailnetInfo {
+    <# Ergebnis der Abfrage mit Zeitstempel ins Inventar (ohne Geheimnisse). #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Hostname, $Found, [string]$Note = '')
+    $inv = Read-TcmInventory $Paths $Hostname
+    if (-not $inv) { throw "$Hostname ist nicht im Inventar." }
+    $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $o = [ordered]@{ At = $now; Found = [bool]$Found; Note = $Note }
+    if ($Found) {
+        $d = $Found.Device
+        $o.Match = $Found.Match; $o.Id = $d.Id; $o.Name = $d.Name; $o.Ip = [string](@($d.Ips | Where-Object { $_ -match '^[0-9.]+$' }) | Select-Object -First 1)
+        $o.NodeKey = $d.NodeKey; $o.Authorized = $d.Authorized; $o.Online = $d.Online; $o.LastSeen = $d.LastSeen; $o.Tags = @($d.Tags)
+    }
+    $inv | Add-Member -NotePropertyName Tailnet -NotePropertyValue ([pscustomobject]$o) -Force
+    Save-TcmInventory $Paths $inv
+    return $inv
+}
+
+function Get-TcmTailnetState {
+    <# Geraet im Tailnet suchen und den Stand im Inventar speichern. Gibt Config, Token, Found und Inventar zurueck. #>
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$Hostname)
+    $cfg = Get-TcmTailnetConfig $Settings
+    $inv = Read-TcmInventory $Paths $Hostname
+    if (-not $inv) { throw "$Hostname ist nicht im Inventar." }
+    $nk = ''; $ip = ''
+    if ($inv.PSObject.Properties['Tailnet'] -and $inv.Tailnet -and $inv.Tailnet.PSObject.Properties['NodeKey']) { $nk = [string]$inv.Tailnet.NodeKey; $ip = [string]$inv.Tailnet.Ip }
+    if ($inv.PSObject.Properties['TailnetReport'] -and $inv.TailnetReport) {
+        if ($inv.TailnetReport.NodeKey) { $nk = [string]$inv.TailnetReport.NodeKey }
+        if (-not $ip) { $ip = [string]$inv.TailnetReport.Ip }
+    }
+    $tok = Get-TcmTailnetToken $cfg
+    $found = Find-TcmTailnetDevice -Devices (Get-TcmTailnetDevices $cfg $tok) -Hostname $Hostname -NodeKey $nk -Ip $ip
+    $inv = Save-TcmTailnetInfo $Paths $Hostname $found $(if ($found) { '' } else { 'nicht im Tailnet gefunden' })
+    Write-TcmAudit 'Tailnet abgefragt' "$Hostname ($(if ($found) { 'gefunden' } else { 'nicht gefunden' }))" $Paths
+    return [pscustomobject]@{ Config = $cfg; Token = $tok; Found = $found; Inventory = $inv }
+}
+
+function Approve-TcmTailnetDevice {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Hostname, [Parameter(Mandatory)]$State)
+    $cfg = $State.Config; $d = $State.Found.Device
+    if ($cfg.Headscale) { throw 'Headscale kennt keine Freigabe: Mit Auth-Key angemeldete Geräte sind sofort im Tailnet.' }
+    if (-not (Test-TcmTailnetTagged $d $cfg)) { throw "Das Gerät im Tailnet trägt keinen der Tags $($cfg.Tags -join ', ') - aus Sicherheitsgründen nicht freigegeben." }
+    [void](Invoke-TcmTailnetApi -Method POST -Url "$($cfg.Api)/device/$([Uri]::EscapeDataString($d.Id))/authorized" -Token $State.Token -Body '{"authorized":true}')
+    $d.Authorized = $true
+    [void](Save-TcmTailnetInfo $Paths $Hostname $State.Found)
+    Write-TcLog "Tailnet: $Hostname freigegeben ($($d.Name))" 'OK'
+    Write-TcmAudit 'Tailnet: freigegeben' "$Hostname ($($d.Name))" $Paths
+}
+
+function Remove-TcmTailnetDevice {
+    param([Parameter(Mandatory)]$Paths, [Parameter(Mandatory)][string]$Hostname, [Parameter(Mandatory)]$State)
+    $cfg = $State.Config; $d = $State.Found.Device
+    if (-not (Test-TcmTailnetTagged $d $cfg)) { throw "Das Gerät im Tailnet trägt keinen der Tags $($cfg.Tags -join ', ') - aus Sicherheitsgründen nicht entfernt." }
+    $url = $(if ($cfg.Headscale) { "$($cfg.Api)/node/$([Uri]::EscapeDataString($d.Id))" } else { "$($cfg.Api)/device/$([Uri]::EscapeDataString($d.Id))" })
+    [void](Invoke-TcmTailnetApi -Method DELETE -Url $url -Token $State.Token)
+    [void](Save-TcmTailnetInfo $Paths $Hostname $null "entfernt am $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
+    Write-TcLog "Tailnet: $Hostname entfernt ($($d.Name))" 'OK'
+    Write-TcmAudit 'Tailnet: entfernt' "$Hostname ($($d.Name))" $Paths
+}
+
+function New-TcmTailnetPolicy {
+    <# Tailnet-Regeln (HuJSON) zum Einfuegen in die Admin-Konsole bzw. die Headscale-Policy-Datei:
+       Admins -> Thin Clients nur TCP 22; Thin Clients duerfen nichts im Tailnet erreichen. #>
+    param([Parameter(Mandatory)]$Config, [string]$Admins)
+    if (-not $Admins) { $Admins = $(if ($Config.Headscale) { 'autogroup:member' } else { 'autogroup:admin' }) }
+    $src = @($Admins -split '[,\s]+' | Where-Object { $_ })
+    foreach ($s in $src) { if ($s -notmatch '^(autogroup:[a-z]+|group:[A-Za-z0-9._-]+|[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]*)$') { throw "Ungültiger Eintrag bei ""Zugriff für"": $s" } }
+    $q = { param($a) '[' + ((@($a) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']' }
+    $owners = (@($Config.Tags | ForEach-Object { "        ""$_"": $(& $q $src)," }) -join "`n")
+    $denyAll = (@($Config.Tags | ForEach-Object { '"' + $_ + ':22"' }) -join ', ')
+    $tests = (@($Config.Tags | ForEach-Object { '        {"src": "' + $_ + '", "deny": [' + $denyAll + ']},' }) -join "`n")
+    $where = $(if ($Config.Headscale) { 'in die Policy-Datei von Headscale (policy.path) und Headscale neu laden' } else { 'in der Tailscale-Admin-Konsole unter "Access controls" (den GANZEN bisherigen Inhalt ersetzen)' })
+    $t = @"
+// Tailnet-Regeln fuer Thin Clients (xubuntu-thinclient-builder), erzeugt vom ThinClientManager v$(Get-TcVersion)
+// Einfuegen $where.
+// Erlaubt: $($src -join ', ') -> Thin Clients nur TCP 22 (SSH; Fernwartung laeuft durch den SSH-Tunnel).
+//          Jeder Benutzer -> seine eigenen Geraete: alles.
+// Verboten: Thin Clients -> irgendwohin im Tailnet, andere Ports auf den Thin Clients.
+// Die Firewall auf dem Thin Client laesst aus dem Tailnet ohnehin nur TCP 22 herein.
+{
+    "tagOwners": {
+$owners
+    },
+
+    "grants": [
+        {"src": $(& $q $src), "dst": $(& $q $Config.Tags), "ip": ["tcp:22"]},
+        {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
+    ],
+"@
+    if (-not $Config.Headscale) {
+        $t += @"
+
+
+    // Tailscale SSH nur auf eigenen Geraeten; Thin Clients nutzen ihr eigenes SSH mit Schluessel aus dem Tresor.
+    "ssh": [
+        {"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot", "root"]},
+    ],
+
+    // Prueft die Regeln beim Speichern: Thin Clients erreichen einander nicht.
+    "tests": [
+$tests
+    ],
+"@
+    }
+    return ($t + "`n}`n")
 }
 
 # -----------------------------------------------------------------------------
@@ -1604,7 +1832,11 @@ function Show-TcmMain {
     $bReport = New-TcmControl Button $tClients 338 528 154 30 'Report öffnen'
     $bFolder = New-TcmControl Button $tClients 497 528 154 30 'Ordner öffnen'
     $bPw = New-TcmControl Button $tClients 656 528 154 30 'Passwörter ...'
-    $tbDetail = New-TcmControl TextBox $tClients 20 566 790 180
+    $bTsState = New-TcmControl Button $tClients 20 562 154 30 'Tailnet: Status'
+    $bTsOk = New-TcmControl Button $tClients 179 562 154 30 'Im Tailnet freigeben'
+    $bTsDel = New-TcmControl Button $tClients 338 562 154 30 'Aus Tailnet entfernen'
+    [void](New-TcmControl Label $tClients 497 569 313 20 'Fernzugang: Zugang unter Einstellungen > Tailnet.')
+    $tbDetail = New-TcmControl TextBox $tClients 20 600 790 160
     $tbDetail.Multiline = $true; $tbDetail.ReadOnly = $true; $tbDetail.ScrollBars = 'Vertical'; $tbDetail.Font = New-Object Drawing.Font('Consolas', 8.5)
     $script:Tcm.Detail = $tbDetail; $script:Tcm.Search = $tbSearch
     $script:Tcm.Fill = {
@@ -1656,10 +1888,16 @@ function Show-TcmMain {
                 $s = $j.Status
                 $t += '', "--- Letzter bekannter Status ($($s.At), über $($s.Address)) ---"
                 foreach ($k in @(@('uptime', 'Läuft seit'), @('boot', 'Letzter Start'), @('os', 'System'), @('build', 'Stick-Build'), @('updates', 'Updates offen'), @('reboot', 'Neustart nötig'),
-                        @('disk', 'Platte'), @('readonly', 'Nur-Lesen'), @('terminal', 'Terminal'), @('cisco', 'Cisco VPN'), @('vnc', 'Fernwartung'))) {
+                        @('disk', 'Platte'), @('readonly', 'Nur-Lesen'), @('terminal', 'Terminal'), @('cisco', 'Cisco VPN'), @('vnc', 'Fernwartung'), @('tailscale', 'Tailscale'))) {
                     if ($s.PSObject.Properties[$k[0]]) { $t += ('{0,-15} {1}' -f ($k[1] + ':'), $s.($k[0])) }
                 }
             } else { $t += '', 'Status: noch nie abgefragt (Knopf "Status abfragen").' }
+            if ($j.PSObject.Properties['TailnetReport'] -and $j.TailnetReport) { $t += '', "Tailscale:      $($j.TailnetReport.Text) (laut Report)"; if ($j.TailnetReport.Server) { $t += "Tailnet:        $($j.TailnetReport.Server)" } }
+            if ($j.PSObject.Properties['Tailnet'] -and $j.Tailnet) {
+                $n = $j.Tailnet
+                if ($n.Found) { $t += "Im Tailnet:     $($n.Name), $($n.Ip), $(if ($n.Authorized) { 'freigegeben' } else { 'WARTET AUF FREIGABE' }), $(if ($n.Online) { 'online' } else { "offline (zuletzt $($n.LastSeen))" }) - Stand $($n.At)" }
+                else { $t += "Im Tailnet:     $($n.Note) - Stand $($n.At)" }
+            }
             if ($j.PSObject.Properties['LastLogs'] -and $j.LastLogs) { $t += "Logs geholt:    $($j.LastLogs.At) ($($j.LastLogs.File))" }
         }
         $script:Tcm.Detail.Text = $t -join "`r`n"
@@ -1703,7 +1941,7 @@ function Show-TcmMain {
                 $inv | Add-Member -NotePropertyName LastCheck -NotePropertyValue ([pscustomobject]@{ At = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Ok = $false; Address = $c.Ip; Message = 'nicht erreichbar (SSH-Port)' }) -Force
                 Save-TcmInventory $script:Tcm.Paths $inv; $c.Inv = $inv; & $script:Tcm.Fill
             }
-            [void][Windows.Forms.MessageBox]::Show(("$($c.Id) ist gerade nicht erreichbar (SSH, kurz geprüft unter $(if ($c.Ip) { $c.Ip + ' und ' })dem Gerätenamen).`n`n" +
+            [void][Windows.Forms.MessageBox]::Show(("$($c.Id) ist gerade nicht erreichbar (SSH, kurz geprüft unter $(if ($c.Ip) { $c.Ip + ', ' })dem Gerätenamen$(if ($c.PSObject.Properties['TailnetIp'] -and $c.TailnetIp) { ' und der Tailnet-IP ' + $c.TailnetIp })).`n`n" +
                     "Ist das Gerät an und im selben Netz? Aus einem anderen Netz (z. B. VPN) geht es oft nicht.`n`nLetzter bekannter Stand: $last."), 'Nicht erreichbar', 'OK', 'Information')
             return $null
         }
@@ -1754,6 +1992,37 @@ function Show-TcmMain {
             if (-not (& $script:Tcm.Unlock)) { return }
             Show-TcmClientPasswords -Hostname $c.Id
         })
+    # Tailnet (ab v0.8.1): Geraet im Tailnet suchen, freigeben, entfernen - nur auf Knopfdruck
+    $script:Tcm.TsRun = {
+        param([string]$Do)
+        $c = & $script:Tcm.Cur
+        if (-not $c -or $c.Source -ne 'Inventar') { [void][Windows.Forms.MessageBox]::Show('Bitte ein Gerät aus dem Inventar wählen.', 'Tailnet', 'OK', 'Information'); return }
+        if (-not (& $script:Tcm.Unlock)) { return }
+        $script:Tcm.Form.Cursor = 'WaitCursor'; $script:Tcm.Status.Text = "Frage das Tailnet nach $($c.Id) ..."; $script:Tcm.Form.Refresh()
+        try { $st = Get-TcmTailnetState -Paths $script:Tcm.Paths -Settings $script:Tcm.Settings -Hostname $c.Id }
+        catch { $script:Tcm.Form.Cursor = 'Default'; $script:Tcm.Status.Text = ''; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Tailnet', 'OK', 'Warning'); return }
+        $script:Tcm.Form.Cursor = 'Default'; $script:Tcm.Status.Text = ''
+        $c.Inv = $st.Inventory; if ($st.Inventory.Tailnet.Found) { $c | Add-Member -NotePropertyName TailnetIp -NotePropertyValue ([string]$st.Inventory.Tailnet.Ip) -Force }
+        & $script:Tcm.ShowDetail
+        if (-not $st.Found) { [void][Windows.Forms.MessageBox]::Show("$($c.Id) wurde im Tailnet nicht gefunden (weder über den Geräteschlüssel aus dem Report noch eindeutig über Name oder IP).", 'Tailnet', 'OK', 'Information'); return }
+        $d = $st.Found.Device
+        $how = @{ nodekey = 'Geräteschlüssel aus dem Report (eindeutig)'; ip = 'Tailnet-IP aus dem Report'; name = 'nur über den Namen - bitte genau prüfen' }[$st.Found.Match]
+        $info = "Gerät im Tailnet: $($d.Name)`nIP: $(@($d.Ips) -join ', ')`nTags: $(@($d.Tags) -join ', ')`nZugeordnet über: $how`nFreigegeben: $(if ($d.Authorized) { 'ja' } else { 'NEIN' })   Online: $(if ($d.Online) { 'ja' } else { 'nein' })"
+        if ($Do -eq 'state') { [void][Windows.Forms.MessageBox]::Show($info, "Tailnet: $($c.Id)", 'OK', 'Information'); return }
+        if ($Do -eq 'approve' -and $d.Authorized) { [void][Windows.Forms.MessageBox]::Show("$info`n`nDas Gerät ist schon freigegeben.", 'Tailnet', 'OK', 'Information'); return }
+        $q = $(if ($Do -eq 'approve') { "$info`n`nDieses Gerät im Tailnet freigeben? Danach ist es per SSH über das Tailnet erreichbar." }
+            else { "$info`n`nDieses Gerät aus dem Tailnet ENTFERNEN? Es ist danach nicht mehr über das Tailnet erreichbar. Wieder hinein nur mit neuem Auth-Key (am Gerät: sudo thinclient-tailscale join <datei>) oder Neuinstallation." })
+        if ([Windows.Forms.MessageBox]::Show($q, "Tailnet: $($c.Id)", 'YesNo', $(if ($Do -eq 'approve') { 'Question' } else { 'Warning' }), 'Button2') -ne 'Yes') { return }
+        $script:Tcm.Form.Cursor = 'WaitCursor'
+        try { if ($Do -eq 'approve') { Approve-TcmTailnetDevice -Paths $script:Tcm.Paths -Hostname $c.Id -State $st } else { Remove-TcmTailnetDevice -Paths $script:Tcm.Paths -Hostname $c.Id -State $st } }
+        catch { $script:Tcm.Form.Cursor = 'Default'; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Tailnet', 'OK', 'Warning'); return }
+        $script:Tcm.Form.Cursor = 'Default'
+        $c.Inv = Read-TcmInventory $script:Tcm.Paths $c.Id; & $script:Tcm.ShowDetail
+        $script:Tcm.Status.Text = "$($c.Id): $(if ($Do -eq 'approve') { 'im Tailnet freigegeben' } else { 'aus dem Tailnet entfernt' })."
+    }
+    $bTsState.Add_Click({ & $script:Tcm.TsRun 'state' })
+    $bTsOk.Add_Click({ & $script:Tcm.TsRun 'approve' })
+    $bTsDel.Add_Click({ & $script:Tcm.TsRun 'remove' })
     $script:Tcm.ImportRun = {
         param([object[]]$Items)
         $Items = @($Items)
@@ -2076,7 +2345,7 @@ function Show-TcmMain {
             if ($d.ShowDialog() -eq 'OK') { $script:Tcm.S.Sync.Text = (ConvertTo-TcUncPath $d.SelectedPath) }
         })
     $sSave.Add_Click({
-            $s = [pscustomobject]@{ SyncPath = $script:Tcm.S.Sync.Text.Trim(); CheckUpdatesOnStart = $script:Tcm.S.Check.Checked; SyncAsk = $script:Tcm.Settings.SyncAsk }
+            $s = [pscustomobject]@{ SyncPath = $script:Tcm.S.Sync.Text.Trim(); CheckUpdatesOnStart = $script:Tcm.S.Check.Checked; SyncAsk = $script:Tcm.Settings.SyncAsk; Tailnet = $script:Tcm.Settings.Tailnet }
             if ($s.SyncPath) { $s.SyncPath = ConvertTo-TcUncPath $s.SyncPath }
             try { Save-TcmSettings $script:Tcm.Paths $s; $script:Tcm.Settings = $s; $script:Tcm.S.Msg.Text = 'Gespeichert.'; & $script:Tcm.KFill }
             catch { $script:Tcm.S.Msg.Text = $_.Exception.Message }
@@ -2128,6 +2397,79 @@ function Show-TcmMain {
             try { Set-TcmVaultMaster -Current (ConvertTo-TcmSecure $old) -New (ConvertTo-TcmSecure $new); $old = $null; $new = $null; [void][Windows.Forms.MessageBox]::Show('Master-Passwort geändert.', 'Tresor', 'OK', 'Information') }
             catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Tresor', 'OK', 'Warning') }
             finally { $script:Tcm.Form.Cursor = 'Default' }
+        })
+    # Tailnet (ab v0.8.1): Zugang zur Tailscale-/Headscale-API und Regeln erzeugen
+    [void](New-TcmControl Label $tSet 20 462 160 20 'Tailnet (Fernzugang)')
+    $tn = $script:Tcm.Settings.Tailnet
+    [void](New-TcmControl Label $tSet 180 462 120 20 'Server')
+    $nServer = New-TcmControl TextBox $tSet 300 459 360 24; $nServer.Text = $tn.Server
+    [void](New-TcmControl Label $tSet 670 462 140 20 'leer = Tailscale')
+    [void](New-TcmControl Label $tSet 180 492 120 20 'Tags')
+    $nTags = New-TcmControl TextBox $tSet 300 489 360 24; $nTags.Text = $tn.Tags
+    [void](New-TcmControl Label $tSet 180 522 120 20 'OAuth-Client-ID')
+    $nId = New-TcmControl TextBox $tSet 300 519 360 24; $nId.Text = $tn.ClientId
+    [void](New-TcmControl Label $tSet 670 522 140 20 '(nur Tailscale)')
+    [void](New-TcmControl Label $tSet 180 552 120 20 'Secret / API-Key')
+    $nSec = New-TcmControl TextBox $tSet 300 549 360 24; $nSec.UseSystemPasswordChar = $true
+    [void](New-TcmControl Label $tSet 670 552 140 20 'leer = unverändert')
+    $nSave = New-TcmControl Button $tSet 300 582 120 30 'Speichern'
+    $nTest = New-TcmControl Button $tSet 426 582 120 30 'Testen'
+    $nPol = New-TcmControl Button $tSet 552 582 200 30 'Tailnet-Regeln erzeugen ...'
+    $nMsg = New-TcmControl Label $tSet 300 618 510 20 ''
+    [void](New-TcmControl Label $tSet 180 642 630 80 ('Tailscale: in der Admin-Konsole unter Settings > Trust credentials einen OAuth-Client mit dem Recht "Devices: Core" (Lesen und Schreiben) und den Tags der Thin Clients anlegen. ' +
+            'Headscale: "headscale apikeys create" - ein API-Key hat volle Admin-Rechte über Headscale. Secret bzw. Key liegen nur im Tresor. ' +
+            'Freigeben und Entfernen gehen nur bei Geräten mit einem der Tags.'))
+    $script:Tcm.N = @{ Server = $nServer; Tags = $nTags; Id = $nId; Sec = $nSec; Msg = $nMsg }
+    $script:Tcm.NRead = {
+        $N = $script:Tcm.N; $s = $script:Tcm.Settings
+        $s.Tailnet = [pscustomobject]@{ Server = $N.Server.Text.Trim().TrimEnd('/'); Tags = $N.Tags.Text.Trim(); ClientId = $N.Id.Text.Trim(); Admins = [string]$s.Tailnet.Admins }
+        $s
+    }
+    $nSave.Add_Click({
+            $N = $script:Tcm.N
+            try { $s = & $script:Tcm.NRead; Save-TcmSettings $script:Tcm.Paths $s; $script:Tcm.Settings = $s }
+            catch { $N.Msg.Text = $_.Exception.Message; return }
+            if ($N.Sec.Text) {
+                if (-not (& $script:Tcm.Unlock)) { $N.Msg.Text = 'Einstellungen gespeichert, Secret NICHT (Tresor gesperrt).'; return }
+                try { Set-TcmVaultSecret -Entry $script:TcmTailnetEntry -UserName $(if ($s.Tailnet.ClientId) { $s.Tailnet.ClientId } else { 'headscale' }) -Password (ConvertTo-TcmSecure $N.Sec.Text) }
+                catch { $N.Msg.Text = $_.Exception.Message; return }
+                $N.Sec.Text = ''
+            }
+            $N.Msg.Text = 'Gespeichert.'
+        })
+    $nTest.Add_Click({
+            $N = $script:Tcm.N
+            if (-not (& $script:Tcm.Unlock)) { return }
+            $script:Tcm.Form.Cursor = 'WaitCursor'
+            try {
+                $cfg = Get-TcmTailnetConfig $script:Tcm.Settings
+                $all = Get-TcmTailnetDevices $cfg (Get-TcmTailnetToken $cfg)
+                $mine = @($all | Where-Object { Test-TcmTailnetTagged $_ $cfg })
+                $N.Msg.Text = "OK: $($all.Count) Gerät(e) im Tailnet, davon $($mine.Count) mit $($cfg.Tags -join '/')$(if (@($mine | Where-Object { -not $_.Authorized }).Count) { ", $(@($mine | Where-Object { -not $_.Authorized }).Count) warten auf Freigabe" })."
+                Write-TcmAudit 'Tailnet-Zugang getestet' $(if ($cfg.Headscale) { 'Headscale' } else { 'Tailscale' })
+            } catch { $N.Msg.Text = $_.Exception.Message }
+            finally { $script:Tcm.Form.Cursor = 'Default' }
+        })
+    $nPol.Add_Click({
+            $s = & $script:Tcm.NRead
+            try { $cfg = Get-TcmTailnetConfig $s } catch { $script:Tcm.N.Msg.Text = $_.Exception.Message; return }
+            $f = New-Object Windows.Forms.Form; $f.Text = 'Tailnet-Regeln'; $f.Size = New-Object Drawing.Size(760, 640); $f.StartPosition = 'CenterParent'; $f.Font = $script:Tcm.Form.Font
+            [void](New-TcmControl Label $f 12 12 110 20 'Zugriff für')
+            $tA = New-TcmControl TextBox $f 122 9 380 24; $tA.Text = $(if ($s.Tailnet.Admins) { $s.Tailnet.Admins } elseif ($cfg.Headscale) { 'autogroup:member' } else { 'autogroup:admin' })
+            $bGen = New-TcmControl Button $f 512 8 110 26 'Neu erzeugen'
+            [void](New-TcmControl Label $f 122 36 610 34 'Wer per SSH auf die Thin Clients darf: autogroup:admin (Tailscale), autogroup:member, group:name oder Anmeldung (max@example.com). Mehrere mit Komma.')
+            $tx = New-TcmControl TextBox $f 12 74 720 470; $tx.Multiline = $true; $tx.ScrollBars = 'Both'; $tx.WordWrap = $false; $tx.ReadOnly = $true; $tx.Font = New-Object Drawing.Font('Consolas', 9)
+            $bCopy = New-TcmControl Button $f 12 556 200 30 'In die Zwischenablage'
+            $bCon = New-TcmControl Button $f 218 556 220 30 'Admin-Konsole öffnen'; $bCon.Enabled = [bool]$cfg.PolicyConsole
+            $lM = New-TcmControl Label $f 446 562 290 20 ''
+            $gen = { try { $tx.Text = (New-TcmTailnetPolicy -Config $cfg -Admins $tA.Text) -replace "`r?`n", "`r`n"; $lM.Text = '' } catch { $lM.Text = $_.Exception.Message } }.GetNewClosure()
+            & $gen
+            $bGen.Add_Click($gen)
+            $bCopy.Add_Click({ [Windows.Forms.Clipboard]::SetText($tx.Text); $lM.Text = 'Kopiert. In der Konsole den ganzen Inhalt ersetzen.' }.GetNewClosure())
+            $bCon.Add_Click({ Start-Process $cfg.PolicyConsole }.GetNewClosure())
+            [void]$f.ShowDialog($script:Tcm.Form)
+            if ($tA.Text.Trim() -ne [string]$s.Tailnet.Admins) { $s.Tailnet.Admins = $tA.Text.Trim(); try { Save-TcmSettings $script:Tcm.Paths $s; $script:Tcm.Settings = $s } catch { } }
+            $f.Dispose()
         })
     # ---------------- Start ----------------
     # Timer: Schluessel-Ordner beendeter Fenster loeschen; neuer Stick eingesteckt -> neue Reports anbieten

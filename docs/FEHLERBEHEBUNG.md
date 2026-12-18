@@ -86,6 +86,10 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 | Report: „Tailscale: … Anmeldung beim ersten Start“ | Bei der Installation kam der Thin Client nicht ins Tailnet (Internet, Key abgelaufen?). Er versucht es bei jedem Start erneut. Am Gerät: `sudo thinclient-tailscale status`, Log: `journalctl -u thinclient-tailscale-join`. Key abgelaufen: neuen Key in eine Datei legen, `sudo thinclient-tailscale join <datei>`. |
 | Report: „TAILSCALE GEWAEHLT, ABER …“ / „FEHLER bei der Installation“ | Paketquelle oder Signaturschlüssel nicht erreichbar oder Prüfsumme falsch. Gerät läuft ohne Fernzugang. Grund in `logs\skripte\late.log` und `tailscale-install.log`. |
 | Thin Client im Tailnet, aber SSH geht nicht | Tailnet-Regeln prüfen (`tcp:22` von deinem Konto zu `tag:thinclient`), Gerät freigegeben? Hat das Admin-Notebook Tailscale an? Am Gerät: `sudo thinclient-tailscale status`, `sudo nft list table inet thinclient_tailscale`. |
+| ThinClientManager, Tailnet: „Zugang abgelehnt (401)“ | Client-ID oder Secret falsch bzw. OAuth-Client gelöscht (Headscale: API-Key abgelaufen). Unter **Einstellungen → Tailnet** neu eintragen, **Speichern**, **Testen**. |
+| ThinClientManager, Tailnet: „Keine Berechtigung (403)“ | Dem OAuth-Client fehlt das Recht **Devices: Core** mit Schreiben, oder er hat nicht die Tags der Thin Clients. In der Konsole einen neuen OAuth-Client mit diesem Recht und den Tags anlegen. |
+| ThinClientManager, Tailnet: „nicht im Tailnet gefunden“ | Gerät nie angemeldet, schon entfernt oder neu installiert (neuer Geräteschlüssel; Report neu übernehmen). Unter **Tags** in den Einstellungen dieselben Tags wie beim Stick-Bau eintragen. |
+| ThinClientManager, Tailnet: „trägt keinen der Tags“ | Schutz: Geräte ohne einen der eingestellten Tags werden weder freigegeben noch entfernt. Tags in den Einstellungen prüfen; persönliche Geräte in der Konsole selbst verwalten. |
 
 ## Betrieb im Detail
 

@@ -54,6 +54,9 @@ Neue Begriffe kommen zuerst hierher.
 - **NLA (Network Level Authentication):** Bei Windows-RDP-Servern wird die Anmeldung geprüft, bevor
   die Sitzung startet. Ein falsches Passwort meldet der Thin Client dann selbst.
 - **Nur-Lesen-Modus:** Änderungen auf dem Thin Client landen im RAM und sind nach einem Neustart weg.
+- **OAuth-Client (Tailscale):** Zugang für Programme zur Tailscale-API, mit Client-ID und Secret und nur den
+  gewählten Rechten. Der ThinClientManager braucht „Devices: Core“, um Thin Clients freizugeben und zu entfernen.
+  Das Secret liegt nur im Tresor.
 - **Protokoll (`audit.log`):** Ab v0.7.0 die Datei im zentralen Ordner, in der steht, wer (Windows-
   Benutzer, Rechner) wann was im ThinClientManager gemacht hat. Ohne Passwörter.
 - **RDP (Remote Desktop Protocol):** Das Windows-Protokoll für die Fernanmeldung am Firmen-PC.

@@ -497,9 +497,10 @@ Template for the rules (replace the entire previous content):
 ```
 
 You can create a tag of its own per customer (e.g. `tag:tc-customer-a`, add it under `tagOwners`) and
-enter it as well when building the stick. **Headscale:** the rules have the same form there, but not
-every version knows `grants`, `tests` and `autogroup:admin` (not yet checked with Headscale). If in doubt,
-leave out `tests` and use a group with your users instead of `autogroup:admin`.
+enter it as well when building the stick. From v0.8.1 the ThinClientManager creates the rules to match
+your tags (see below). **Headscale:** knows `grants` but not `autogroup:admin`; use `autogroup:member`
+or a group with your users there. For Headscale the ThinClientManager creates a version without `tests`
+and `ssh` (not yet tried with Headscale).
 
 ### Build the stick
 
@@ -533,6 +534,52 @@ On the device, as `admin`:
 
 A device you delete in the console is unreachable at once. To add it again you need a new key (`join`)
 or a reinstallation.
+
+### In the ThinClientManager (from v0.8.1)
+
+You can also approve and remove devices and create the rules directly in the ThinClientManager, without
+the console.
+
+**Once: enter the access.**
+
+1. **Tailscale:** in the console under **Settings → Trust credentials** create an **OAuth client**.
+   Scope **Devices: Core** with read and write, tags: the tags of your thin clients (e.g.
+   `tag:thinclient`). Note the client ID and secret; Tailscale shows the secret only once.
+   **Headscale:** run `headscale apikeys create` on the server.
+2. In the ThinClientManager, tab **Einstellungen → Tailnet (Fernzugang)** (Settings → Tailnet, remote
+   access): leave **Server** empty (Tailscale) or enter `https://headscale.example.com`, **Tags** as when
+   building the stick, the **OAuth-Client-ID** (Tailscale only) and the **Secret / API-Key**. Then
+   **Speichern** (Save). The secret goes only into the vault (entry `Tailnet/API-Zugang`), never into
+   `settings.json`.
+3. **Testen** (Test) shows how many devices are in the tailnet and how many are waiting for approval.
+
+> **Caution, Headscale:** a Headscale API key has full admin rights over the whole server. It is kept only
+> in the vault, but whoever can open the vault can change everything in Headscale with it. Create the key
+> with a short lifetime (`--expiration`) and revoke it with `headscale apikeys expire` when needed.
+
+**Create the rules.** **Einstellungen → Tailnet-Regeln erzeugen …** (create tailnet rules) shows the rules
+for your tags. **Zugriff für** (access for) says who may reach the thin clients by SSH (default:
+`autogroup:admin` for Tailscale, `autogroup:member` for Headscale; also `group:name` or a login). Click
+**In die Zwischenablage** (copy), then **Admin-Konsole öffnen** (open admin console) and replace the whole
+content there. For Headscale the text goes into the server's policy file.
+
+**Thin clients in the tailnet.** In the **Thin Clients** tab choose a device from the inventory:
+
+| Button | Effect |
+|---|---|
+| **Tailnet: Status** | looks up the device in the tailnet and shows name, IP, tags, approval and online/offline |
+| **Im Tailnet freigeben** (approve) | approves a waiting device (Tailscale only; in Headscale devices are in at once) |
+| **Aus Tailnet entfernen** (remove) | deletes the device from the tailnet; back in only with a new key or a reinstallation |
+
+- The device is matched by the **node key from the report**, otherwise by the tailnet IP or the name. If it
+  matches only by name, the confirmation says so clearly; check carefully then.
+- Approve and remove work **only for devices with one of your tags**. This way the ThinClientManager cannot
+  remove your notebook or other personal devices.
+- Every lookup, approval and removal is in the audit log with time and Windows user.
+- **Connect, status and logs** use the tailnet IP automatically if the device cannot be reached in the LAN
+  or by its name. The host key is checked against the vault as always.
+- **Status abfragen** (query status) also shows the line **Tailscale** (on/off, state, tailnet IP).
+- The overview page shows the tailnet IP below the IP address and uses it as well if the LAN does not work.
 
 ## Reinstall
 

@@ -375,6 +375,94 @@ if ($cli) {
     $r = Import-TcmReport -Paths $VP -Dir $d3
     Check 'Import: Neuinstallation (neuerer Report, gleiche MAC) -> alter Stand im Archiv' ($r.Ok -and @(Get-ChildItem -LiteralPath (Join-Path $VP.Data 'clients-archiv') -Directory -Filter 'tc-test-03-*').Count -eq 1) $r.Message
 
+    Write-Host "`n== 10b. Tailnet (v0.8.1): Report, Erreichbarkeit, Freigeben/Entfernen (API ersetzt), Regeln"
+    Check 'Test-TcmTailnetIp: 100.64.0.1 und 100.127.255.254 ja, 100.63.x/100.128.x/192.0.2.1 nein' ((Test-TcmTailnetIp '100.64.0.1') -and (Test-TcmTailnetIp '100.127.255.254') -and -not (Test-TcmTailnetIp '100.63.1.1') -and -not (Test-TcmTailnetIp '100.128.0.1') -and -not (Test-TcmTailnetIp '192.0.2.1'))
+    $dT = & $mkReport 'tc-tail-01' -Date '2026-12-08 10:00:00' -Mac 'aa:bb:cc:dd:ee:51'
+    $nkT = 'nodekey:' + ('ab' * 32)
+    Add-Content -LiteralPath (Join-Path $dT 'report.txt') -Value @('Tailscale         : an, verbunden - 100.101.102.103 (tc-tail-01)', 'Tailnet-Server    : tailscale.com (Tags: tag:thinclient)', "Tailnet-Geraet    : $nkT", 'Tailnet-IP        : 100.101.102.103')
+    $infT = ConvertFrom-TcmReport ([IO.File]::ReadAllText((Join-Path $dT 'report.txt')))
+    Check 'Report: Tailscale-Zeilen (Text, Server, Geraeteschluessel, Tailnet-IP)' ($infT.Tailnet.NodeKey -eq $nkT -and $infT.Tailnet.Ip -eq '100.101.102.103' -and $infT.Tailnet.Text -like 'an, verbunden*' -and $infT.Tailnet.Server -like 'tailscale.com*')
+    Check 'Report ohne Tailscale: kein Tailnet-Eintrag' ($null -eq $inf.Tailnet)
+    $r = Import-TcmReport -Paths $VP -Dir $dT
+    $invT = Read-TcmInventory $VP 'tc-tail-01'
+    Check 'Import: Tailnet-Angaben aus dem Report im Inventar (TailnetReport)' ($r.Ok -and $invT.TailnetReport.NodeKey -eq $nkT) $r.Message
+    $cT = @((Get-TcmInventory $VP) | Where-Object { $_.Id -eq 'tc-tail-01' })[0]
+    Check 'Geraeteliste (Uebersicht und Manager): Tailnet-IP aus dem Report' ($cT.TailnetIp -eq '100.101.102.103')
+    $lst = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $lst.Start(); $port = $lst.LocalEndpoint.Port
+    try { $re = Test-TcReach -Clients @([pscustomobject]@{ Id = 'tc-gibt-es-nicht-x9'; Ip = '192.0.2.1'; TailnetIp = '127.0.0.1' }) -TimeoutMs 800 -SshPort $port }
+    finally { $lst.Stop() }
+    Check 'Erreichbarkeit: LAN und Name nicht erreichbar -> Tailnet-IP wird versucht und genommen' ($re['tc-gibt-es-nicht-x9'].ok -and $re['tc-gibt-es-nicht-x9'].addr -eq '127.0.0.1') ($re['tc-gibt-es-nicht-x9'] | Out-String)
+
+    # API ersetzen: jeder Aufruf wird mitgeschrieben, Antworten wie Tailscale/Headscale
+    $script:Api = New-Object System.Collections.ArrayList
+    $script:ApiDevices = @(
+        [pscustomobject]@{ nodeId = 'nT1'; name = 'tc-tail-01.example.ts.net'; hostname = 'tc-tail-01'; addresses = @('100.101.102.103', 'fd7a::1'); nodeKey = $nkT; authorized = $false; connectedToControl = $true; lastSeen = $null; tags = @('tag:thinclient') },
+        [pscustomobject]@{ nodeId = 'nX'; name = 'notebook.example.ts.net'; hostname = 'notebook'; addresses = @('100.64.0.5'); nodeKey = 'nodekey:' + ('cd' * 32); authorized = $true; connectedToControl = $true; lastSeen = $null; tags = @() },
+        [pscustomobject]@{ nodeId = 'nU'; name = 'tc-ohne-tag.example.ts.net'; hostname = 'tc-ohne-tag'; addresses = @('100.64.0.9'); nodeKey = 'nodekey:' + ('ef' * 32); authorized = $false; connectedToControl = $false; lastSeen = '2026-12-01T10:00:00Z'; tags = @() },
+        [pscustomobject]@{ nodeId = 'nL'; name = 'ohne-felder.example.ts.net'; hostname = 'ohne-felder'; addresses = @('100.64.0.10'); nodeKey = 'nodekey:' + ('01' * 32); authorized = $true; connectedToControl = $true })   # lastSeen/tags fehlen wie bei der echten API
+    function Invoke-TcmTailnetApi {
+        param([string]$Method, [string]$Url, [string]$Token, $Body, [string]$ContentType = 'application/json')
+        [void]$script:Api.Add([pscustomobject]@{ Method = $Method; Url = $Url; Token = $Token; Body = $Body })
+        if ($Url -like '*/oauth/token') { return [pscustomobject]@{ access_token = 'tok-123'; expires_in = 3600 } }
+        if ($Url -like '*/tailnet/-/devices') { return [pscustomobject]@{ devices = $script:ApiDevices } }
+        if ($Url -like '*/api/v1/node') { return [pscustomobject]@{ nodes = @([pscustomobject]@{ id = '7'; name = 'tc-tail-01'; givenName = 'tc-tail-01'; ipAddresses = @('100.101.102.103'); nodeKey = $nkT; online = $true; tags = @('tag:thinclient') }) } }
+        return $null
+    }
+    $secT = 'tskey-client-TESTSECRET-' + [guid]::NewGuid().ToString('N')
+    $sT = Read-TcmSettings $VP
+    Check 'Einstellungen: Tailnet-Standard (Tailscale, tag:thinclient)' ($sT.Tailnet.Server -eq '' -and $sT.Tailnet.Tags -eq 'tag:thinclient')
+    $sT.Tailnet.ClientId = 'kXYZ123'; $sT.Tailnet.Tags = 'tag:thinclient, tag:tc-kunde-a'
+    Save-TcmSettings $VP $sT
+    $sT = Read-TcmSettings $VP
+    Check 'Einstellungen: Client-ID und Tags gespeichert' ($sT.Tailnet.ClientId -eq 'kXYZ123' -and (Get-TcmTailnetConfig $sT).Tags.Count -eq 2)
+    $sBad = Read-TcmSettings $VP; $sBad.Tailnet.Server = 'http://headscale.example.com'
+    Check 'Einstellungen: Server ohne https abgelehnt' (Throws { Save-TcmSettings $VP $sBad } '*https://*')
+    Check 'Ohne Secret im Tresor: klare Meldung' (Throws { Get-TcmTailnetToken (Get-TcmTailnetConfig $sT) } '*Kein Tailnet-Zugang*')
+    Set-TcmVaultSecret -Entry $script:TcmTailnetEntry -UserName 'kXYZ123' -Password (ConvertTo-TcmSecure $secT)
+    $stTs = Get-TcmTailnetState -Paths $VP -Settings $sT -Hostname 'tc-tail-01'
+    $tokCall = @($script:Api | Where-Object { $_.Url -like '*/oauth/token' })[0]
+    Check 'Tailscale: OAuth-Token per POST mit Client-ID, Secret aus dem Tresor, client_credentials' ($tokCall.Method -eq 'POST' -and $tokCall.Url -eq 'https://api.tailscale.com/api/v2/oauth/token' -and $tokCall.Body.client_id -eq 'kXYZ123' -and $tokCall.Body.client_secret -eq $secT -and $tokCall.Body.grant_type -eq 'client_credentials')
+    Check 'Tailscale: Geraeteliste mit dem Token' (@($script:Api | Where-Object { $_.Url -eq 'https://api.tailscale.com/api/v2/tailnet/-/devices' -and $_.Token -eq 'tok-123' }).Count -eq 1)
+    Check 'Zuordnung ueber den Geraeteschluessel aus dem Report' ($stTs.Found.Match -eq 'nodekey' -and $stTs.Found.Device.Id -eq 'nT1')
+    $invT = Read-TcmInventory $VP 'tc-tail-01'
+    Check 'Inventar: Stand im Tailnet mit Zeitstempel (wartet auf Freigabe)' ($invT.Tailnet.Found -and -not $invT.Tailnet.Authorized -and $invT.Tailnet.Ip -eq '100.101.102.103' -and $invT.Tailnet.At)
+    $script:Api.Clear()
+    Approve-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stTs
+    $ap = @($script:Api)
+    Check 'Freigeben: POST /device/<nodeId>/authorized {"authorized":true}' ($ap.Count -eq 1 -and $ap[0].Method -eq 'POST' -and $ap[0].Url -eq 'https://api.tailscale.com/api/v2/device/nT1/authorized' -and $ap[0].Body -eq '{"authorized":true}' -and $ap[0].Token -eq 'tok-123')
+    Check 'Freigeben: im Inventar vermerkt' ((Read-TcmInventory $VP 'tc-tail-01').Tailnet.Authorized)
+    $cfgT = Get-TcmTailnetConfig $sT
+    $fU = Find-TcmTailnetDevice -Devices (Get-TcmTailnetDevices $cfgT 'tok-123') -Hostname 'tc-ohne-tag'
+    Check 'Zuordnung nur ueber den Namen wird als solche gekennzeichnet' ($fU.Match -eq 'name')
+    $stU = [pscustomobject]@{ Config = $cfgT; Token = 'tok-123'; Found = $fU }
+    $script:Api.Clear()
+    Check 'Geraet ohne Thin-Client-Tag: Freigeben verweigert, kein API-Aufruf' ((Throws { Approve-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stU } '*Tags*') -and $script:Api.Count -eq 0)
+    Check 'Geraet ohne Thin-Client-Tag: Entfernen verweigert, kein API-Aufruf' ((Throws { Remove-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stU } '*Tags*') -and $script:Api.Count -eq 0)
+    $dupA = [pscustomobject]@{ Id = 'a'; Name = 'tc-zwei.x'; Host = 'tc-zwei'; Ips = @('100.64.1.1'); NodeKey = ''; Tags = @('tag:thinclient') }; $dupB = [pscustomobject]@{ Id = 'b'; Name = 'tc-zwei-1.x'; Host = 'tc-zwei'; Ips = @('100.64.1.2'); NodeKey = ''; Tags = @('tag:thinclient') }
+    Check 'Zwei Geraete mit gleichem Namen und ohne Schluessel/IP: keine Zuordnung' ($null -eq (Find-TcmTailnetDevice -Devices @($dupA, $dupB) -Hostname 'tc-zwei'))
+    Remove-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stTs
+    Check 'Entfernen: DELETE /device/<nodeId>, Inventar vermerkt' ($script:Api[-1].Method -eq 'DELETE' -and $script:Api[-1].Url -eq 'https://api.tailscale.com/api/v2/device/nT1' -and -not (Read-TcmInventory $VP 'tc-tail-01').Tailnet.Found)
+    # Headscale
+    $sH = Read-TcmSettings $VP; $sH.Tailnet.Server = 'https://headscale.example.com'; $sH.Tailnet.ClientId = ''
+    $cfgH = Get-TcmTailnetConfig $sH
+    $script:Api.Clear()
+    $stH = Get-TcmTailnetState -Paths $VP -Settings $sH -Hostname 'tc-tail-01'
+    Check 'Headscale: kein OAuth, API-Key als Token, GET /api/v1/node' ($cfgH.Headscale -and -not @($script:Api | Where-Object { $_.Url -like '*oauth*' }).Count -and $script:Api[0].Url -eq 'https://headscale.example.com/api/v1/node' -and $script:Api[0].Token -eq $secT)
+    Check 'Headscale: Geraet gefunden, gilt als freigegeben' ($stH.Found.Match -eq 'nodekey' -and $stH.Found.Device.Id -eq '7' -and $stH.Found.Device.Authorized)
+    Check 'Headscale: Freigeben gibt es nicht (klare Meldung)' (Throws { Approve-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stH } '*Headscale*')
+    Remove-TcmTailnetDevice -Paths $VP -Hostname 'tc-tail-01' -State $stH
+    Check 'Headscale: Entfernen = DELETE /api/v1/node/<id>' ($script:Api[-1].Method -eq 'DELETE' -and $script:Api[-1].Url -eq 'https://headscale.example.com/api/v1/node/7')
+    # Regeln
+    $strip = { param($x) (($x -split "`n" | ForEach-Object { $_ -replace '^\s*//.*$', '' }) -join "`n") -replace ',(\s*[\]}])', '$1' }
+    $polT = New-TcmTailnetPolicy -Config $cfgT
+    $jT = (& $strip $polT) | ConvertFrom-Json
+    Check 'Regeln Tailscale: gueltiges HuJSON, beide Tags mit autogroup:admin, nur tcp:22, Tests' ($jT.tagOwners.'tag:thinclient'[0] -eq 'autogroup:admin' -and $jT.tagOwners.'tag:tc-kunde-a' -and $jT.grants[0].ip[0] -eq 'tcp:22' -and @($jT.grants[0].dst).Count -eq 2 -and @($jT.tests).Count -eq 2 -and $jT.ssh)
+    $jH = (& $strip (New-TcmTailnetPolicy -Config $cfgH)) | ConvertFrom-Json
+    Check 'Regeln Headscale: autogroup:member, ohne tests/ssh' ($jH.grants[0].src[0] -eq 'autogroup:member' -and -not $jH.PSObject.Properties['tests'] -and -not $jH.PSObject.Properties['ssh'])
+    Check 'Regeln: eigene Admins (group/Anmeldung) moeglich, Unsinn abgelehnt' ((((& $strip (New-TcmTailnetPolicy -Config $cfgT -Admins 'group:it, max@example.com')) | ConvertFrom-Json).grants[0].src.Count -eq 2) -and (Throws { New-TcmTailnetPolicy -Config $cfgT -Admins '"; drop' } '*Ungültig*'))
+    $leak = @(Get-ChildItem -LiteralPath $VP.Data, (Split-Path -Parent $VP.Settings) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.kdbx' -and [IO.File]::ReadAllText($_.FullName).Contains($secT) })
+    Check 'Tailnet-Secret nur im Tresor (nicht in settings.json, Inventar, Protokoll, Log)' ($leak.Count -eq 0 -and -not ([IO.File]::ReadAllText($script:TcLogFile).Contains($secT))) (($leak | ForEach-Object FullName) -join ', ')
+
     Write-Host "`n== 11. Verbinden, Status, Master-Passwort"
     $kd = New-TcmKeyDir -Hostname 'tc-test-01'
     $acl = @((Get-Acl -LiteralPath (Split-Path -Parent $kd)).Access | ForEach-Object { [string]$_.IdentityReference })

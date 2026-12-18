@@ -527,6 +527,26 @@ siehe STATUS.md.
   statische Binärdateien ohne Paketquelle (keine automatischen Updates), Freigabe der Geräte per API im
   ThinClientManager in v0.8.0 (bräuchte ein mächtiges API-Geheimnis; geplant für v0.8.1 mit OAuth-Client nur mit Recht „Geräte“).
 
+### Tailnet im ThinClientManager (ab v0.8.1)
+- Einstellungen in `settings.json` unter `Tailnet` (Server, Tags, Client-ID, Zugriff für). Secret bzw. API-Key im
+  Tresor (`Tailnet/API-Zugang`, Gruppe wird in älteren Tresoren beim ersten Speichern angelegt).
+- Tailscale: OAuth-Client gegen Token tauschen (`POST https://api.tailscale.com/api/v2/oauth/token`,
+  `client_credentials`, Token 1 Stunde, nur im Speicher), Geräte `GET /api/v2/tailnet/-/devices`, Freigabe
+  `POST /api/v2/device/<nodeId>/authorized` mit `{"authorized":true}`, Entfernen `DELETE /api/v2/device/<nodeId>`.
+  Benötigtes Recht: `devices:core` (verlangt beim Anlegen Tags).
+- Headscale: API-Key als `Bearer`, Geräte `GET /api/v1/node`, Entfernen `DELETE /api/v1/node/<id>`. Kein
+  Freigabe-Schritt (mit Auth-Key angemeldete Geräte sind sofort drin).
+- Alle Aufrufe laufen über `Invoke-TcmTailnetApi` (Zeitlimit 20 s, keine Wiederholung, verständliche Meldung bei
+  401/403/404); die Tests ersetzen genau diese Funktion.
+- Zuordnung Inventar → Tailnet: Geräteschlüssel aus dem Report (`Tailnet-Geraet`), sonst Tailnet-IP, sonst
+  Name (nur bei genau einem Treffer). Freigeben und Entfernen nur bei Geräten mit einem eingestellten Tag.
+  Ergebnis mit Zeitstempel im Inventar unter `Tailnet`; die Angaben aus dem Report unter `TailnetReport`.
+- Erreichbarkeit (`Test-TcReach`, gemeinsam mit der Übersichtsseite): LAN-IP, dann Name, dann Tailnet-IP
+  (`TailnetIp` aus dem Report bzw. aus der letzten Tailnet-Abfrage). `Status abfragen` speichert eine Tailnet-IP
+  nicht als LAN-IP.
+- Regeln: `New-TcmTailnetPolicy` erzeugt HuJSON aus den Tags (Tailscale mit `ssh` und `tests`, Headscale ohne,
+  weil Headscale kein `autogroup:admin` kennt und `tests` nicht geprüft ist).
+
 ## Sicherheitsentscheidungen
 - `known_hosts` mit dem echten Host-Key wird in den Report-Ordner geschrieben. `connect.cmd` nutzt
   ihn, dadurch ist der erste Verbindungsaufbau bereits verifiziert. Trotzdem steht wie verlangt

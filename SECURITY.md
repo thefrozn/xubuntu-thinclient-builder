@@ -49,6 +49,8 @@ Der Admin-PC öffnet keine Ports; der ThinClientManager verbindet sich nur auf K
 - **Tailscale-Auth-Key (nur mit Fernzugang):** im Klartext auf dem Stick (`autoinstall\tailscale-authkey`). Auf dem
   Gerät nur, bis die Anmeldung im Tailnet geklappt hat (nur root lesbar), danach gelöscht. Nie in `thinclient.conf`,
   nie auf einer Kommandozeile.
+- **Tailnet-Zugang des ThinClientManager (ab v0.8.1):** OAuth-Client-Secret (Tailscale) bzw. API-Key (Headscale) nur im
+  Tresor; die Client-ID steht in `settings.json`. Das Token von Tailscale gilt eine Stunde und bleibt im Speicher.
 
 Alle bekannten Risiken und Schutzmaßnahmen: [docs/SICHERHEIT.md](docs/SICHERHEIT.md).
 
@@ -97,5 +99,7 @@ The admin PC opens no ports; the ThinClientManager connects via SSH only when yo
 - **Tailscale auth key (remote access only):** in plain text on the stick (`autoinstall\tailscale-authkey`). On the
   device only until joining the tailnet has worked (readable for root only), then deleted. Never in `thinclient.conf`,
   never on a command line.
+- **Tailnet access of the ThinClientManager (from v0.8.1):** OAuth client secret (Tailscale) or API key (Headscale) only
+  in the vault; the client ID is in `settings.json`. The Tailscale token is valid for one hour and stays in memory.
 
 All known risks and safeguards: [docs/en/SECURITY.md](docs/en/SECURITY.md).

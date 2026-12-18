@@ -494,9 +494,10 @@ Vorlage für die Regeln (den ganzen bisherigen Inhalt ersetzen):
 ```
 
 Je Kunde kannst du einen eigenen Tag anlegen (z. B. `tag:tc-kunde-a`, unter `tagOwners` eintragen) und
-ihn beim Stick-Bau zusätzlich angeben. **Headscale:** Die Regeln haben dort dieselbe Form, aber nicht
-jede Version kennt `grants`, `tests` und `autogroup:admin` (noch nicht mit Headscale geprüft). Im Zweifel
-`tests` weglassen und statt `autogroup:admin` eine Gruppe mit euren Benutzern nehmen.
+ihn beim Stick-Bau zusätzlich angeben. Ab v0.8.1 erzeugt der ThinClientManager die Regeln passend zu
+deinen Tags (siehe unten). **Headscale:** kennt `grants`, aber kein `autogroup:admin`; dort
+`autogroup:member` oder eine Gruppe mit euren Benutzern nehmen. Der ThinClientManager erzeugt für
+Headscale eine Fassung ohne `tests` und `ssh` (mit Headscale noch nicht ausprobiert).
 
 ### Stick bauen
 
@@ -531,6 +532,51 @@ Am Gerät geht es als `admin`:
 
 Ein Gerät, das du in der Konsole löschst, ist sofort nicht mehr erreichbar. Um es wieder aufzunehmen,
 brauchst du einen neuen Key (`join`) oder eine Neuinstallation.
+
+### Im ThinClientManager (ab v0.8.1)
+
+Freigeben, Entfernen und die Regeln gehen auch direkt im ThinClientManager, ohne die Konsole.
+
+**Einmalig: Zugang eintragen.**
+
+1. **Tailscale:** In der Konsole unter **Settings → Trust credentials** einen **OAuth-Client** anlegen.
+   Recht **Devices: Core** mit Lesen und Schreiben, Tags: die Tags deiner Thin Clients (z. B.
+   `tag:thinclient`). Client-ID und Secret notieren; das Secret zeigt Tailscale nur einmal.
+   **Headscale:** auf dem Server `headscale apikeys create` ausführen.
+2. Im ThinClientManager, Reiter **Einstellungen → Tailnet (Fernzugang)**: **Server** leer lassen
+   (Tailscale) oder `https://headscale.example.com`, **Tags** wie beim Stick-Bau, die **OAuth-Client-ID**
+   (nur Tailscale) und das **Secret** bzw. den **API-Key**. Dann **Speichern**.
+   Das Secret kommt nur in den Tresor (Eintrag `Tailnet/API-Zugang`), nie in `settings.json`.
+3. **Testen** zeigt, wie viele Geräte im Tailnet sind und wie viele auf Freigabe warten.
+
+> **Achtung, Headscale:** Ein API-Key von Headscale hat volle Admin-Rechte über den ganzen Server. Er liegt
+> nur im Tresor, aber wer den Tresor öffnen kann, kann damit alles in Headscale ändern. Den Key mit kurzer
+> Laufzeit anlegen (`--expiration`) und bei Bedarf mit `headscale apikeys expire` sperren.
+
+**Regeln erzeugen.** **Einstellungen → Tailnet-Regeln erzeugen …** zeigt die Regeln für deine Tags. Unter
+**Zugriff für** steht, wer per SSH auf die Thin Clients darf (Standard: `autogroup:admin` bei Tailscale,
+`autogroup:member` bei Headscale; auch `group:name` oder eine Anmeldung). **In die Zwischenablage**,
+dann **Admin-Konsole öffnen** und dort den ganzen Inhalt ersetzen. Bei Headscale gehört der Text in die
+Policy-Datei des Servers.
+
+**Thin Clients im Tailnet.** Im Reiter **Thin Clients** ein Gerät aus dem Inventar wählen:
+
+| Knopf | Wirkung |
+|---|---|
+| **Tailnet: Status** | sucht das Gerät im Tailnet und zeigt Name, IP, Tags, Freigabe und online/offline |
+| **Im Tailnet freigeben** | gibt ein wartendes Gerät frei (nur Tailscale; bei Headscale sind Geräte sofort drin) |
+| **Aus Tailnet entfernen** | löscht das Gerät aus dem Tailnet; wieder hinein nur mit neuem Key oder Neuinstallation |
+
+- Das Gerät wird über den **Geräteschlüssel aus dem Report** zugeordnet, sonst über die Tailnet-IP oder
+  den Namen. Klappt die Zuordnung nur über den Namen, sagt die Rückfrage das deutlich; dann genau prüfen.
+- Freigeben und Entfernen gehen **nur bei Geräten mit einem deiner Tags**. Dein Notebook oder andere
+  persönliche Geräte kann der ThinClientManager so nicht entfernen.
+- Jede Abfrage, Freigabe und Entfernung steht mit Zeit und Windows-Benutzer im Protokoll.
+- **Verbinden, Status und Logs** nehmen automatisch die Tailnet-IP, wenn das Gerät im LAN und unter seinem
+  Namen nicht erreichbar ist. Der Host-Schlüssel wird wie immer gegen den Tresor geprüft.
+- **Status abfragen** zeigt zusätzlich die Zeile **Tailscale** (an/aus, Zustand, Tailnet-IP).
+- Die Übersichtsseite zeigt die Tailnet-IP unter der IP-Adresse und nutzt sie ebenfalls, wenn das LAN
+  nicht geht.
 
 ## Neu installieren
 

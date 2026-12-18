@@ -344,16 +344,34 @@ thin client hardware.
 - **On the device (VM, UEFI + Secure Boot, read-only mode on, tailscale.com, tailnet without device approval):**
   joined during the installation already, the report shows "Tailscale: an, verbunden" (on, connected) with tailnet IP,
   name and device key. After restarting from the disk, the device is visible in the tailnet as a tagged device
-  (	ag:thinclient). SSH as dmin with the key from the stick over the tailnet IP: works, host key matches
-  known_hosts from the report. 	ailscaled and the firewall rule run, the join service does not start (no key
+  (`tag:thinclient`). SSH as `admin` with the key from the stick over the tailnet IP: works, host key matches
+  known_hosts from the report. `tailscaled` and the firewall rule run, the join service does not start (no key
   left), the key is deleted on the device. From the tailnet only port 22 is reachable (5900, 3389, 80, 631 closed;
   ping does not arrive).
 
   ![Report excerpt: Tailscale on, connected; tailnet address, device key and IP covered](../bilder/report-tailscale.png)
 
 - **Not yet checked:** device approval (waiting state), joining at first start after a failure,
-  	hinclient-tailscale on/off on the device, the firewall rule on its own (the tailnet rules allow only port 22
+  `thinclient-tailscale on/off` on the device, the firewall rule on its own (the tailnet rules allow only port 22
   anyway), Headscale.
+
+### Tailnet in the ThinClientManager (v0.8.1)
+
+- `Test-Manager.ps1`, section 10b (29 checks), the API is replaced by a dummy: Tailscale lines from the report into
+  the inventory; reachability uses the tailnet IP if LAN and name fail (real TCP port); OAuth token via POST with the
+  secret from the vault; device list; matching by node key; approve and remove with the right addresses; devices
+  without a thin client tag are not touched (no API call); ambiguous name without a match; Headscale (API key,
+  `/api/v1/node`, no approval); missing fields in the answer; generated rules are valid HuJSON; the secret appears
+  nowhere outside the vault.
+- Field names and addresses of the APIs checked in the sources (Tailscale Go client `devices.go`, Headscale
+  `hscontrol/api/v1/nodes.go`, v0.29.8) and in the docs (OAuth token, scope `devices:core`).
+- Window really started (invisibly): tab Thin Clients with the new buttons, tab Einstellungen (settings) with the
+  tailnet section.
+
+  ![ThinClientManager v0.8.1: settings, tailnet section](../bilder/manager-tailnet.png)
+
+- **Not yet checked:** against the real Tailscale API with an OAuth client (lookup, approve, remove), connecting
+  via the tailnet IP from the ThinClientManager, Headscale, the dialogs by a human.
 
 ### Vault, inventory, import from stick (v0.6.0)
 

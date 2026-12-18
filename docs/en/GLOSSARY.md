@@ -60,6 +60,9 @@ New terms are added here first.
 - **MBR:** The partition table of the stick. It works with UEFI and legacy BIOS.
 - **NLA (Network Level Authentication):** On Windows RDP servers, the logon is checked before
   the session starts. The thin client then reports a wrong password itself.
+- **OAuth client (Tailscale) (OAuth-Client):** Access for programs to the Tailscale API, with client ID and secret
+  and only the chosen scopes. The ThinClientManager needs "Devices: Core" to approve and remove thin clients. The
+  secret is kept only in the vault.
 - **Office PC (Firmen-PC):** The computer or server on which the work is done. The thin client only shows its
   screen.
 - **Overview page (Übersichtsseite):** `Thin-Clients-Uebersicht.cmd` on the stick. Shows all installed devices in the

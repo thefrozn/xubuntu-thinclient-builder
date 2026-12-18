@@ -95,7 +95,7 @@ if ($script:TcPortableRoot) {
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.8.0' }
+function Get-TcVersion { '0.8.1' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and

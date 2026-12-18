@@ -330,6 +330,8 @@ function Get-TcClients {
         $vm = [regex]::Match((Get-TcField $rep 'Stick-Build'), 'Builder v([0-9][0-9.]*)')
         if ($vm.Success) { $ver = $vm.Groups[1].Value }
         $ro = (Get-TcField $rep 'Nur-Lesen-Modus') -match '^EIN'
+        $tsIp = Get-TcField $rep 'Tailnet-IP'                       # Fernzugang ueber Tailscale (ab v0.8.0)
+        if ($tsIp -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') { $tsIp = '' }
         $model = ((Get-TcField $rep 'Hersteller') + ' ' + (Get-TcField $rep 'Modell')).Trim()
         $list += [pscustomobject]@{
             Id       = $d.Name
@@ -341,6 +343,8 @@ function Get-TcClients {
             Version  = $ver
             Ip       = $ip
             ReadOnly = $ro
+            TailnetIp = $tsIp
+            Tailscale = Get-TcField $rep 'Tailscale'
             Model    = $model
             HasErrorLog = (Test-Path -LiteralPath (Join-Path $d.FullName 'logs\FEHLER.txt'))
         }
@@ -403,6 +407,7 @@ function Get-TcIndexHtml {
             $date = if ($c.Date) { ConvertTo-TcHtmlText $c.Date } else { '&ndash;' }
             $ver = if ($c.Version) { 'v' + (ConvertTo-TcHtmlText $c.Version) } else { '&ndash;' }
             $ip = if ($c.Ip) { ConvertTo-TcHtmlText $c.Ip } else { '&ndash;' }
+            if ($c.TailnetIp) { $ip += '<span class="m">Tailnet ' + (ConvertTo-TcHtmlText $c.TailnetIp) + '</span>' }
             $ro = if ($c.ReadOnly) { 'ein' } else { 'aus' }
             $upd = "<button data-a=""update"" data-id=""$id"" title=""Alle Updates jetzt einspielen (fragt nach dem admin-Passwort; im Nur-Lesen-Modus wird zuerst das Ausschalten angeboten)"">Updates</button>" + "<button data-a=""readonly"" data-id=""$id"" title=""Nur-Lesen-Modus ein- oder ausschalten (wirkt erst nach einem Neustart)"">Nur-Lesen</button>" + "<button data-a=""rdp"" data-id=""$id"" title=""RDP-Einstellungen aendern: Server, Domaene, Anmeldung, Zertifikat (auch im Nur-Lesen-Modus)"">RDP</button>" + "<button data-a=""screen"" data-id=""$id"" title=""Fernwartung: Bildschirm ansehen und bedienen (VNC ueber SSH; der Benutzer muss zustimmen, falls eingestellt)"">Bildschirm</button>"
             [void]$sb.Append("<tr data-id=""$id""><td><span class=""name"">$(ConvertTo-TcHtmlText $c.Id)</span><span class=""m"">$(ConvertTo-TcHtmlText $c.Model)</span></td>")
@@ -478,7 +483,7 @@ function Resolve-TcLogFile {
 }
 
 function Test-TcReach {
-    <# Prueft parallel TCP-Port 22: zuerst die IP aus dem Report, sonst den Geraetenamen. #>
+    <# Prueft parallel TCP-Port 22: zuerst die IP aus dem Report, dann den Geraetenamen, zuletzt die Tailnet-IP (Fernzugang). #>
     param([Parameter(Mandatory)]$Clients, [int]$TimeoutMs = 1500, [int]$SshPort = 22)
     $res = @{}
     if ($env:TC_UEBERSICHT_DEMO_REACH) {     # nur fuer Screenshots: diese Geraete gelten als erreichbar
@@ -486,11 +491,11 @@ function Test-TcReach {
         foreach ($c in $Clients) { $ok = $demo -contains $c.Id; $res[$c.Id] = @{ id = $c.Id; ok = $ok; addr = $(if ($ok) { $c.Ip } else { '' }); ip = $c.Ip } }
         return $res
     }
-    foreach ($round in 'ip', 'name') {
+    foreach ($round in 'ip', 'name', 'tailnet') {
         $jobs = @()
         foreach ($c in $Clients) {
             if ($res.ContainsKey($c.Id) -and $res[$c.Id].ok) { continue }
-            $a = if ($round -eq 'ip') { $c.Ip } else { $c.Id }
+            $a = switch ($round) { 'ip' { $c.Ip } 'name' { $c.Id } default { if ($c.PSObject.Properties['TailnetIp']) { $c.TailnetIp } else { '' } } }
             if (-not $a -or $a -notmatch '^[A-Za-z0-9.-]+$') { continue }
             $tcp = New-Object Net.Sockets.TcpClient
             try { $task = $tcp.ConnectAsync($a, $SshPort) } catch { $tcp.Close(); continue }

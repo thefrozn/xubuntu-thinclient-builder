@@ -527,6 +527,26 @@ see STATUS.md.
   binaries without a package source (no automatic updates), approving devices via API in the ThinClientManager
   in v0.8.0 (would need a powerful API secret; planned for v0.8.1 with an OAuth client with the "devices" scope only).
 
+### Tailnet in the ThinClientManager (from v0.8.1)
+- Settings in `settings.json` under `Tailnet` (server, tags, client ID, access for). Secret or API key in the vault
+  (`Tailnet/API-Zugang`; in older vaults the group is created on the first save).
+- Tailscale: exchange the OAuth client for a token (`POST https://api.tailscale.com/api/v2/oauth/token`,
+  `client_credentials`, token valid 1 hour, memory only), devices `GET /api/v2/tailnet/-/devices`, approval
+  `POST /api/v2/device/<nodeId>/authorized` with `{"authorized":true}`, removal `DELETE /api/v2/device/<nodeId>`.
+  Required scope: `devices:core` (requires tags when it is created).
+- Headscale: API key as `Bearer`, devices `GET /api/v1/node`, removal `DELETE /api/v1/node/<id>`. No approval
+  step (devices joined with an auth key are in at once).
+- All calls go through `Invoke-TcmTailnetApi` (time limit 20 s, no retry, clear message for 401/403/404); the
+  tests replace exactly this function.
+- Matching inventory → tailnet: node key from the report (`Tailnet-Geraet`), otherwise tailnet IP, otherwise name
+  (only with exactly one match). Approve and remove only for devices with a configured tag. Result with timestamp
+  in the inventory under `Tailnet`; the values from the report under `TailnetReport`.
+- Reachability (`Test-TcReach`, shared with the overview page): LAN IP, then name, then tailnet IP (`TailnetIp`
+  from the report or from the last tailnet lookup). `Status abfragen` (query status) does not store a tailnet IP
+  as the LAN IP.
+- Rules: `New-TcmTailnetPolicy` creates HuJSON from the tags (Tailscale with `ssh` and `tests`, Headscale without,
+  because Headscale does not know `autogroup:admin` and `tests` is not checked).
+
 ## Security decisions
 - `known_hosts` with the real host key is written to the report folder. `connect.cmd` uses
   it, so the first connection is already verified. Nevertheless, as required,
