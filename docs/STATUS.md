@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.4.5 Rückfrage vor dem Löschen, getestet)
+Letzte Aktualisierung: 2026-12-18 (v0.4.5 veröffentlicht)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -646,3 +646,6 @@ Letzte Aktualisierung: 2026-12-18 (v0.4.5 Rückfrage vor dem Löschen, getestet)
   Zweiter VM-Lauf: Schutz wieder an, GRUB-Menü → NEU INSTALLIEREN → kein Code, Countdown, ERFOLGREICH. Test-Stick:
   v0.4.5, Schutz an, Rückfrage an, Original-Admin-Hash (Gerät damit installiert), abgebrochen.txt gelöscht,
   Test-VMs aus.
+- **v0.4.5 als Pre-Release veröffentlicht (2026-12-18):** Commit 6745784, ZIP sha256 baf8e550…172f (72 Dateien),
+  Digest auf GitHub geprüft, Test-PrivateData -History -Online OK. Nächster Schritt: Auftraggeber-Paket
+  „portables Verwaltungstool“ (3 Phasen); zuerst Bestand lesen und Versionsnummern klären (v0.4.0 ist vergeben).
