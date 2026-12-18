@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 5)
+Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -712,3 +712,8 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 5)
   Schritt 5: Issue-Formulare `fehler.yml`/`wunsch.yml`/`config.yml` (zweisprachig, Warnung vor Geheimnissen), PR-Vorlage,
   `tests/Test-Readme.ps1` prüft jetzt beide READMEs (mit Erlaubnis des Auftraggebers umgebaut), neuer Workflow
   `.github/workflows/tests.yml` (Windows, nur Lesen, README-Test), Tests-Badge.
+  Schritt 6: Repo-Kopf gesetzt (Website = docs/README.md, 9 Topics, Wiki aus; Beschreibung unverändert = Nutzensatz A;
+  Discussions bleiben aus; Private vulnerability reporting war schon an). Social Preview `tools/medien/social-preview.png`
+  (1280x640, `New-SocialPreview.ps1`) muss der Auftraggeber in Settings → Social preview hochladen (keine API).
+  Workflow Tests auf GitHub grün. Offen: Hauptbild (Entscheidung Raumfoto), danach Phase 3 (v0.7.0) inkl. Korrektur
+  `schnellstart.ps1` für PowerShell 7.
