@@ -788,3 +788,5 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.1: Tailnet im ThinClientManager)
   autogroup:admin. Tests: Test-Manager 201 OK (Abschnitt 10b, 29 neu, API-Attrappe), alle PS-Tests grün (auch PS 7).
   Nebenbei: Steuerzeichen in TESTS.md (DE/EN, v0.8.0-Eintrag, `t/`a aus PowerShell) korrigiert. Hauptbild v0.8.1.
   **Offen:** echter Test gegen Tailscale-API (OAuth-Client vom Auftraggeber nötig), Headscale, Geräte-Freigabe.
+  **Veröffentlicht als Pre-Release v0.8.1** (Commit 37a223c, ZIP sha256 219217c9…de22d, 115 Dateien, Digest auf GitHub
+  geprüft, Test-PrivateData -History -Online und -Online OK). Shell-Tests nicht neu gelaufen (src/payload unverändert).
