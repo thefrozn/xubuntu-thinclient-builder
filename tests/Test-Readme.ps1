@@ -98,10 +98,17 @@ foreach ($L in $langs) {
     Check "$($f): keine Markdown-Tabellen" (@($lines | Where-Object { $_ -match '^\s*\|' }).Count -eq 0)
 
     # 2. Kopf: Titel, Nutzensatz, Badges, Linkzeile (ohne Demo: Installation · Doku · andere Sprache)
-    Check "$($f): Zeile 1 Titel" ($lines[0] -match '^# ')
-    $satz = $lines[1]; $satzWords = Get-Words $satz
+    # Logo ganz oben: <picture> mit Fassung fuer dunkles Farbschema, Bild mit Alternativtext
+    $k = 0; $logo = ''
+    if ($lines[0] -match '^<picture>') { while ($k -lt $lines.Count) { $logo += $lines[$k] + "`n"; $k++; if ($lines[$k - 1] -match '</picture>') { break } } }
+    $logoDark = [regex]::Match($logo, '<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)"').Groups[1].Value
+    $logoLight = [regex]::Match($logo, '<img src="([^"]+)"').Groups[1].Value
+    Check "$($f): Logo oben (hell und dunkel)" ($logoDark -and $logoLight -and (Test-Path (Join-Path $root $logoDark)) -and (Test-Path (Join-Path $root $logoLight)))
+    Check "$($f): Logo mit Alternativtext" ($logo -match 'alt="[^"]{10,}"')
+    Check "$($f): danach der Titel" ($lines[$k] -match '^# ')
+    $satz = $lines[$k + 1]; $satzWords = Get-Words $satz
     Check "$($f): Nutzensatz mit hoechstens 15 Woertern ($satzWords) und RDP" ($satz -notmatch '^[#\[!<]' -and $satzWords -le 15 -and $satz -match '\.$' -and $satz -match '\bRDP\b')
-    $i = 2; $badges = @()
+    $i = $k + 2; $badges = @()
     while ($i -lt $lines.Count -and $lines[$i] -match '^\[!\[([^\]]*)\]') { $badges += $Matches[1]; $i++ }
     Check "$($f): 1 bis 3 Badges ($($badges.Count))" ($badges.Count -ge 1 -and $badges.Count -le 3)
     Check "$($f): nur Badges fuer Release, Tests, Lizenz" (@($badges | Where-Object { $_ -notmatch $L.Badges }).Count -eq 0) ($badges -join ', ')
@@ -200,7 +207,8 @@ foreach ($md in @('README.md', 'README.en.md', 'docs\README.md', 'docs\en\README
 if ($Online) {
     $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
     if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
-    $satzDe = @((Remove-Code (Read-Utf8 (Join-Path $root 'README.md'))) -split '\r?\n' | Where-Object { $_.Trim() -ne '' })[1]
+    $de = @((Remove-Code (Read-Utf8 (Join-Path $root 'README.md'))) -split '\r?\n' | Where-Object { $_.Trim() -ne '' })
+    $satzDe = $de[[array]::IndexOf(@($de | ForEach-Object { $_ -match '^# ' }), $true) + 1]
     $desc = (& $gh repo view thefrozn/xubuntu-thinclient-builder --json description -q .description) -join ''
     Check 'GitHub-Beschreibung == Nutzensatz' ($desc.Trim() -eq $satzDe.Trim()) "About: $desc"
 }

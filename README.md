@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/logo-dunkel.svg">
+  <img src="docs/bilder/logo-hell.svg" width="96" alt="Logo: ein USB-Stick, ein gepunkteter Weg und ein Bildschirm">
+</picture>
+
 # xubuntu-thinclient-builder
 
 Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Firmen-PC.

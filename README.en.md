@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/logo-dunkel.svg">
+  <img src="docs/bilder/logo-hell.svg" width="96" alt="Logo: a USB stick, a dotted path and a screen">
+</picture>
+
 # xubuntu-thinclient-builder
 
 One USB stick turns old PCs into RDP workstations for your office PC.

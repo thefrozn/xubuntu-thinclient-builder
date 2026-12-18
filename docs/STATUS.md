@@ -717,3 +717,5 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
   (1280x640, `New-SocialPreview.ps1`) muss der Auftraggeber in Settings → Social preview hochladen (keine API).
   Workflow Tests auf GitHub grün. Offen: Hauptbild (Entscheidung Raumfoto), danach Phase 3 (v0.7.0) inkl. Korrektur
   `schnellstart.ps1` für PowerShell 7.
+  Logo: Entwurf C „Vom Stick zum Gerät“ gewählt (2026-12-18), `docs/bilder/logo-hell.svg`/`logo-dunkel.svg` oben in
+  beiden READMEs; Test-Readme prüft es; Social Preview mit Logo neu erzeugt (Hochladen durch den Auftraggeber).

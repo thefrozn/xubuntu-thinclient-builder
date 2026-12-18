@@ -147,7 +147,9 @@ Vom Auftraggeber am 2026-12-18 entschieden, sofern nicht anders angegeben.
 - **Nutzen-Satz:** „Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Firmen-PC.“ Er ist
   auch die GitHub-Beschreibung. Ausnahme vom „kein Fachbegriff“: „RDP“ muss im Satz stehen (Auftraggeber
   2026-12-10). Englische Fassung: „One USB stick turns old PCs into RDP workstations for your office PC.“
-- **Logo:** zurückgestellt, bis es ein eigenes gibt. Kein KI-Logo, kein fremdes Logo.
+- **Logo:** Entwurf C „Vom Stick zum Gerät“ (Auftraggeber 2026-12-18): Stick, gepunkteter Weg, Bildschirm.
+  `docs/bilder/logo-hell.svg` und `docs/bilder/logo-dunkel.svg`, Schiefer `#1E2430`, Akzent `#2BB3A3` (dunkel
+  `#3FD0BF`). Darunter bleibt der Projektname als Überschrift. Kein fremdes Logo.
 - **Linkzeile:** Es gibt keine Demo, daher drei Links: Installation · Doku · zweite Sprache.
 - **Ausprobieren:** Unter dem Befehl steht zusätzlich eine Warnzeile (Stick löscht Rechner, private Schlüssel auf
   dem Stick). Wer den Befehl ausführt, muss das vorher wissen.

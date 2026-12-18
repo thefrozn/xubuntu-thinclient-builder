@@ -146,7 +146,9 @@ Decided by the project owner on 2026-12-18 unless stated otherwise.
 - **Benefit sentence:** "Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Firmen-PC."
   It is also the GitHub description. Exception to "no jargon": "RDP" must be in the sentence (project owner
   2026-12-10). English version: "One USB stick turns old PCs into RDP workstations for your office PC."
-- **Logo:** postponed until there is an own logo. No AI logo, no third-party logo.
+- **Logo:** design C "from stick to device" (project owner 2026-12-18): stick, dotted path, screen.
+  `docs/bilder/logo-hell.svg` and `docs/bilder/logo-dunkel.svg`, slate `#1E2430`, accent `#2BB3A3` (dark
+  `#3FD0BF`). The project name stays below it as the heading. No third-party logo.
 - **Link line:** there is no demo, so three links: installation · documentation · second language.
 - **Try it:** below the command there is an additional warning line (the stick wipes computers, private keys on
   the stick). Whoever runs the command must know this first.
