@@ -500,6 +500,33 @@ siehe STATUS.md.
 - Verworfen: x11vnc (älter, weniger gepflegt), VNC-Passwort (wäre ein weiteres Geheimnis auf Stick und
   Gerät, ohne Mehrwert gegenüber dem SSH-Tunnel), dauerhaft laufender Dienst.
 
+## Fernzugang über Tailscale (ab v0.8.0, Standard aus)
+- Schalter `TC_TAILSCALE`, `TC_TAILSCALE_SERVER` (leer = tailscale.com, sonst Headscale) und `TC_TAILSCALE_TAGS`
+  in `thinclient.conf`. Der Auth-Key liegt nur in `autoinstall\tailscale-authkey` auf dem Stick und wird nie in
+  eine Variable gelesen; `tailscale up` bekommt ihn als `--auth-key=file:<pfad>`.
+- `late.sh`: Paketquelle `pkgs.tailscale.com/stable/ubuntu` (deb822, `Signed-By`), Signaturschlüssel mit fester
+  SHA-256 (Fingerprint `2596A99EAAB33821893C0A79458CA832957F5868`), Paket `tailscale`, dazu `nftables`.
+  `unattended-upgrades` bekommt den Ursprung `origin=Tailscale`.
+- Anmeldung schon bei der Installation: `tailscaled` aus dem Zielsystem läuft kurz im Live-System im
+  Userspace-Netz (`--tun=userspace-networking`, ohne tun), Zustand direkt nach `/var/lib/tailscale` im
+  Zielsystem, eigener Socket. So stehen Tailnet-IP und Geräteschlüssel (`nodekey:`) im Report. Zustand
+  `Running` oder `NeedsMachineAuth` (wartet auf Freigabe) gilt als angemeldet.
+- Klappt das nicht: Key nach `/etc/thinclient/tailscale-authkey` (0600 root), Dienst `thinclient-tailscale-join`
+  versucht es bei jedem Start (alle 2 Minuten bei Fehler) und löscht den Key nach der Anmeldung, im
+  Nur-Lesen-Modus auch auf der Platte (samt `/var/lib/tailscale`).
+- `tailscale up` mit `--advertise-tags`, `--accept-routes=false`, `--accept-dns=false`, `--ssh=false`: Netz und DNS
+  des Kunden bleiben unberührt, kein Tailscale SSH (eigenes `sshd` mit Schlüssel).
+- Firewall: Dienst `thinclient-tailscale-fw` lädt `/etc/thinclient/tailscale.nft` (eigene Tabelle
+  `inet thinclient_tailscale`, Hook input): Von `tailscale0` nur `tcp dport 22` und Antworten, alles andere
+  verworfen. Drop-in für `tailscaled`: `Requires=`/`After=` Firewall, `ExecCondition=thinclient-tailscale enabled`
+  (läuft nur bei `TC_TAILSCALE=true`). `thinclient-tailscale off` setzt den Schalter (im Nur-Lesen-Modus auch auf der
+  Platte) und hält den Dienst an, ohne `tailscale down` (das bliebe gespeichert).
+- Werte aus der Antwort des Koordinationsservers (Name, IP, Zustand) werden auf harmlose Zeichen gekürzt und
+  ohne `eval` übernommen.
+- Verworfen: Tailscale SSH (zweiter Zugang neben den eigenen Schlüsseln), Key auf dem Gerät behalten,
+  statische Binärdateien ohne Paketquelle (keine automatischen Updates), Freigabe der Geräte per API im
+  ThinClientManager in v0.8.0 (bräuchte ein mächtiges API-Geheimnis; geplant für v0.8.1 mit OAuth-Client nur mit Recht „Geräte“).
+
 ## Sicherheitsentscheidungen
 - `known_hosts` mit dem echten Host-Key wird in den Report-Ordner geschrieben. `connect.cmd` nutzt
   ihn, dadurch ist der erste Verbindungsaufbau bereits verifiziert. Trotzdem steht wie verlangt

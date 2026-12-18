@@ -593,6 +593,7 @@ EOF
 #   - private Schluessel (-----BEGIN ... PRIVATE KEY----- bis -----END ...-----, auch einzeilig)
 #   - crypt-Hashes ($1$, $5$, $6$, $y$, $2b$ ...)
 #   - Werte hinter password/passwd/passphrase/hashed_passwd/secret/token (: oder =)
+#   - Tailscale-Schluessel (tskey-...)
 sanitize_log() {
     awk '
         inkey { if ($0 ~ /-----END [A-Z0-9 ]*PRIVATE KEY-----/) inkey = 0; next }
@@ -605,6 +606,7 @@ sanitize_log() {
         { print }
     ' "$1" | sed -E \
         -e 's/\$(1|2a|2b|2y|5|6|7|y|gy)\$[^[:space:]"'"'"',;:]+/<HASH ENTFERNT>/g' \
+        -e 's/tskey-[A-Za-z0-9_-]+/<TAILSCALE-KEY ENTFERNT>/g' \
         -e 's/((pass(word|wd|phrase)?|hashed_passwd|secret|token)["'"'"']?[[:space:]]*[:=][[:space:]]*)("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:],;}]+)/\1<ENTFERNT>/Ig' \
         > "$2"
 }
@@ -673,13 +675,17 @@ check_secrets() {
         tr -d '\r\n' < "$v" >> "$pats"; echo >> "$pats"
         base64 -d "$v" >> "$pats" 2>/dev/null; echo >> "$pats"
     done
+    # Tailscale-Auth-Key (Fernzugang, ab v0.8.0): nur Datei -> Datei
+    if [ -s "$TC_DATA/autoinstall/tailscale-authkey" ]; then
+        tr -d '\r\n' < "$TC_DATA/autoinstall/tailscale-authkey" >> "$pats"; echo >> "$pats"
+    fi
     sed -i '/^$/d' "$pats"     # leere Zeile wuerde bei grep -F auf JEDE Datei passen
     # Inhalt des privaten Admin-Schluessels (falls schon erzeugt): Base64-Zeilen ab 20 Zeichen
     if [ -n "${TC_REPORT_DIR:-}" ] && [ -f "$TC_REPORT_DIR/admin_ed25519" ]; then
         grep -v -- '-----' "$TC_REPORT_DIR/admin_ed25519" | tr -d '\r' | awk 'length($0) >= 20' >> "$pats"
     fi
     hits="$( {
-        grep -rlE -e '\$(1|2a|2b|2y|5|6|7|y|gy)\$[./A-Za-z0-9]' -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' "$dir"
+        grep -rlE -e '\$(1|2a|2b|2y|5|6|7|y|gy)\$[./A-Za-z0-9]' -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' -e 'tskey-[A-Za-z0-9]' "$dir"
         [ -s "$pats" ] && grep -rlF -f "$pats" "$dir"
     } 2>/dev/null | sort -u)"
     rm -f "$pats"

@@ -2,6 +2,26 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.8.0 (2026-12-18)
+
+Fernzugang zu Thin Clients beim Kunden über Tailscale oder Headscale (nächste Stufe: v0.8.1 im ThinClientManager).
+
+- **Neu: Fernzugang über Tailscale/Headscale** (Stick-Fenster, Standard aus). Der Thin Client meldet sich
+  bei der Installation mit einem Tag (Standard `tag:thinclient`) im Tailnet an. Admins erreichen ihn dann von
+  überall per SSH: Übersicht, Verbinden, Logs und Fernwartung, ohne Portfreigabe beim Kunden.
+- **Nur SSH aus dem Tailnet:** Eine eigene Firewall-Regel auf dem Gerät verwirft alles außer Port 22, auch wenn
+  die Regeln im Tailnet mehr erlauben. Keine fremden Routen, kein fremdes DNS, kein Tailscale SSH.
+- **Freigabe:** Mit Geräte-Freigabe im Tailnet wartet ein neuer Thin Client, bis du ihn in der Konsole freigibst.
+  Der Report nennt Tailnet-IP, Tailnet-Name und Geräteschlüssel zum Vergleichen.
+- **Auth-Key:** liegt lesbar auf dem Stick (Warnung im Fenster, im Log und in `LIESMICH.txt`), auf dem Gerät nur
+  bis zur Anmeldung, nie in `thinclient.conf` und nie auf einer Kommandozeile. Diagnose-Logs filtern ihn heraus.
+- **Am Gerät:** `sudo thinclient-tailscale status | on | off | join <datei>`, auch im Nur-Lesen-Modus.
+- **Updates:** Tailscale kommt aus der offiziellen Paketquelle (Signaturschlüssel mit fester Prüfsumme) und wird
+  automatisch aktualisiert.
+- Vorlage für die Tailnet-Regeln im Handbuch.
+- Getestet mit Attrappen (Shell- und PowerShell-Tests). Am echten Gerät mit einem Test-Tailnet noch **ungetestet**,
+  Headscale ungetestet.
+
 ## v0.7.0 (2026-12-18)
 
 Dritte Stufe des Verwaltungstools: mehrere Mitarbeiter, zentraler Ordner, Sicherung.

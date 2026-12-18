@@ -128,6 +128,30 @@ try {
     Check 'VNC: Zusammenfassung aus' ((Get-TcSettingsText (New-Cfg @{ VncEnabled = $false })) -match 'Fernwartung:   AUS')
     Check 'VNC: Zusammenfassung ohne Zustimmung warnt' ((Get-TcSettingsText (New-Cfg @{ VncConsent = $false })) -match 'OHNE Rueckfrage')
     Check 'VNC: Test-TcFlagOn leer/fehlend -> an' ((Test-TcFlagOn ([pscustomobject]@{ X = '' }) 'X') -and (Test-TcFlagOn ([pscustomobject]@{}) 'VncEnabled') -and -not (Test-TcFlagOn ([pscustomobject]@{ X = $false }) 'X'))
+    # --- 3c2. Fernzugang ueber Tailscale (ab v0.8.0): Standard aus, Key nie in thinclient.conf ---
+    $tsKey = 'tskey-auth-kTEST123CNTRL-TESTabcdefGHIJ'
+    $f0 = & $vt @{}
+    Check 'Tailscale: ohne Angabe aus (conf)' ($f0 -match "(?m)^TC_TAILSCALE='false'$" -and $f0 -match "(?m)^TC_TAILSCALE_SERVER=''$" -and $f0 -match "(?m)^TC_TAILSCALE_TAGS='tag:thinclient'$")
+    $f1 = & $vt @{ TailscaleEnabled = $true; TailscaleServer = 'https://hs.example.com/'; TailscaleTags = ' tag:thinclient, TAG:tc-kunde-a '; TailscaleAuthKey = $tsKey }
+    Check 'Tailscale: an, Server ohne / am Ende, Tags bereinigt (conf)' ($f1 -match "(?m)^TC_TAILSCALE='true'$" -and $f1 -match "(?m)^TC_TAILSCALE_SERVER='https://hs\.example\.com'$" -and $f1 -match "(?m)^TC_TAILSCALE_TAGS='tag:thinclient,tag:tc-kunde-a'$")
+    Check 'Tailscale: Auth-Key NIE in thinclient.conf' ($f1 -notmatch 'tskey')
+    $sf = Read-TcStickSettings -DataRoot $work -ConfText $f1 -RdpB64 '' -TsKey $tsKey
+    Check 'Tailscale: Einstellungen hin und zurueck' ($sf.TailscaleEnabled -and $sf.TailscaleServer -eq 'https://hs.example.com' -and $sf.TailscaleTags -eq 'tag:thinclient,tag:tc-kunde-a' -and $sf.TailscaleAuthKey -eq $tsKey)
+    $so2 = Read-TcStickSettings -DataRoot $work -ConfText $old -RdpB64 ''
+    Check 'Tailscale: alter Stick -> aus, Standard-Tag, kein Key' ((-not $so2.TailscaleEnabled) -and $so2.TailscaleTags -eq 'tag:thinclient' -and $so2.TailscaleAuthKey -eq '')
+    $tsOk = @{ TailscaleEnabled = $true; TailscaleAuthKey = $tsKey }
+    Check 'Tailscale: gueltig ohne Fehler' (@(Get-TcTailscaleErrors (New-Cfg $tsOk)).Count -eq 0 -and (Test-TcConfig (New-Cfg $tsOk)).Count -eq 0)
+    Check 'Tailscale: aus -> keine Pruefung' (@(Get-TcTailscaleErrors (New-Cfg @{ TailscaleEnabled = $false; TailscaleServer = 'quatsch' })).Count -eq 0)
+    foreach ($bad in @(@{ TailscaleAuthKey = '' }, @{ TailscaleAuthKey = 'tskey auth mit leer' }, @{ TailscaleAuthKey = 'kurz' }, @{ TailscaleServer = 'http://hs.example.com' },
+                       @{ TailscaleServer = 'https://hs.example.com;reboot' }, @{ TailscaleTags = 'thinclient' }, @{ TailscaleTags = 'tag:ok;reboot' })) {
+        $o = @{ TailscaleEnabled = $true; TailscaleAuthKey = $tsKey }; foreach ($k in $bad.Keys) { $o[$k] = $bad[$k] }
+        Check "Tailscale: abgelehnt $(($bad.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')" ((@(Get-TcTailscaleErrors (New-Cfg $o)).Count -ge 1) -and (@((Test-TcConfig (New-Cfg $o)) | Where-Object { $_ -match 'Tailscale|Fernzugang' }).Count -ge 1))
+    }
+    $txt = Get-TcSettingsText (New-Cfg @{ TailscaleEnabled = $true; TailscaleAuthKey = $tsKey })
+    Check 'Tailscale: Zusammenfassung nennt Fernzugang, nicht den Key' ($txt -match 'Fernzugang:    an - Tailscale ueber tailscale\.com, Tags tag:thinclient' -and $txt -notmatch 'tskey')
+    Check 'Tailscale: Zusammenfassung aus' ((Get-TcSettingsText (New-Cfg @{})) -match 'Fernzugang:    AUS')
+    $kc = New-Cfg @{ TailscaleEnabled = $true; TailscaleAuthKey = '' }; Merge-TcKeptSecrets -Cfg $kc -Keep ([pscustomobject]@{ AdminPasswordHash = $h1; UserPasswordHash = $h2; TailscaleAuthKey = $tsKey })
+    Check 'Tailscale: leeres Feld behaelt bisherigen Key' ($kc.TailscaleAuthKey -eq $tsKey)
     # --- 3d. Rueckfrage vor dem Loeschen (ab v0.4.5): Standard an, abwaehlbar, alter Stick -> an ---
     Check 'Loeschen: ohne Angabe Rueckfrage an (conf)' ((& $vt @{}) -match "(?m)^TC_WIPE_CONFIRM='true'$")
     $w1 = & $vt @{ WipeConfirm = $false }
@@ -215,6 +239,15 @@ try {
     Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $st3 -BuildId $st3.BuildId -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 'WFla' -AutoinstallText $ai
     Check 'Daten: Cisco abgewaehlt -> payload\cisco entfernt' (-not (Test-Path (Join-Path $data 'payload\cisco')) -and [IO.File]::ReadAllText((Join-Path $data 'autoinstall\thinclient.conf')) -match "TC_CISCO_ENABLED='false'")
     Check 'Daten: Auto-Anmeldung ohne Passwort -> Fehler' (Throws { Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $st3 -BuildId 'x' -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 '' -AutoinstallText $ai } '*ohne Passwort*')
+    # Fernzugang: Key als eigene Datei auf dem Stick, Warnung im LIESMICH, vom Stick wieder lesbar
+    $st4 = Read-TcStickSettings -DataRoot $data; $st4.TailscaleEnabled = $true; $st4.TailscaleAuthKey = $tsKey; $st4.TailscaleTags = 'tag:thinclient,tag:tc-kunde-a'
+    Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $st4 -BuildId $st4.BuildId -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 'WFla' -AutoinstallText $ai
+    Check 'Daten: tailscale-authkey geschrieben (LF), nicht in thinclient.conf' ([IO.File]::ReadAllText((Join-Path $data 'autoinstall\tailscale-authkey')) -eq "$tsKey`n" -and [IO.File]::ReadAllText((Join-Path $data 'autoinstall\thinclient.conf')) -notmatch 'tskey')
+    Check 'Daten: LIESMICH warnt vor dem Auth-Key' ([IO.File]::ReadAllText((Join-Path $data 'LIESMICH.txt')) -match 'TAILSCALE-AUTH-KEY')
+    Check 'Daten: thinclient-tailscale.sh auf dem Stick (LF)' ((Test-Path (Join-Path $data 'payload\scripts\thinclient-tailscale.sh')) -and [IO.File]::ReadAllText((Join-Path $data 'payload\scripts\thinclient-tailscale.sh')) -notmatch "`r")
+    $st5 = Read-TcStickSettings -DataRoot $data
+    Check 'Daten: Fernzugang vom Stick gelesen (Key, Tags)' ($st5.TailscaleEnabled -and $st5.TailscaleAuthKey -eq $tsKey -and $st5.TailscaleTags -eq 'tag:thinclient,tag:tc-kunde-a')
+    Check 'Daten: Fernzugang ohne Key -> Fehler' (Throws { $x = Read-TcStickSettings -DataRoot $data; $x.TailscaleAuthKey = ''; Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $x -BuildId 'x' -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 'WFla' -AutoinstallText $ai } '*ohne Auth-Key*')
     # Builder laeuft von der Kopie auf dem Stick -> Kopie bleibt
     $marker = Join-Path $data 'builder\marker.txt'; Set-Content -LiteralPath $marker -Value 'x'
     Copy-TcBuilder -From (Join-Path $data 'builder') -DataRoot $data
@@ -250,6 +283,12 @@ try {
     Check 'Entpackt: Einstellungen gleich (Auto-Anmeldung, Base64, Hashes)' ($rc.RdpLogin -eq 'auto' -and $rc.RdpPasswordB64 -eq 'WFla' -and $rc.AdminPasswordHash -eq $h1 -and $rc.RdpServer -eq 'firmen-pc.local')
     Check 'Entpackt: Reports mit Schluessel und Unterordnern' ((Get-Content (Join-Path $rd 'reports\geraet-1\admin_ed25519')) -eq 'SCHLUESSEL' -and (Test-Path (Join-Path $rd 'reports\geraet-1\logs\install.log')))
     Check 'Entpackt: Konfiguration und Base64 nicht als Datei abgelegt' (-not (Test-Path (Join-Path $rd 'autoinstall')))
+    Check 'Entpackt: Fernzugang mit Auth-Key aus der Sicherung' ($rc.TailscaleEnabled -and $rc.TailscaleAuthKey -eq $tsKey -and $rc.TailscaleTags -eq 'tag:thinclient,tag:tc-kunde-a')
+    Check 'Sicherung enthaelt den Auth-Key nicht im Klartext' ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($bak)) -notmatch 'tskey')
+    Check 'Pfadschutz erlaubt: autoinstall/tailscale-authkey' (Test-TcBackupEntryName 'autoinstall/tailscale-authkey')
+    $st6 = Read-TcStickSettings -DataRoot $data; $st6.TailscaleEnabled = $false
+    Write-TcDataFiles -DataRoot $data -SrcDir (Join-Path $root 'src') -Cfg $st6 -BuildId $st6.BuildId -XubuntuVersion '26.04' -UserHash $h2 -AdminHash $h1 -RdpPwB64 'WFla' -AutoinstallText $ai
+    Check 'Daten: Fernzugang abgewaehlt -> Auth-Key vom Stick geloescht' (-not (Test-Path (Join-Path $data 'autoinstall\tailscale-authkey')) -and [IO.File]::ReadAllText((Join-Path $data 'LIESMICH.txt')) -notmatch 'TAILSCALE-AUTH-KEY')
     Check 'Entpacken mit falschem Passwort -> Fehler' (Throws { Expand-TcBackup -Path $bak -Password 'Falsch-Falsch-1' -Dir $rd } '*Falsches Passwort*')
     # Gueltig verschluesselt, aber boeser Pfad in der ZIP
     Add-Type -AssemblyName System.IO.Compression

@@ -25,6 +25,9 @@ Umgebungsdetails.
   Hinweis auf das Risiko). Nur wenn ausdrücklich gewählt; Windows-Passwort Base64 in
   `autoinstall\rdp-autologin` bzw. `/etc/thinclient/rdp-autologin` (0640 root:user), nie in
   `thinclient.conf` und nie in einer Shell-Variable der Installationsskripte (Bash-Trace).
+  Gleiche Regeln für den **Tailscale-Auth-Key** (Fernzugang ab v0.8.0, nur wenn gewählt; Auftraggeber 2026-12-18
+  nach Hinweis auf das Risiko): Klartext in `autoinstall\tailscale-authkey`, auf dem Gerät nur bis zur Anmeldung
+  (`/etc/thinclient/tailscale-authkey`, 0600 root), an `tailscale up` nur als `--auth-key=file:`.
 - Nach jedem Arbeitsschritt `docs/STATUS.md` aktualisieren.
 - Commits: Autor ist `thefrozn`. Remote: `github.com/thefrozn/xubuntu-thinclient-builder` (öffentlich).
 - `gh` liegt unter `C:\Program Files\GitHub CLI\gh.exe`, falls es nicht im PATH ist.

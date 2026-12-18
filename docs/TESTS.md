@@ -324,6 +324,22 @@ ist v0.3.2 noch nicht getestet.
 
 ![ThinClientManager v0.7.0: Reiter Backup mit einem Konflikt (Beispieldaten)](bilder/manager-abgleich.png)
 
+### Fernzugang über Tailscale (v0.8.0)
+
+- Shell-Test `tests/test-tailscale.sh` (52 Prüfungen) mit einer Attrappe für `tailscale`: an/aus (bleibt im
+  Nur-Lesen-Modus auf der Platte), Anmeldung mit wartender Freigabe und mit Headscale-Server, Key nur als
+  `--auth-key=file:` (nie auf der Kommandozeile, nicht in Ausgabe und Log), Key nach der Anmeldung gelöscht,
+  nach Fehlschlag behalten; Tags und Server mit Sonderzeichen abgelehnt; Antworten des Servers mit `$(...)`
+  werden nicht ausgeführt.
+- `test-diag-logs.sh`: `tskey-...` wird aus den Diagnose-Logs entfernt.
+- `Test-StickVerwalten.ps1`: Standard aus, Key nie in `thinclient.conf`, Datei auf dem Stick, Warnung im
+  `LIESMICH.txt`, Lesen vom Stick, Sicherung und Wiederherstellung mit Key, Abwählen löscht ihn; ungültige Eingaben
+  abgelehnt.
+- Paketquelle `pkgs.tailscale.com/stable/ubuntu` für 26.04 (`resolute`) und Fingerprint des Signaturschlüssels
+  von Hand geprüft. Tailscale für Windows auf dem Admin-PC installiert und angemeldet.
+- **Noch nicht geprüft:** Installation am Gerät mit einem Test-Tailnet (Anmeldung, Freigabe, SSH über das
+  Tailnet, Firewall-Regel), Headscale.
+
 ### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
 
 - Windows 11 Pro, Windows PowerShell 5.1 und PowerShell 7, Benutzer **ohne** Adminrechte, PC ohne

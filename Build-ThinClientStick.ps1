@@ -33,6 +33,9 @@
     per VNC, nur ueber SSH) und VncConsent (true/false, Standard true: Benutzer muss jedes Mal zustimmen).
     Rueckfrage vor dem Loeschen (ab v0.4.5): WipeConfirm (true/false, Standard true: ist die Zielplatte
     nicht leer, muss am Geraet ein Zufallscode eingetippt werden; nicht bei "NEU INSTALLIEREN" im Startmenue).
+    Fernzugang (ab v0.8.0): TailscaleEnabled (true/false, Standard false), TailscaleServer (leer = tailscale.com,
+    sonst https://... eines Headscale-Servers), TailscaleTags (Standard tag:thinclient, mehrere mit Komma) und
+    TailscaleAuthKey (Klartext - liegt danach lesbar auf dem Stick!).
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
     einen Hyper-V-Test. Es wird KEIN physischer Datentraeger angefasst.
@@ -92,7 +95,7 @@ if ($script:TcPortableRoot) {
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.7.0' }
+function Get-TcVersion { '0.8.0' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -674,7 +677,11 @@ function New-TcConfText {
         "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))",
         "TC_INSTALL_UPDATES=$(& $q $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'true' } else { 'false' }))",
         "TC_VNC=$(& $q $(if (Test-TcFlagOn $Cfg 'VncEnabled') { 'true' } else { 'false' }))",
-        "TC_VNC_CONSENT=$(& $q $(if (Test-TcFlagOn $Cfg 'VncConsent') { 'true' } else { 'false' }))"
+        "TC_VNC_CONSENT=$(& $q $(if (Test-TcFlagOn $Cfg 'VncConsent') { 'true' } else { 'false' }))",
+        # Fernzugang ueber Tailscale/Headscale (ab v0.8.0). Der Auth-Key steht NIE hier, nur in autoinstall\tailscale-authkey.
+        "TC_TAILSCALE=$(& $q $(if (Test-TcFlag $Cfg 'TailscaleEnabled') { 'true' } else { 'false' }))",
+        "TC_TAILSCALE_SERVER=$(& $q $(if (Test-TcFlag $Cfg 'TailscaleEnabled') { (Get-TcCfgValue $Cfg 'TailscaleServer').Trim().TrimEnd('/') } else { '' }))",
+        "TC_TAILSCALE_TAGS=$(& $q (Get-TcTailscaleTags $Cfg))"
     )
     $lines = $lines + @(New-TcRdpConnLines $Cfg)
     $lines -join "`n"
@@ -960,7 +967,7 @@ ACHTUNG:
 
 function Write-TcReadme {
     <# LIESMICH.txt auf TCDATA (Windows-Datei: UTF-8 mit BOM, CRLF). #>
-    param([Parameter(Mandatory)][string]$DataRoot, [string]$BuildId, [string]$XubuntuVersion, [bool]$AutoLogin)
+    param([Parameter(Mandatory)][string]$DataRoot, [string]$BuildId, [string]$XubuntuVersion, [bool]$AutoLogin, [bool]$Tailscale)
     $readme = @"
 XUBUNTU THIN-CLIENT-INSTALLATIONSSTICK  (Build $BuildId, Xubuntu $XubuntuVersion, Builder v$(Get-TcVersion))
 =================================================================================
@@ -976,6 +983,12 @@ $(if ($AutoLogin) { @"
 !!! AUTOMATISCHE RDP-ANMELDUNG: autoinstall\rdp-autologin enthaelt das WINDOWS-PASSWORT
 !!! (nur Base64, also lesbar). Es liegt auch auf jedem installierten Thin Client.
 !!! Nach der LETZTEN Installation diese Datei loeschen; bei Verlust des Sticks Passwort aendern.
+"@ })
+$(if ($Tailscale) { @"
+
+!!! FERNZUGANG: autoinstall\tailscale-authkey enthaelt den TAILSCALE-AUTH-KEY (lesbar).
+!!! Damit lassen sich bis zum Ablauf des Keys Geraete im Tailnet anmelden (mit dem Tag des Keys).
+!!! Nach der LETZTEN Installation Key in der Tailscale-Konsole widerrufen und diese Datei loeschen.
 "@ })
 
 Ordner:
@@ -1028,7 +1041,8 @@ function Get-TcSettingsText {
         "Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })",
         "Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })",
         "Updates:       $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'bei der Installation einspielen (ca. 7 Minuten laenger)' } else { 'NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)' })",
-        "Fernwartung:   $(Get-TcVncText $Cfg)"
+        "Fernwartung:   $(Get-TcVncText $Cfg)",
+        "Fernzugang:    $(Get-TcTailscaleText $Cfg)"
     ) | Where-Object { $_ }) -join "`n"
 }
 
@@ -1129,6 +1143,18 @@ function Write-TcDataFiles {
             Write-TcLog "Automatische RDP-Anmeldung (Verbindung $n) aus: autoinstall\rdp-autologin-$n vom Stick geloescht." 'OK'
         }
     }
+    # Fernzugang (ab v0.8.0): Auth-Key nur, wenn gewaehlt; sonst vom Stick loeschen
+    $tsFile = Join-Path $DataRoot 'autoinstall\tailscale-authkey'
+    $ts = Test-TcFlag $Cfg 'TailscaleEnabled'
+    if ($ts) {
+        $tk = (Get-TcCfgValue $Cfg 'TailscaleAuthKey').Trim()
+        if (-not $tk) { throw 'Fernzugang ueber Tailscale ohne Auth-Key.' }
+        Write-TcLfFile -Path $tsFile -Text "$tk`n"
+        Write-TcLog 'Fernzugang: Tailscale-Auth-Key liegt auf dem Stick (autoinstall\tailscale-authkey). Wer ihn hat, kann bis zum Ablauf Geraete mit diesem Tag im Tailnet anmelden. Stick sicher verwahren!' 'WARN'
+    } elseif (Test-Path -LiteralPath $tsFile) {
+        Remove-Item -LiteralPath $tsFile -Force
+        Write-TcLog 'Fernzugang aus: autoinstall\tailscale-authkey vom Stick geloescht.' 'OK'
+    }
     Write-TcLfFile -Path (Join-Path $DataRoot 'autoinstall\build-id') -Text "$BuildId`n"
     Write-TcLfFile -Path (Join-Path $DataRoot 'autoinstall\autoinstall.yaml.INFO-KOPIE') -Text ("# INFO-KOPIE. Wirksam ist /autoinstall.yaml auf der Boot-Partition TCBOOT.`n" + $AutoinstallText)
 
@@ -1165,7 +1191,7 @@ function Write-TcDataFiles {
         Write-TcLog 'Cisco nicht mehr gewaehlt: payload\cisco vom Stick geloescht.' 'OK'
     }
     Copy-TcBuilder -From $script:TcRoot -DataRoot $DataRoot
-    Write-TcReadme -DataRoot $DataRoot -BuildId $BuildId -XubuntuVersion $XubuntuVersion -AutoLogin $auto
+    Write-TcReadme -DataRoot $DataRoot -BuildId $BuildId -XubuntuVersion $XubuntuVersion -AutoLogin $auto -Tailscale $ts
 }
 
 # =============================================================================
@@ -1197,7 +1223,7 @@ function Read-TcStickSettings {
        nur als Hash; das Windows-Passwort der automatischen Anmeldung bleibt Base64 (RdpPasswordB64).
        Mit -ConfText/-RdpB64 aus einer Sicherung statt vom Stick. #>
     param([Parameter(Mandatory)][string]$DataRoot, [string]$ConfText, [AllowNull()][AllowEmptyString()][string]$RdpB64,
-          [hashtable]$ExtraB64)
+          [hashtable]$ExtraB64, [AllowNull()][AllowEmptyString()][string]$TsKey)
     if (-not $ConfText) {
         $cf = Join-Path $DataRoot 'autoinstall\thinclient.conf'
         if (-not (Test-Path -LiteralPath $cf)) { throw "Keine Stick-Konfiguration gefunden: $cf" }
@@ -1206,6 +1232,10 @@ function Read-TcStickSettings {
     if (-not $PSBoundParameters.ContainsKey('RdpB64')) {
         $rf = Join-Path $DataRoot 'autoinstall\rdp-autologin'
         $RdpB64 = if (Test-Path -LiteralPath $rf) { ([IO.File]::ReadAllText($rf)).Trim() } else { '' }
+    }
+    if (-not $PSBoundParameters.ContainsKey('TsKey')) {
+        $tf = Join-Path $DataRoot 'autoinstall\tailscale-authkey'
+        $TsKey = if (-not $PSBoundParameters.ContainsKey('ConfText') -and (Test-Path -LiteralPath $tf)) { ([IO.File]::ReadAllText($tf)).Trim() } else { '' }
     }
     $c = ConvertFrom-TcConfText $ConfText
     $get = { param($k, $d) if ($c.ContainsKey($k)) { [string]$c[$k] } else { [string]$d } }
@@ -1253,6 +1283,8 @@ function Read-TcStickSettings {
         ReadOnlyMode = & $bool 'TC_READONLY' $false
         InstallUpdates = & $bool 'TC_INSTALL_UPDATES' $true   # Sticks vor v0.4.0 haben immer aktualisiert
         VncEnabled = & $bool 'TC_VNC' $true; VncConsent = & $bool 'TC_VNC_CONSENT' $true   # fehlt (vor v0.4.3) -> an
+        TailscaleEnabled = & $bool 'TC_TAILSCALE' $false; TailscaleServer = & $get 'TC_TAILSCALE_SERVER' ''   # fehlt (vor v0.8.0) -> aus
+        TailscaleTags = & $get 'TC_TAILSCALE_TAGS' 'tag:thinclient'; TailscaleAuthKey = [string]$TsKey
         BuildId = $buildId; BuildDate = & $get 'TC_BUILD_DATE' ''
         BuilderVersion = & $get 'TC_BUILDER_VERSION' '?'; XubuntuVersion = & $get 'TC_XUBUNTU_VERSION' '?'
     }
@@ -1630,7 +1662,7 @@ function Test-TcBackupEntryName {
     <# Nur diese Pfade duerfen in einer Sicherung stehen (kein .., keine Laufwerke). #>
     param([string]$Name)
     if ($Name -match '(^|/)\.\.?(/|$)' -or $Name -match '[\\:*?"<>|\x00-\x1f]') { return $false }
-    return $Name -match '^(sicherung\.txt|autoinstall/(thinclient\.conf|rdp-autologin(-[2-9])?)|payload/cisco/[A-Za-z0-9._+-]+|reports/[^/]+(/[^/]+)*)$'
+    return $Name -match '^(sicherung\.txt|autoinstall/(thinclient\.conf|rdp-autologin(-[2-9])?|tailscale-authkey)|payload/cisco/[A-Za-z0-9._+-]+|reports/[^/]+(/[^/]+)*)$'
 }
 
 function New-TcBackupBytes {
@@ -1638,7 +1670,7 @@ function New-TcBackupBytes {
     param([Parameter(Mandatory)][string]$DataRoot)
     Add-Type -AssemblyName System.IO.Compression
     $files = New-Object System.Collections.Generic.List[object]
-    foreach ($f in @('autoinstall\thinclient.conf', 'autoinstall\rdp-autologin') + @(2..9 | ForEach-Object { "autoinstall\rdp-autologin-$_" })) {
+    foreach ($f in @('autoinstall\thinclient.conf', 'autoinstall\rdp-autologin', 'autoinstall\tailscale-authkey') + @(2..9 | ForEach-Object { "autoinstall\rdp-autologin-$_" })) {
         $p = Join-Path $DataRoot $f; if (Test-Path -LiteralPath $p) { $files.Add(@($p, $f.Replace('\', '/'))) }
     }
     foreach ($sub in 'reports', 'payload\cisco') {
@@ -1697,7 +1729,7 @@ function Expand-TcBackup {
     Add-Type -AssemblyName System.IO.Compression
     $plain = Unprotect-TcBytes -Blob ([IO.File]::ReadAllBytes($Path)) -Password $Password
     $zip = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $plain)), [IO.Compression.ZipArchiveMode]::Read)
-    $conf = $null; $b64 = ''; $n = 0; $xb64 = @{}
+    $conf = $null; $b64 = ''; $n = 0; $xb64 = @{}; $tsk = ''
     try {
         foreach ($e in $zip.Entries) {
             if ($e.FullName.EndsWith('/')) { continue }
@@ -1706,6 +1738,7 @@ function Expand-TcBackup {
             switch ($e.FullName) {
                 'autoinstall/thinclient.conf' { $conf = [Text.Encoding]::UTF8.GetString($b) }
                 'autoinstall/rdp-autologin' { $b64 = ([Text.Encoding]::UTF8.GetString($b)).Trim() }
+                'autoinstall/tailscale-authkey' { $tsk = ([Text.Encoding]::UTF8.GetString($b)).Trim() }
                 { $_ -match '^autoinstall/rdp-autologin-([2-9])$' } { $xb64[[int]$e.FullName.Substring($e.FullName.Length - 1)] = ([Text.Encoding]::UTF8.GetString($b)).Trim() }
                 'sicherung.txt' { }
                 default {
@@ -1718,7 +1751,7 @@ function Expand-TcBackup {
         }
     } finally { $zip.Dispose() }
     if (-not $conf) { throw 'Sicherung enthaelt keine Einstellungen.' }
-    $cfg = Read-TcStickSettings -DataRoot $Dir -ConfText $conf -RdpB64 $b64 -ExtraB64 $xb64
+    $cfg = Read-TcStickSettings -DataRoot $Dir -ConfText $conf -RdpB64 $b64 -ExtraB64 $xb64 -TsKey $tsk
     if ((Test-TcCiscoEnabled $cfg) -and -not ((Test-Path -LiteralPath $cfg.CiscoPackage) -and (Test-Path -LiteralPath $cfg.CiscoProfile))) {
         throw 'Sicherung: Cisco ist gewaehlt, aber Paket oder Profil fehlen.'
     }
@@ -1963,6 +1996,9 @@ function Merge-TcKeptSecrets {
     if (-not $Keep) { return }
     if (-not $Cfg.AdminPassword) { $Cfg | Add-Member -NotePropertyName AdminPasswordHash -NotePropertyValue (Get-TcCfgValue $Keep 'AdminPasswordHash') -Force }
     if (-not $Cfg.UserPassword) { $Cfg | Add-Member -NotePropertyName UserPasswordHash -NotePropertyValue (Get-TcCfgValue $Keep 'UserPasswordHash') -Force }
+    if ((Test-TcFlag $Cfg 'TailscaleEnabled') -and -not (Get-TcCfgValue $Cfg 'TailscaleAuthKey')) {
+        $Cfg | Add-Member -NotePropertyName TailscaleAuthKey -NotePropertyValue (Get-TcCfgValue $Keep 'TailscaleAuthKey') -Force
+    }
 }
 
 function Get-TcRdpExtra {
@@ -2027,6 +2063,22 @@ function Get-TcVncText {
     return 'an - OHNE Rueckfrage beim Benutzer (nur ein Hinweis am Bildschirm)'
 }
 
+function Get-TcTailscaleTags {
+    <# Tags fuer den Fernzugang (Standard tag:thinclient), Leerzeichen entfernt, klein geschrieben. #>
+    param($Cfg)
+    $v = ((Get-TcCfgValue $Cfg 'TailscaleTags') -replace '\s', '').ToLower().Trim(',')
+    if (-not $v) { return 'tag:thinclient' }
+    return $v
+}
+
+function Get-TcTailscaleText {
+    <# Fernzugang fuer Zusammenfassungen (ohne Auth-Key). #>
+    param($Cfg)
+    if (-not (Test-TcFlag $Cfg 'TailscaleEnabled')) { return 'AUS' }
+    $srv = (Get-TcCfgValue $Cfg 'TailscaleServer').Trim()
+    return "an - Tailscale ueber $(if ($srv) { $srv } else { 'tailscale.com' }), Tags $(Get-TcTailscaleTags $Cfg), aus dem Tailnet nur SSH. Auth-Key liegt auf dem Stick!"
+}
+
 function Test-TcFlag {
     <# $true nur, wenn der Schalter $Name ausdruecklich gesetzt ist (Standard: aus). #>
     param($Cfg, [string]$Name)
@@ -2034,6 +2086,18 @@ function Test-TcFlag {
     if (-not $prop -or $null -eq $prop.Value) { return $false }
     if ($prop.Value -is [string]) { return $prop.Value -match '^(true|1|ja|yes)$' }
     return [bool]$prop.Value
+}
+
+function Get-TcTailscaleErrors {
+    <# Pruefung der Fernzugang-Felder (auch fuer den Dialog, ohne die uebrigen Felder). #>
+    param($Cfg)
+    if (-not (Test-TcFlag $Cfg 'TailscaleEnabled')) { return }
+    $srv = (Get-TcCfgValue $Cfg 'TailscaleServer').Trim()
+    if ($srv -and $srv -notmatch '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?(/[A-Za-z0-9._/-]*)?$') { 'Tailscale-Server ungueltig: leer lassen fuer tailscale.com, sonst https://... (Headscale).' }
+    if ((Get-TcTailscaleTags $Cfg) -notmatch '^tag:[a-z0-9-]+(,tag:[a-z0-9-]+)*$') { 'Tailscale-Tags ungueltig (z. B. tag:thinclient oder tag:thinclient,tag:tc-kunde-a).' }
+    $tk = (Get-TcCfgValue $Cfg 'TailscaleAuthKey').Trim()
+    if (-not $tk) { 'Fernzugang: Auth-Key fehlt (Tailscale-Konsole: Settings -> Keys -> Generate auth key).' }
+    elseif ($tk -notmatch '^[A-Za-z0-9_:.-]{16,200}$') { 'Fernzugang: Auth-Key ungueltig (keine Leer- oder Sonderzeichen; z. B. tskey-auth-...).' }
 }
 
 function Test-TcConfig {
@@ -2073,6 +2137,7 @@ function Test-TcConfig {
             elseif ($pw -match '[\x00-\x1f]') { $e.Add("Passwort fuer $($u.ToLower()) enthaelt Steuerzeichen.") }
         }
     }
+    foreach ($m in @(Get-TcTailscaleErrors $Cfg)) { $e.Add($m) }
     if (-not $cisco) { return , $e }     # Cisco nicht gewaehlt: Paket/Profil/VPN werden nicht geprueft
     if (-not $Cfg.CiscoPackage -or -not (Test-Path -LiteralPath $Cfg.CiscoPackage -PathType Leaf)) { $e.Add('Cisco-Paket nicht gefunden.') }
     elseif ($Cfg.CiscoPackage -notmatch '\.(tar\.gz|tgz|deb)$') { $e.Add('Cisco-Paket muss .tar.gz, .tgz oder .deb sein.') }
@@ -2087,6 +2152,47 @@ function Test-TcConfig {
 # =============================================================================
 #  GUI (WinForms)
 # =============================================================================
+function Show-TcTailscaleDialog {
+    <# Einstellungen fuer den Fernzugang (Server, Tags, Auth-Key). Gibt @{Server;Tags;Key} oder $null zurueck.
+       Ein leeres Key-Feld behaelt den bisherigen Key. Der Key wird nie angezeigt. #>
+    param($Current, $Owner)
+    $d = New-Object Windows.Forms.Form; $d.Text = 'Fernzugang über Tailscale'; $d.StartPosition = 'CenterParent'
+    $d.Size = New-Object Drawing.Size(640, 470); $d.FormBorderStyle = 'FixedDialog'; $d.MaximizeBox = $false; $d.MinimizeBox = $false
+    $d.Font = New-Object Drawing.Font('Segoe UI', 9)
+    $lbl = { param($txt, $x, $y, $w, $h) $l = New-Object Windows.Forms.Label; $l.Text = $txt; $l.Location = New-Object Drawing.Point($x, $y); $l.Size = New-Object Drawing.Size($w, $h); $d.Controls.Add($l); $l }
+    & $lbl ("Der Thin Client meldet sich nach der Installation im Tailnet an. Admins im Tailnet erreichen ihn dann " +
+        "von überall per SSH (Übersicht, Verbinden, Fernwartung), auch beim Kunden ohne Portfreigabe. " +
+        "Aus dem Tailnet kommt nur SSH (Port 22) herein; der Thin Client selbst erreicht im Tailnet nichts, wenn die Regeln stimmen.") 15 12 600 64 | Out-Null
+    & $lbl 'Server:' 15 86 120 20 | Out-Null
+    $tbS = New-Object Windows.Forms.TextBox; $tbS.Location = New-Object Drawing.Point(140, 83); $tbS.Size = New-Object Drawing.Size(470, 23); $tbS.Text = [string]$Current.Server; $d.Controls.Add($tbS)
+    (& $lbl 'leer = tailscale.com; eigener Headscale-Server: https://headscale.example.com' 140 108 470 18).ForeColor = [Drawing.Color]::DimGray
+    & $lbl 'Tags:' 15 136 120 20 | Out-Null
+    $tbT = New-Object Windows.Forms.TextBox; $tbT.Location = New-Object Drawing.Point(140, 133); $tbT.Size = New-Object Drawing.Size(470, 23); $tbT.Text = [string]$Current.Tags; $d.Controls.Add($tbT)
+    (& $lbl 'Standard tag:thinclient; je Kunde z. B. tag:thinclient,tag:tc-kunde-a (müssen im Tailnet unter tagOwners stehen)' 140 158 470 32).ForeColor = [Drawing.Color]::DimGray
+    & $lbl 'Auth-Key:' 15 196 120 20 | Out-Null
+    $tbK = New-Object Windows.Forms.TextBox; $tbK.Location = New-Object Drawing.Point(140, 193); $tbK.Size = New-Object Drawing.Size(470, 23); $tbK.UseSystemPasswordChar = $true; $d.Controls.Add($tbK)
+    (& $lbl $(if ($Current.Key) { 'Ein Key ist gespeichert - leer lassen, um ihn zu behalten.' } else { 'Tailscale-Konsole: Settings -> Keys -> Generate auth key' }) 140 218 470 18).ForeColor = [Drawing.Color]::DimGray
+    $w = & $lbl ("Empfohlener Key: Reusable an, Pre-approved AUS (jedes Gerät gibst du in der Konsole frei), Tags wie oben, " +
+        "Ablauf so kurz wie möglich (z. B. 7 Tage).`n`n" +
+        "ACHTUNG: Der Key liegt lesbar auf dem Stick. Wer ihn hat, kann bis zum Ablauf Geräte mit diesem Tag im Tailnet anmelden. " +
+        "Nach der letzten Installation den Key in der Konsole widerrufen. Den Kunden über den Fernzugang informieren.") 15 246 600 120
+    $w.ForeColor = [Drawing.Color]::DarkRed
+    $ok = New-Object Windows.Forms.Button; $ok.Text = 'Übernehmen'; $ok.Location = New-Object Drawing.Point(400, 380); $ok.Size = New-Object Drawing.Size(105, 30); $d.Controls.Add($ok)
+    $cancel = New-Object Windows.Forms.Button; $cancel.Text = 'Abbrechen'; $cancel.Location = New-Object Drawing.Point(510, 380); $cancel.Size = New-Object Drawing.Size(100, 30); $cancel.DialogResult = 'Cancel'; $d.Controls.Add($cancel)
+    $d.AcceptButton = $ok; $d.CancelButton = $cancel
+    $script:TcTsResult = $null
+    $ok.Add_Click({
+        $r = [pscustomobject]@{ Server = $tbS.Text.Trim().TrimEnd('/'); Tags = $tbT.Text; Key = $(if ($tbK.Text.Trim()) { $tbK.Text.Trim() } else { [string]$Current.Key }) }
+        $probe = [pscustomobject]@{ TailscaleEnabled = $true; TailscaleServer = $r.Server; TailscaleTags = $r.Tags; TailscaleAuthKey = $r.Key }
+        $r.Tags = Get-TcTailscaleTags $probe
+        $errs = @(Get-TcTailscaleErrors $probe)
+        if ($errs.Count) { [void][Windows.Forms.MessageBox]::Show(($errs -join "`n"), 'Bitte prüfen', 'OK', 'Warning'); return }
+        $script:TcTsResult = $r; $d.DialogResult = 'OK'; $d.Close()
+    })
+    try { [void]$d.ShowDialog($Owner) } finally { $tbK.Text = ''; $d.Dispose() }
+    return $script:TcTsResult
+}
+
 function Start-TcBuildRunspace {
     <# Startet Invoke-TcBuild in einem eigenen Runspace (wie im Fenster, damit es reagiert).
        Gibt @{ Ps; Handle; Sync } zurueck. Auch fuer den Test des Fenster-Wegs (TC_BUILD_VIA_RUNSPACE=1). #>
@@ -2225,7 +2331,12 @@ function Show-TcGui {
     $chkVnc.Location = New-Object Drawing.Point(20, $y); $chkVnc.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkVnc); $y += 24
     $chkVncAsk = New-Object Windows.Forms.CheckBox; $chkVncAsk.Checked = $true
     $chkVncAsk.Text = 'Benutzer am Thin Client muss jedes Mal zustimmen (empfohlen)'
-    $chkVncAsk.Location = New-Object Drawing.Point(40, $y); $chkVncAsk.Size = New-Object Drawing.Size(740, 22); $form.Controls.Add($chkVncAsk); $y += 32
+    $chkVncAsk.Location = New-Object Drawing.Point(40, $y); $chkVncAsk.Size = New-Object Drawing.Size(740, 22); $form.Controls.Add($chkVncAsk); $y += 24
+    $chkTs = New-Object Windows.Forms.CheckBox; $chkTs.Checked = $false
+    $chkTs.Text = 'Fernzugang über Tailscale/Headscale: Thin Client meldet sich im Tailnet an (nur SSH)'
+    $chkTs.Location = New-Object Drawing.Point(20, $y); $chkTs.Size = New-Object Drawing.Size(560, 22); $form.Controls.Add($chkTs)
+    $btnTs = New-Object Windows.Forms.Button; $btnTs.Text = 'Tailnet ...'; $btnTs.Location = New-Object Drawing.Point(680, ($y - 2)); $btnTs.Size = New-Object Drawing.Size(105, 26); $form.Controls.Add($btnTs); $y += 32
+    $script:TcTs = [pscustomobject]@{ Server = ''; Tags = 'tag:thinclient'; Key = '' }
 
     # --- Fortschritt + Log ---
     $btnBuild = New-Object Windows.Forms.Button; $btnBuild.Text = 'Stick erstellen'; $btnBuild.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
@@ -2316,7 +2427,9 @@ function Show-TcGui {
         $chkCisco.Checked = [bool]$s.CiscoEnabled; $tbVpn.Text = $s.VpnAddress; $tbPkg.Text = $s.CiscoPackage; $tbProf.Text = $s.CiscoProfile
         $chkProtect.Checked = [bool]$s.ProtectInstalled; $chkTerm.Checked = [bool]$s.LockTerminal; $chkReadOnly.Checked = [bool]$s.ReadOnlyMode; $chkUpd.Checked = [bool]$s.InstallUpdates
         $script:TcVncQuiet = $true; $chkVnc.Checked = Test-TcFlagOn $s 'VncEnabled'; $chkVncAsk.Checked = Test-TcFlagOn $s 'VncConsent'
-        $chkWipe.Checked = Test-TcFlagOn $s 'WipeConfirm'; $script:TcVncQuiet = $false
+        $chkWipe.Checked = Test-TcFlagOn $s 'WipeConfirm'
+        $script:TcTs = [pscustomobject]@{ Server = (Get-TcCfgValue $s 'TailscaleServer'); Tags = (Get-TcTailscaleTags $s); Key = (Get-TcCfgValue $s 'TailscaleAuthKey') }
+        $chkTs.Checked = Test-TcFlag $s 'TailscaleEnabled'; $script:TcVncQuiet = $false
         $lblPwHdr.Text = '3. Passwörter (leer lassen = bisheriges Passwort bleibt; neu: mind. 8 Zeichen)'
     }
     if ($Stick) { & $prefill $Stick.Settings }
@@ -2347,6 +2460,16 @@ function Show-TcGui {
                     "Nur verwenden, wenn die Benutzer darüber informiert sind (Datenschutz, ggf. Betriebsrat)."), 'Achtung: Fernwartung ohne Zustimmung', 'OK', 'Warning')
         }
     })
+    $tsToggle = { $btnTs.Enabled = $chkTs.Checked }
+    $chkTs.Add_CheckedChanged({
+        & $tsToggle
+        if ($chkTs.Checked -and -not $script:TcVncQuiet -and -not $script:TcTs.Key) {
+            $r = Show-TcTailscaleDialog -Current $script:TcTs -Owner $form
+            if ($r) { $script:TcTs = $r } else { $chkTs.Checked = $false }
+        }
+    })
+    $btnTs.Add_Click({ $r = Show-TcTailscaleDialog -Current $script:TcTs -Owner $form; if ($r) { $script:TcTs = $r } })
+    & $tsToggle
     $chkWipe.Add_CheckedChanged({
         if (-not $chkWipe.Checked -and -not $script:TcVncQuiet) {
             [void][Windows.Forms.MessageBox]::Show(("Ohne Rückfrage löscht der Stick JEDEN Rechner, von dem er startet, nach 15 Sekunden Warnung, " +
@@ -2426,6 +2549,8 @@ function Show-TcGui {
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
             ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked; InstallUpdates = $chkUpd.Checked
             VncEnabled = $chkVnc.Checked; VncConsent = $chkVncAsk.Checked; WipeConfirm = $chkWipe.Checked
+            TailscaleEnabled = $chkTs.Checked; TailscaleServer = $(if ($chkTs.Checked) { $script:TcTs.Server } else { '' })
+            TailscaleTags = $(if ($chkTs.Checked) { $script:TcTs.Tags } else { 'tag:thinclient' }); TailscaleAuthKey = $(if ($chkTs.Checked) { $script:TcTs.Key } else { '' })
         }
         Merge-TcKeptSecrets -Cfg $cfg -Keep $script:TcKeep
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }

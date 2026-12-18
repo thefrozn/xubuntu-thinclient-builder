@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.7.0: zentraler Ordner, Abgleich, Sicherung)
+Letzte Aktualisierung: 2026-12-18 (v0.8.0: Fernzugang über Tailscale/Headscale)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -745,3 +745,23 @@ Letzte Aktualisierung: 2026-12-18 (v0.7.0: zentraler Ordner, Abgleich, Sicherung
   **Veröffentlicht als Pre-Release v0.7.0** (Commit d28e9d3, ZIP sha256 13255fb4…3e38, 106 Dateien, Digest auf GitHub
   geprüft, Test-PrivateData -History -Online und -Online OK). alle 8 Shell-Tests grün (late-sim lief bis kurz nach dem Release; src/ seit
   v0.6.0 unverändert). Danach: **STOPP**, Bericht an den Auftraggeber, auf OK warten.
+- **v0.8.0 Fernzugang über Tailscale/Headscale (2026-12-18, Auftraggeber: Vorschlag „passt default aus und auf
+  wunsch an“, Freigabe der Geräte später über den Manager).** Thin Client meldet sich auf Wunsch mit Tag
+  (`tag:thinclient`, optional Kunden-Tag) im Tailnet an; aus dem Tailnet nur TCP 22 (eigene nft-Tabelle
+  `inet thinclient_tailscale`, `tailscaled` nur mit Firewall und nur bei `TC_TAILSCALE=true`). Paketquelle
+  pkgs.tailscale.com (resolute vorhanden, geprüft), Signaturschlüssel SHA-256 fest (Fingerprint 2596A99E…957F5868,
+  gleich für noble/resolute), `unattended-upgrades` mit `origin=Tailscale`. Anmeldung schon in `late.sh` mit
+  `tailscaled --tun=userspace-networking` aus dem Zielsystem (Zustand nach `/var/lib/tailscale`), sonst Dienst
+  `thinclient-tailscale-join` beim Start. Key nur als Datei (`--auth-key=file:`, mit `tailscale up --help` 1.106.6
+  geprüft), nach Anmeldung gelöscht; Diagnose-Logs filtern `tskey-`. Neues Skript `thinclient-tailscale`
+  (status/on/off/join/enabled/info, Nur-Lesen-Modus berücksichtigt, Server-Antworten ohne eval). Stick-Fenster:
+  Haken + Dialog „Tailnet …“ (Server, Tags, Key, Warnung), Sicherung/Wiederherstellung/Einstellungen ändern mit Key.
+  Tests: test-tailscale.sh 52 OK (neu), test-diag-logs 77 OK, Test-StickVerwalten (neue Tailscale-Prüfungen) und alle
+  anderen PS-Tests grün. Doku DE/EN: Handbuch (mit Regel-Vorlage), Sicherheit + Port-Tabelle, Architektur,
+  Fehlerbehebung, Glossar, CHANGELOG, CLAUDE.md (Key-Regel). Tailnet-Regeln für den Auftraggeber lokal in
+  einer eigenen Datei neben dem Repo (nicht im Repo). Admin-PC: Tailscale 1.106.6 per winget installiert und
+  angemeldet (persönliches Gerät, ohne Tag).
+  **Offen:** VM-Test mit Test-Tailnet (Key liegt lokal außerhalb des Repos; Erlaubnis des Auftraggebers für
+  Test-Stick/Neuinstallation steht aus), Device approval im Tarif (Antwort steht aus), Headscale ungetestet.
+  **Nächste Stufe v0.8.1:** ThinClientManager: Tailnet-Adresse im Inventar, Verbinden über Tailnet, Freigeben/Entfernen
+  per OAuth-Client (nur Recht „Geräte“, im Tresor), Tailnet-Regeln erzeugen und kopieren.

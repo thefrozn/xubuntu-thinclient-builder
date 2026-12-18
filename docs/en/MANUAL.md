@@ -450,6 +450,90 @@ With **Stick verwalten** you change the default for future installations. On dev
 an older version, the VNC server (package `tigervnc-scraping-server`) is missing;
 the menu then offers to install it (not in read-only mode).
 
+## Remote access via Tailscale (thin clients at a customer site)
+
+From v0.8.0 a thin client can, if you want, join your **tailnet**, the private network of
+[Tailscale](https://tailscale.com) or of your own [Headscale](https://headscale.net) server.
+You can then reach it from your admin notebook anywhere via SSH: overview page, connect, logs and
+remote support work even when it sits behind a router at a customer site. The customer needs no port
+forwarding; the thin client opens the connection outwards itself.
+
+This is **off** by default. From the tailnet only **SSH (port 22)** reaches the thin client. This also
+applies when the tailnet rules would allow more: a firewall rule of its own on the device drops
+everything else. RDP to the office PC and the customer's network keep working as before, not through the tailnet.
+
+### Set up the tailnet once
+
+1. Bring your admin notebook into the tailnet: install [Tailscale for Windows](https://tailscale.com/download/windows)
+   and log in with your account. It stays a **personal** device, without a tag.
+2. In the Tailscale console under **Access controls** enter the rules (template below). They allow
+   the tailnet admins only SSH to the thin clients. The thin clients themselves reach nothing in the
+   tailnet, not even each other.
+3. Under **Settings → Device approval** turn on device approval (if your plan has it). A new thin client
+   is then reachable only after you approve it in the console.
+4. Under **Settings → Keys → Generate auth key** create a key: **Reusable** on, **Pre-approved** off,
+   **Tags** `tag:thinclient`, expiry as short as possible (e.g. 7 days).
+
+Template for the rules (replace the entire previous content):
+
+```jsonc
+{
+    "tagOwners": {
+        "tag:thinclient": ["autogroup:admin"],
+    },
+    "grants": [
+        // Admins -> thin clients: SSH only (remote support runs through the SSH tunnel)
+        {"src": ["autogroup:admin"], "dst": ["tag:thinclient"], "ip": ["tcp:22"]},
+        // Every user -> their own devices
+        {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
+    ],
+    "ssh": [
+        {"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot", "root"]},
+    ],
+    "tests": [
+        {"src": "tag:thinclient", "deny": ["tag:thinclient:22", "tag:thinclient:5900"]},
+    ],
+}
+```
+
+You can create a tag of its own per customer (e.g. `tag:tc-customer-a`, add it under `tagOwners`) and
+enter it as well when building the stick. **Headscale:** the rules have the same form there, but not
+every version knows `grants`, `tests` and `autogroup:admin` (not yet checked with Headscale). If in doubt,
+leave out `tests` and use a group with your users instead of `autogroup:admin`.
+
+### Build the stick
+
+1. In the stick window tick **Fernzugang über Tailscale/Headscale** (remote access).
+2. In the dialog: leave **Server** empty (tailscale.com) or enter the address of your Headscale server
+   (`https://headscale.example.com`), the **Tags** (default `tag:thinclient`) and the **Auth key**.
+3. Build the stick as usual.
+
+> **Warning:** The auth key is stored readable on the stick (`autoinstall\tailscale-authkey`). Whoever has
+> it can register devices with this tag in your tailnet until it expires. Those devices get access to
+> nothing, they are only reachable. With device approval none gets in without you anyway. After the last
+> installation revoke the key in the console.
+
+### After the installation
+
+- The thin client joins during the installation already. The report shows the **tailnet IP**,
+  the **tailnet name** and the device key (`nodekey:...`).
+- With device approval it appears in the console under **Machines** as "Needs approval". Compare name
+  and device key with the report, then **Approve**.
+- If joining fails during installation (e.g. no internet), the thin client tries again at every start
+  until it works. Until then the key stays on the device (readable for root only); afterwards it is deleted.
+- Tell the customer that remote access exists.
+
+On the device, as `admin`:
+
+| Command | Effect |
+|---|---|
+| `sudo thinclient-tailscale status` | shows whether remote access is on, tailnet IP, approval |
+| `sudo thinclient-tailscale off` / `on` | turn remote access off / on again (survives a restart, also in read-only mode) |
+| `sudo thinclient-tailscale join <file>` | join with a new auth key from a file (e.g. after deleting it in the console) |
+
+A device you delete in the console is unreachable at once. To add it again you need a new key (`join`)
+or a reinstallation.
+
 ## Reinstall
 
 If a thin client that is already installed starts from the stick, the menu "Thin Client ist bereits

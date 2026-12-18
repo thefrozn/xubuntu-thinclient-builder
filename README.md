@@ -14,11 +14,11 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
 [Installieren](docs/INSTALLATION.md) · [Doku](docs/README.md) · [English](README.en.md)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.7.0.jpg">
-  <img src="docs/bilder/hauptbild-v0.7.0.webp" width="960" alt="Ein Thin-Client-Arbeitsplatz: Monitor, daneben das kleine Thin-Client-Gerät. Auf dem Monitor läuft der Ablauf: Xubuntu startet, die Anmeldung am Firmen-PC läuft ohne Eingabe („Willkommen, Max Muster“), dann erscheint der Windows-Desktop im Vollbild.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.0.jpg">
+  <img src="docs/bilder/hauptbild-v0.8.0.webp" width="960" alt="Ein Thin-Client-Arbeitsplatz: Monitor, daneben das kleine Thin-Client-Gerät. Auf dem Monitor läuft der Ablauf: Xubuntu startet, die Anmeldung am Firmen-PC läuft ohne Eingabe („Willkommen, Max Muster“), dann erscheint der Windows-Desktop im Vollbild.">
 </picture>
 
-Neu in v0.7.0: Mehrere Mitarbeiter gleichen Inventar, Verbindungen und Tresor über einen zentralen Ordner ab, Konflikte werden angezeigt statt überschrieben. [Changelog](CHANGELOG.md)
+Neu in v0.8.0: Thin Clients beim Kunden auf Wunsch über Tailscale oder Headscale fernwarten, ohne Portfreigabe und nur per SSH. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 

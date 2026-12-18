@@ -14,11 +14,11 @@ One USB stick turns old PCs into RDP workstations for your office PC.
 [Install](docs/en/INSTALLATION.md) · [Docs](docs/en/README.md) · [Deutsch](README.md)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.7.0.jpg">
-  <img src="docs/bilder/hauptbild-v0.7.0.webp" width="960" alt="A thin client workstation: a monitor with the small thin client device next to it. The monitor shows the flow: Xubuntu starts, the logon to the office PC runs without input ("Willkommen, Max Muster", welcome), then the Windows desktop appears full screen.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.0.jpg">
+  <img src="docs/bilder/hauptbild-v0.8.0.webp" width="960" alt="A thin client workstation: a monitor with the small thin client device next to it. The monitor shows the flow: Xubuntu starts, the logon to the office PC runs without input ("Willkommen, Max Muster", welcome), then the Windows desktop appears full screen.">
 </picture>
 
-New in v0.7.0: several staff members sync inventory, connections and vault through a central folder; conflicts are shown instead of overwritten. [Changelog](CHANGELOG.md)
+New in v0.8.0: optionally maintain thin clients at customer sites via Tailscale or Headscale, without port forwarding and over SSH only. [Changelog](CHANGELOG.md)
 
 ## Try it
 

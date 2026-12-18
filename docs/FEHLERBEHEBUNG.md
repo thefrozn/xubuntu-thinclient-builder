@@ -82,6 +82,10 @@ Nach einer erfolgreichen Installation kann `logs\` gelöscht werden.
 | Strg+Alt+T meldet „Fehler beim Starten“ | Die Terminal-Sperre ist an (gewollt). Als `admin` freigeben: `sudo thinclient-terminal unlock`. |
 | Änderungen sind nach dem Neustart weg | Der Nur-Lesen-Modus ist an. `thinclient-readonly status` zeigt es. Für Änderungen: `sudo thinclient-readonly off`, neu starten. |
 | Report: „NUR-LESEN-MODUS NICHT EINGESCHALTET“ | Das Gerät läuft normal beschreibbar. Grund in `logs\skripte\late.log`. Nach der Korrektur auf dem Gerät `sudo thinclient-readonly on` ausführen. |
+| Report: „Tailscale: WARTET AUF FREIGABE“ | Gewollt bei Geräte-Freigabe. In der Tailscale-Konsole unter **Machines** das Gerät mit Name und `nodekey` aus dem Report vergleichen, dann **Approve**. |
+| Report: „Tailscale: … Anmeldung beim ersten Start“ | Bei der Installation kam der Thin Client nicht ins Tailnet (Internet, Key abgelaufen?). Er versucht es bei jedem Start erneut. Am Gerät: `sudo thinclient-tailscale status`, Log: `journalctl -u thinclient-tailscale-join`. Key abgelaufen: neuen Key in eine Datei legen, `sudo thinclient-tailscale join <datei>`. |
+| Report: „TAILSCALE GEWAEHLT, ABER …“ / „FEHLER bei der Installation“ | Paketquelle oder Signaturschlüssel nicht erreichbar oder Prüfsumme falsch. Gerät läuft ohne Fernzugang. Grund in `logs\skripte\late.log` und `tailscale-install.log`. |
+| Thin Client im Tailnet, aber SSH geht nicht | Tailnet-Regeln prüfen (`tcp:22` von deinem Konto zu `tag:thinclient`), Gerät freigegeben? Hat das Admin-Notebook Tailscale an? Am Gerät: `sudo thinclient-tailscale status`, `sudo nft list table inet thinclient_tailscale`. |
 
 ## Betrieb im Detail
 

@@ -447,6 +447,91 @@ geht es als `admin`:
 einer älteren Version installiert wurden, fehlt der VNC-Server (Paket `tigervnc-scraping-server`);
 das Menü bietet dann an, ihn zu installieren (nicht im Nur-Lesen-Modus).
 
+## Fernzugang über Tailscale (Thin Clients beim Kunden)
+
+Ab v0.8.0 kann sich ein Thin Client auf Wunsch in deinem **Tailnet** anmelden, also im privaten Netz
+von [Tailscale](https://tailscale.com) oder deines eigenen [Headscale](https://headscale.net)-Servers.
+Du erreichst ihn dann von deinem Admin-Notebook aus überall per SSH: Übersicht, Verbinden, Logs und
+Fernwartung funktionieren, auch wenn er beim Kunden hinter einem Router steht. Beim Kunden ist keine
+Portfreigabe nötig; der Thin Client baut die Verbindung selbst nach außen auf.
+
+Standardmäßig ist das **aus**. Vom Tailnet aus kommt nur **SSH (Port 22)** an den Thin Client. Das gilt
+auch, wenn die Regeln im Tailnet mehr erlauben würden: Eine eigene Firewall-Regel auf dem Gerät verwirft
+alles andere. RDP zum Firmen-PC und das Netz des Kunden laufen weiter wie bisher, nicht über das Tailnet.
+
+### Einmalig im Tailnet einrichten
+
+1. Dein Admin-Notebook ins Tailnet bringen: [Tailscale für Windows](https://tailscale.com/download/windows)
+   installieren und mit deinem Konto anmelden. Es bleibt ein **persönliches** Gerät, ohne Tag.
+2. In der Tailscale-Konsole unter **Access controls** die Regeln eintragen (Vorlage unten). Sie erlauben
+   den Admins des Tailnets nur SSH zu den Thin Clients. Die Thin Clients selbst erreichen im Tailnet
+   nichts, auch einander nicht.
+3. Unter **Settings → Device approval** die Geräte-Freigabe einschalten (falls dein Tarif sie hat). Dann
+   ist ein neuer Thin Client erst erreichbar, wenn du ihn in der Konsole freigibst.
+4. Unter **Settings → Keys → Generate auth key** einen Key anlegen: **Reusable** an, **Pre-approved** aus,
+   **Tags** `tag:thinclient`, Ablauf so kurz wie möglich (z. B. 7 Tage).
+
+Vorlage für die Regeln (den ganzen bisherigen Inhalt ersetzen):
+
+```jsonc
+{
+    "tagOwners": {
+        "tag:thinclient": ["autogroup:admin"],
+    },
+    "grants": [
+        // Admins -> Thin Clients: nur SSH (Fernwartung laeuft durch den SSH-Tunnel)
+        {"src": ["autogroup:admin"], "dst": ["tag:thinclient"], "ip": ["tcp:22"]},
+        // Jeder Benutzer -> seine eigenen Geraete
+        {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
+    ],
+    "ssh": [
+        {"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot", "root"]},
+    ],
+    "tests": [
+        {"src": "tag:thinclient", "deny": ["tag:thinclient:22", "tag:thinclient:5900"]},
+    ],
+}
+```
+
+Je Kunde kannst du einen eigenen Tag anlegen (z. B. `tag:tc-kunde-a`, unter `tagOwners` eintragen) und
+ihn beim Stick-Bau zusätzlich angeben. **Headscale:** Die Regeln haben dort dieselbe Form, aber nicht
+jede Version kennt `grants`, `tests` und `autogroup:admin` (noch nicht mit Headscale geprüft). Im Zweifel
+`tests` weglassen und statt `autogroup:admin` eine Gruppe mit euren Benutzern nehmen.
+
+### Stick bauen
+
+1. Im Stick-Fenster den Haken **Fernzugang über Tailscale/Headscale** setzen.
+2. Im Dialog: **Server** leer lassen (tailscale.com) oder die Adresse deines Headscale-Servers
+   (`https://headscale.example.com`), **Tags** (Standard `tag:thinclient`) und den **Auth-Key** eingeben.
+3. Stick wie gewohnt bauen.
+
+> **Achtung:** Der Auth-Key liegt lesbar auf dem Stick (`autoinstall\tailscale-authkey`). Wer ihn hat,
+> kann bis zum Ablauf Geräte mit diesem Tag in deinem Tailnet anmelden. Diese Geräte bekommen keinen
+> Zugriff auf etwas, sie sind nur erreichbar. Mit der Geräte-Freigabe kommt ohne dich ohnehin keines
+> herein. Nach der letzten Installation den Key in der Konsole widerrufen.
+
+### Nach der Installation
+
+- Der Thin Client meldet sich schon während der Installation an. Im Report stehen **Tailnet-IP**,
+  **Tailnet-Name** und der Geräteschlüssel (`nodekey:...`).
+- Mit Geräte-Freigabe steht er in der Konsole unter **Machines** als „Needs approval“. Vergleiche Name
+  und Geräteschlüssel mit dem Report, dann **Approve**.
+- Klappt die Anmeldung bei der Installation nicht (z. B. kein Internet), versucht der Thin Client es bei
+  jedem Start erneut, bis es klappt. Bis dahin liegt der Key auf dem Gerät (nur für root lesbar); danach
+  wird er gelöscht.
+- Den Kunden darüber informieren, dass ein Fernzugang besteht.
+
+Am Gerät geht es als `admin`:
+
+| Befehl | Wirkung |
+|---|---|
+| `sudo thinclient-tailscale status` | zeigt, ob der Fernzugang an ist, Tailnet-IP, Freigabe |
+| `sudo thinclient-tailscale off` / `on` | Fernzugang abschalten / wieder einschalten (bleibt nach Neustart, auch im Nur-Lesen-Modus) |
+| `sudo thinclient-tailscale join <datei>` | mit einem neuen Auth-Key aus einer Datei anmelden (z. B. nach Löschen in der Konsole) |
+
+Ein Gerät, das du in der Konsole löschst, ist sofort nicht mehr erreichbar. Um es wieder aufzunehmen,
+brauchst du einen neuen Key (`join`) oder eine Neuinstallation.
+
 ## Neu installieren
 
 Startet ein schon installierter Thin Client vom Stick, erscheint das Menü „Thin Client ist bereits

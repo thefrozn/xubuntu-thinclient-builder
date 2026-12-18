@@ -82,6 +82,10 @@ After a successful installation you can delete `logs\`.
 | Ctrl+Alt+T reports "Fehler beim Starten" (error while starting) | The terminal lock is on (intended). Unlock as `admin`: `sudo thinclient-terminal unlock`. |
 | Changes are gone after a restart | Read-only mode is on. `thinclient-readonly status` shows it. To make changes: `sudo thinclient-readonly off`, restart. |
 | Report: "NUR-LESEN-MODUS NICHT EINGESCHALTET" (READ-ONLY MODE NOT SWITCHED ON) | The device runs normally writable. Reason in `logs\skripte\late.log`. After the fix, run `sudo thinclient-readonly on` on the device. |
+| Report: "Tailscale: WARTET AUF FREIGABE" (waiting for approval) | Intended with device approval. In the Tailscale console under **Machines** compare the device with name and `nodekey` from the report, then **Approve**. |
+| Report: "Tailscale: … Anmeldung beim ersten Start" (join at first start) | During installation the thin client did not get into the tailnet (internet, key expired?). It tries again at every start. On the device: `sudo thinclient-tailscale status`, log: `journalctl -u thinclient-tailscale-join`. Key expired: put a new key in a file, `sudo thinclient-tailscale join <file>`. |
+| Report: "TAILSCALE GEWAEHLT, ABER …" / "FEHLER bei der Installation" (error during installation) | Package source or signing key not reachable or wrong checksum. The device runs without remote access. Reason in `logs\skripte\late.log` and `tailscale-install.log`. |
+| Thin client is in the tailnet, but SSH does not work | Check the tailnet rules (`tcp:22` from your account to `tag:thinclient`), device approved? Is Tailscale on on the admin notebook? On the device: `sudo thinclient-tailscale status`, `sudo nft list table inet thinclient_tailscale`. |
 
 ## Operation in detail
 

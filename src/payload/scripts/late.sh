@@ -260,6 +260,10 @@ case "$RDP_COUNT" in [1-9]) ;; *) warn "TC_RDP_COUNT ungueltig ($RDP_COUNT) - nu
     # Fernwartung per VNC (ab v0.4.3; fehlt bei alten Sticks -> an, mit Zustimmung). Spaeter: sudo thinclient-vnc
     if [ "${TC_VNC:-true}" = false ]; then echo "TC_VNC=false"; else echo "TC_VNC=true"; fi
     if [ "${TC_VNC_CONSENT:-true}" = false ]; then echo "TC_VNC_CONSENT=false"; else echo "TC_VNC_CONSENT=true"; fi
+    # Fernzugang ueber Tailscale/Headscale (ab v0.8.0, Standard aus). Spaeter: sudo thinclient-tailscale on|off
+    if [ "${TC_TAILSCALE:-false}" = true ]; then echo "TC_TAILSCALE=true"; else echo "TC_TAILSCALE=false"; fi
+    printf 'TC_TAILSCALE_SERVER=%q\n' "${TC_TAILSCALE_SERVER:-}"
+    printf 'TC_TAILSCALE_TAGS=%q\n' "${TC_TAILSCALE_TAGS:-tag:thinclient}"
 } | write_file /etc/thinclient/thinclient.conf 0644
 
 write_file /etc/xdg/autostart/thinclient-kiosk.desktop 0644 <<'EOF'
@@ -440,6 +444,152 @@ EOT
     fi
     ;;
 esac
+
+# =============================================================================
+# 8b. Fernzugang ueber Tailscale oder Headscale (optional, Standard aus)
+#     Paketquelle pkgs.tailscale.com mit fest hinterlegter Pruefsumme des Signaturschluessels.
+#     Vom Tailnet kommt nur TCP 22 herein (nftables), egal was die Regeln im Tailnet erlauben.
+#     Anmeldung schon jetzt (voruebergehender tailscaled aus dem Zielsystem, Zustand nach
+#     /var/lib/tailscale im Zielsystem); klappt das nicht, beim ersten Start (Dienst
+#     thinclient-tailscale-join). Der Auth-Key wird nie in eine Variable gelesen.
+# =============================================================================
+step "Tailscale"
+TS_STATUS=skip; TS_TEXT="AUS (einschalten geht nur, wenn beim Stick-Bau gewaehlt)"; TS_IP=""; TS_NAME=""; TS_NODEKEY=""; TS_STATE=""
+TS_KEY_SRC="$TC_DATA/autoinstall/tailscale-authkey"
+TS_GPG_SHA256="3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"   # Fingerprint 2596A99EAAB33821893C0A79458CA832957F5868
+install -D -m 0755 "$SCRIPTS/thinclient-tailscale.sh" "$T/usr/local/sbin/thinclient-tailscale" || warn "thinclient-tailscale konnte nicht installiert werden"
+tailscale_install() {
+    local code
+    code="$(. "$T/etc/os-release" && echo "${VERSION_CODENAME:-}")"
+    [[ "$code" =~ ^[a-z]+$ ]] || { warn "Tailscale: Ubuntu-Codename unbekannt"; return 1; }
+    try in_target env DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates nftables || { warn "Tailscale: curl/nftables nicht installiert"; return 1; }
+    try in_target curl -fsSL --proto =https --tlsv1.2 -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
+        "https://pkgs.tailscale.com/stable/ubuntu/$code.noarmor.gpg" || { warn "Tailscale: Signaturschluessel nicht geladen (Internet?)"; return 1; }
+    if [ "$(sha256sum < "$T/usr/share/keyrings/tailscale-archive-keyring.gpg" | cut -d' ' -f1)" != "$TS_GPG_SHA256" ]; then
+        rm -f "$T/usr/share/keyrings/tailscale-archive-keyring.gpg"
+        warn "Tailscale: Signaturschluessel hat eine unerwartete Pruefsumme - NICHT installiert"
+        return 1
+    fi
+    write_file /etc/apt/sources.list.d/tailscale.sources 0644 <<EOT
+Types: deb
+URIs: https://pkgs.tailscale.com/stable/ubuntu
+Suites: $code
+Components: main
+Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg
+EOT
+    # Sicherheitsupdates auch fuer Tailscale automatisch einspielen
+    write_file /etc/apt/apt.conf.d/52thinclient-tailscale 0644 <<'EOT'
+// xubuntu-thinclient-builder: Tailscale-Updates automatisch (unattended-upgrades)
+Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,codename=${distro_codename}"; };
+EOT
+    try in_target apt-get update || { warn "Tailscale: apt-get update fehlgeschlagen"; return 1; }
+    try in_target env DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale || { warn "Tailscale: Paket nicht installiert"; return 1; }
+    # Firewall: vom Tailnet nur SSH herein
+    write_file /etc/thinclient/tailscale.nft 0644 <<'EOT'
+# xubuntu-thinclient-builder: vom Tailnet (tailscale0) nur SSH herein. Alles andere wird verworfen,
+# auch wenn die Regeln im Tailnet mehr erlauben. Andere Netze (LAN) sind hiervon nicht betroffen.
+table inet thinclient_tailscale
+delete table inet thinclient_tailscale
+table inet thinclient_tailscale {
+    chain input {
+        type filter hook input priority filter + 10; policy accept;
+        iifname != "tailscale0" accept
+        ct state established,related accept
+        tcp dport 22 accept
+        counter drop
+    }
+}
+EOT
+    write_file /etc/systemd/system/thinclient-tailscale-fw.service 0644 <<'EOT'
+[Unit]
+Description=Thin Client: Firewall fuer Tailscale (nur SSH aus dem Tailnet)
+Before=tailscaled.service
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/thinclient/tailscale.nft
+
+[Install]
+WantedBy=multi-user.target
+EOT
+    # tailscaled nur mit Firewall und nur, wenn der Fernzugang an ist (sudo thinclient-tailscale on|off)
+    write_file /etc/systemd/system/tailscaled.service.d/10-thinclient.conf 0644 <<'EOT'
+[Unit]
+Requires=thinclient-tailscale-fw.service
+After=thinclient-tailscale-fw.service
+
+[Service]
+ExecCondition=/usr/local/sbin/thinclient-tailscale enabled
+EOT
+    write_file /etc/systemd/system/thinclient-tailscale-join.service 0644 <<'EOT'
+[Unit]
+Description=Thin Client: im Tailnet anmelden (nur solange der Auth-Key auf dem Geraet liegt)
+ConditionPathExists=/etc/thinclient/tailscale-authkey
+Requires=tailscaled.service
+After=tailscaled.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/local/sbin/thinclient-tailscale enabled
+ExecStart=/usr/local/sbin/thinclient-tailscale join
+Restart=on-failure
+RestartSec=120
+
+[Install]
+WantedBy=multi-user.target
+EOT
+    try in_target systemctl enable thinclient-tailscale-fw.service tailscaled.service thinclient-tailscale-join.service \
+        || { warn "Tailscale: Dienste nicht aktiviert"; return 1; }
+    return 0
+}
+# Anmeldung jetzt: tailscaled des Zielsystems im Live-System (Userspace-Netz, ohne tun), Zustand im Zielsystem
+tailscale_join_now() {
+    local sock=/run/tc-tailscale.sock pid i rc=0 tslog="$TC_LOGS_RAM/tailscale-install.log"
+    [ -x "$T/usr/sbin/tailscaled" ] && [ -x "$T/usr/bin/tailscale" ] || return 1
+    install -d -m 0700 "$T/var/lib/tailscale"
+    log "+ tailscaled (voruebergehend, Userspace) - Log: logs/skripte/tailscale-install.log"
+    "$T/usr/sbin/tailscaled" --tun=userspace-networking --statedir="$T/var/lib/tailscale" --socket="$sock" >> "$tslog" 2>&1 &
+    pid=$!
+    for (( i = 0; i < 30; i++ )); do [ -S "$sock" ] && break; kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if [ -S "$sock" ]; then
+        TC_TS_BIN="$T/usr/bin/tailscale" TC_TS_SOCKET="$sock" TC_TS_CONF="$T/etc/thinclient/thinclient.conf" TC_TS_HOSTNAME="$TC_HOSTNAME" \
+            TC_TS_TIMEOUT=45s bash "$SCRIPTS/thinclient-tailscale.sh" join "$TS_KEY_SRC" >> "$tslog" 2>&1 || rc=$?
+        while IFS='=' read -r k v; do
+            case "$k" in TS_STATE) TS_STATE="$v" ;; TS_IP) TS_IP="$v" ;; TS_NAME) TS_NAME="$v" ;; TS_NODEKEY) TS_NODEKEY="$v" ;; esac
+        done < <(TC_TS_BIN="$T/usr/bin/tailscale" TC_TS_SOCKET="$sock" TC_TS_CONF="$T/etc/thinclient/thinclient.conf" bash "$SCRIPTS/thinclient-tailscale.sh" info 2>>"$tslog")
+    else
+        rc=1; log "tailscaled startete nicht (siehe tailscale-install.log)"
+    fi
+    kill "$pid" 2>/dev/null; for (( i = 0; i < 10; i++ )); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    kill -9 "$pid" 2>/dev/null; rm -f "$sock"
+    cat "$tslog" >> "$TC_LOG" 2>/dev/null
+    [ "$rc" = 0 ] && { [ "$TS_STATE" = Running ] || [ "$TS_STATE" = NeedsMachineAuth ]; }
+}
+if [ "${TC_TAILSCALE:-false}" = true ]; then
+    if [ ! -s "$TS_KEY_SRC" ]; then
+        TS_STATUS=error; TS_TEXT="GEWAEHLT, ABER KEIN AUTH-KEY auf dem Stick - nicht eingerichtet"
+        warn "TAILSCALE GEWAEHLT, ABER autoinstall/tailscale-authkey fehlt - kein Fernzugang"
+    elif ! tailscale_install; then
+        TS_STATUS=error; TS_TEXT="FEHLER bei der Installation - kein Fernzugang (siehe logs/skripte/late.log)"
+    elif tailscale_join_now; then
+        TS_STATUS=ok
+        case "$TS_STATE" in
+            Running) TS_TEXT="an, verbunden - ${TS_IP:-?} (${TS_NAME:-?})" ;;
+            *)       TS_TEXT="an, WARTET AUF FREIGABE im Tailnet - ${TS_IP:-?} (${TS_NAME:-?})" ;;
+        esac
+        log "Tailscale angemeldet: $TS_STATE ${TS_IP} ${TS_NAME}"
+    else
+        # Beim ersten Start erneut versuchen: Key nur fuer root lesbar ins Zielsystem
+        install -m 0600 "$TS_KEY_SRC" "$T/etc/thinclient/tailscale-authkey"
+        TS_STATUS=later; TS_TEXT="an, Anmeldung beim ersten Start (bei der Installation fehlgeschlagen, Key liegt bis dahin auf dem Geraet)"
+        warn "Tailscale: Anmeldung bei der Installation fehlgeschlagen - wird beim ersten Start wiederholt (siehe logs/skripte/tailscale-install.log)"
+    fi
+fi
+
 # =============================================================================
 # 9. Marker (fuer den GRUB-Schutz gegen Endlos-Neuinstallation)
 # =============================================================================
@@ -596,6 +746,12 @@ fi
 echo "Terminal (user)   : $TERM_TEXT"
 echo "Nur-Lesen-Modus   : $RO_TEXT"
 echo "Fernwartung (VNC) : $VNC_TEXT"
+echo "Tailscale         : $TS_TEXT"
+if [ "$TS_STATUS" != skip ]; then
+    echo "Tailnet-Server    : ${TC_TAILSCALE_SERVER:-tailscale.com} (Tags: ${TC_TAILSCALE_TAGS:-tag:thinclient})"
+    [ -n "$TS_NODEKEY" ] && echo "Tailnet-Geraet    : $TS_NODEKEY"
+    [ -n "$TS_IP" ] && echo "Tailnet-IP        : $TS_IP"
+fi
 echo "Updates           : $UPD_TEXT"
 echo "Stick-Build       : ${TC_BUILD_ID:-?} vom ${TC_BUILD_DATE:-?} (Builder v${TC_BUILDER_VERSION:-?})"
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
@@ -618,6 +774,8 @@ for k in ed25519 ecdsa rsa; do
     keydata="$(awk '{print $1" "$2}' "$pub")"
     [ "$IP" != "unbekannt" ] && echo "$IP $keydata" >> "$KH"
     echo "$TC_HOSTNAME $keydata" >> "$KH"
+    [ -n "$TS_IP" ] && echo "$TS_IP $keydata" >> "$KH"            # Fernzugang ueber das Tailnet
+    [ -n "$TS_NAME" ] && echo "$TS_NAME $keydata" >> "$KH"
 done
 
 # connect.cmd: Schluessel in eindeutigen Ordner unter %TEMP% kopieren, Rechte per icacls nur fuer

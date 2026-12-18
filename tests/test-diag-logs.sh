@@ -52,6 +52,7 @@ $KEYBODY
 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 -----END OPENSSH PRIVATE KEY-----
 nach dem Schluessel
+tailscale up --auth-key=tskey-auth-kGEHEIM123CNTRL-abcDEF ok
 {"key": "-----BEGIN OPENSSH PRIVATE KEY-----\\n$KEYBODY\\n-----END OPENSSH PRIVATE KEY-----\\n"}
 letzte Zeile
 EOF
@@ -69,6 +70,7 @@ has   "Schluesselblock ersetzt"         "<PRIVATER SCHLUESSEL ENTFERNT>" "$W/out
 has   "Zeile nach Block bleibt"         "nach dem Schluessel" "$W/out.txt"
 has   "einzeiliger Schluessel ersetzt"  '{"key": "<PRIVATER SCHLUESSEL ENTFERNT>' "$W/out.txt"
 has   "Dateiende bleibt"                "letzte Zeile" "$W/out.txt"
+has   "Tailscale-Key ersetzt"          "--auth-key=<TAILSCALE-KEY ENTFERNT> ok" "$W/out.txt"
 
 # ---------------------------------------------------------------------------
 echo "--- B. collect_diag_logs (Erfolg) ---"

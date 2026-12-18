@@ -8,6 +8,8 @@ New terms are added here first.
   administrator rights (SSH with a key only). `user` logs on automatically and has no administrator rights.
 - **Audit log (`audit.log`) (Protokoll):** From v0.7.0, the file in the central folder that records who
   (Windows user, computer) did what in the ThinClientManager and when. No passwords.
+- **Auth key (Tailscale) (Auth-Key):** Key with which a device joins the tailnet without a browser login.
+  From v0.8.0 for remote access; carries the tag `tag:thinclient`, should expire soon and not be "pre-approved".
 - **Autoinstall:** The unattended installation of Ubuntu/Xubuntu. It reads its settings from a file
   on the stick and asks no questions.
 - **Automatic RDP logon (Automatische RDP-Anmeldung):** Optional. The thin client connects without a
@@ -22,6 +24,8 @@ New terms are added here first.
   new versions from there; from v0.7.0 it also syncs connections, inventory and vault with it (**sync**).
 - **Conflict (Konflikt):** From v0.7.0: the same file was changed locally and in the central folder.
   Both versions are kept; you decide in the **Backup** tab which one applies.
+- **Device approval (Geräte-Freigabe):** Tailnet setting. A newly joined device is reachable only after an admin
+  approves it in the console ("Approve").
 - **Cisco Secure Client:** VPN program from Cisco. Optional; your IT provides the package.
 - **connect.cmd:** File in the report folder on the stick. A double-click opens an SSH connection
   as `admin` to the device.
@@ -34,6 +38,8 @@ New terms are added here first.
 - **Execution policy (Ausführungsrichtlinie):** Windows rule that decides which PowerShell scripts may
   run. `RemoteSigned`: scripts from the internet only if signed or unblocked. `AllSigned`: only
   signed scripts. If set by Group Policy, it takes precedence over `-ExecutionPolicy Bypass`.
+- **Headscale:** Free self-hosted server that does the coordination of Tailscale. Instead of tailscale.com you enter
+  its address (`https://...`) when building the stick.
 - **FreeRDP / Remmina:** Two RDP programs on Linux. The default is FreeRDP.
 - **GRUB:** The boot loader that starts Linux. For legacy BIOS, the stick contains GNU GRUB 2.12.
 - **Import from stick (Vom Stick übernehmen):** From v0.6.0: the ThinClientManager fetches new reports from the stick into the inventory and
@@ -64,6 +70,8 @@ New terms are added here first.
 - **Read-only mode (Nur-Lesen-Modus):** Changes on the thin client go to RAM and are gone after a restart.
 - **Remote support (Fernwartung):** From v0.4.3, you can view and control the screen of a thin client from
   Windows (button **Bildschirm** (screen) on the overview page). Default: on, the user must consent every time.
+- **Remote access (Tailscale) (Fernzugang):** From v0.8.0, optional (default off): the thin client joins the tailnet
+  and is reachable for the admins from anywhere via SSH, also at a customer site. Only port 22 comes in from the tailnet.
 - **Report:** Summary of an installation (hardware, network, fingerprints), on the screen
   and on the stick under `reports\<gerätename>\`.
 - **Secure Boot:** UEFI feature that only starts signed boot loaders. The stick starts with it.
@@ -75,6 +83,11 @@ New terms are added here first.
 - **SSH:** Encrypted remote access to the command line of the thin client.
 - **Stick partitions (Stick-Partitionen):** `TCBOOT` (hidden, boot files) and `TCDATA` (visible, configuration and
   reports).
+- **Tag (Tailscale):** Label of a device in the tailnet, e.g. `tag:thinclient`. The tailnet rules allow access by
+  tags. A tagged device belongs to no person.
+- **Tailnet:** The private network of all devices that belong to your account at Tailscale (or Headscale).
+- **Tailscale:** Service for a private network over WireGuard. Devices connect directly and encrypted, also behind
+  routers without port forwarding.
 - **Terminal lock (Terminal-Sperre):** `user` cannot open a terminal, `admin` can.
 - **Thin client:** A small, usually old PC that serves only as a screen for the office PC.
 - **thinclient-rdp:** Tool on the thin client that changes the RDP settings (button **RDP** on the

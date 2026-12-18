@@ -13,6 +13,8 @@ Neue Begriffe kommen zuerst hierher.
   RDP-Verbindungen eingerichtet sind („Mit welchem PC verbinden?“).
 - **Automatische RDP-Anmeldung:** Optional. Der Thin Client verbindet sich ohne Anmeldefenster
   mit gespeichertem Windows-Passwort. Bequem, aber das Passwort liegt auf Stick und Gerät.
+- **Auth-Key (Tailscale):** Schlüssel, mit dem sich ein Gerät ohne Anmeldung im Browser im Tailnet anmeldet.
+  Ab v0.8.0 für den Fernzugang; trägt den Tag `tag:thinclient`, sollte kurz gültig und nicht 
 - **Autoinstall:** Die unbeaufsichtigte Installation von Ubuntu/Xubuntu. Sie liest ihre Einstellungen
   aus einer Datei auf dem Stick und stellt keine Fragen.
 - **Bootmodus:** Ob der Rechner per UEFI oder per Legacy-BIOS gestartet ist. Der Thin Client wird im
@@ -27,10 +29,16 @@ Neue Begriffe kommen zuerst hierher.
   Bildschirm.
 - **Fortschrittsanzeige:** Bildschirm „THIN CLIENT WIRD INSTALLIERT“ während der Installation, mit
   Schritt 1 bis 6, Laufzeit und Gerätename. Danach kommt der Report.
+- **Fernzugang (Tailscale):** Ab v0.8.0, optional (Standard aus): Der Thin Client meldet sich im Tailnet an und ist
+  für die Admins von überall per SSH erreichbar, auch beim Kunden. Aus dem Tailnet kommt nur Port 22 herein.
 - **Fernwartung:** Ab v0.4.3 lässt sich der Bildschirm eines Thin Clients von Windows aus ansehen und
   bedienen (Knopf **Bildschirm** der Übersicht). Standard: an, der Benutzer muss jedes Mal zustimmen.
 - **FreeRDP / Remmina:** Zwei RDP-Programme unter Linux. Standard ist FreeRDP.
+- **Geräte-Freigabe (Device approval):** Einstellung im Tailnet. Ein neu angemeldetes Gerät ist erst erreichbar, wenn
+  ein Admin es in der Konsole freigibt (
 - **GRUB:** Der Bootloader, der Linux startet. Auf dem Stick liegt für Legacy-BIOS GNU GRUB 2.12.
+- **Headscale:** Freier Server zum Selbstbetreiben, der die Koordination von Tailscale übernimmt. Statt tailscale.com
+  trägst du beim Stick-Bau dessen Adresse ein (`https://...`).
 - **Inventar:** Ab v0.6.0 die Liste der Thin Clients im ThinClientManager: je Gerät eine Datei
   `data\clients\<gerät>.json` (Hardware, IP, MAC, Version, Optionen, letzter Status) und ein Ordner mit
   Report und Logs. Ohne private Schlüssel und Passwörter.
@@ -68,6 +76,11 @@ Neue Begriffe kommen zuerst hierher.
   Reports).
 - **Stick verwalten:** `Stick-verwalten.cmd` auf dem Stick. Einstellungen ändern, Updates einspielen,
   sichern, wiederherstellen oder mit neuem Xubuntu neu bauen, ohne von vorn anzufangen.
+- **Tag (Tailscale):** Kennzeichen eines Geräts im Tailnet, z. B. `tag:thinclient`. Die Regeln im Tailnet erlauben
+  Zugriffe nach Tags. Ein getaggtes Gerät gehört keiner Person.
+- **Tailnet:** Das private Netz aus allen Geräten, die bei Tailscale (oder Headscale) zu deinem Konto gehören.
+- **Tailscale:** Dienst für ein privates Netz über WireGuard. Geräte verbinden sich direkt und verschlüsselt, auch
+  hinter Routern ohne Portfreigabe.
 - **Terminal-Sperre:** `user` kann kein Terminal öffnen, `admin` schon.
 - **Thin Client:** Ein kleiner, meist alter PC, der nur als Bildschirm für den Firmen-PC dient.
 - **thinclient-rdp:** Werkzeug auf dem Thin Client, ändert die RDP-Einstellungen (Knopf **RDP** der

@@ -330,6 +330,20 @@ thin client hardware.
 
 ![ThinClientManager v0.7.0: Backup tab with a conflict (example data)](../bilder/manager-abgleich.png)
 
+### Remote access via Tailscale (v0.8.0)
+
+- Shell test `tests/test-tailscale.sh` (52 checks) with a stand-in for `tailscale`: on/off (kept on the disk in
+  read-only mode), joining with pending approval and with a Headscale server, key only as `--auth-key=file:`
+  (never on the command line, not in output and log), key deleted after joining, kept after a failure; tags and
+  servers with special characters rejected; server answers containing `$(...)` are not executed.
+- `test-diag-logs.sh`: `tskey-...` is removed from the diagnostic logs.
+- `Test-StickVerwalten.ps1`: off by default, key never in `thinclient.conf`, file on the stick, warning in
+  `LIESMICH.txt`, reading from the stick, backup and restore with key, unticking deletes it; invalid input rejected.
+- Package source `pkgs.tailscale.com/stable/ubuntu` for 26.04 (`resolute`) and the fingerprint of the signing key
+  checked by hand. Tailscale for Windows installed and logged in on the admin PC.
+- **Not yet checked:** installation on a device with a test tailnet (joining, approval, SSH over the tailnet,
+  firewall rule), Headscale.
+
 ### Vault, inventory, import from stick (v0.6.0)
 
 - Windows 11 Pro, Windows PowerShell 5.1 and PowerShell 7, user **without** administrator rights, PC without
