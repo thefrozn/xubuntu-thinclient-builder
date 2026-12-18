@@ -1,0 +1,57 @@
+name: Fehler melden / Bug report
+description: Etwas funktioniert nicht wie beschrieben. / Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Keine Geheimnisse posten:** keine Passwörter, privaten Schlüssel (`admin_ed25519`), echten IP-Adressen, Hostnamen oder Zertifikate. Logs vorher durchsehen und solche Stellen ersetzen (z. B. durch `192.0.2.10`, `firmen-pc.local`).
+        Sicherheitslücken bitte **nicht** hier, sondern über [SECURITY.md](https://github.com/thefrozn/xubuntu-thinclient-builder/blob/main/SECURITY.md) melden.
+
+        **Do not post secrets:** no passwords, private keys (`admin_ed25519`), real IP addresses, host names or certificates. Check logs first and replace such values (e.g. with `192.0.2.10`, `firmen-pc.local`).
+        Please report vulnerabilities **not** here but as described in [SECURITY.md](https://github.com/thefrozn/xubuntu-thinclient-builder/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: z. B. v0.6.0 (steht im ThinClientManager unter Einstellungen und im Report). / e.g. v0.6.0 (shown in the ThinClientManager settings and in the report).
+      placeholder: v0.6.0
+    validations:
+      required: true
+  - type: dropdown
+    id: art
+    attributes:
+      label: Wie installiert? / How installed?
+      options:
+        - Ein Befehl (schnellstart) / One command (quick start)
+        - ZIP aus den Releases / ZIP from releases
+        - Git-Klon / Git clone
+        - Stick verwalten auf dem Stick / Manage stick on the stick
+        - Anderes / Other
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Thin-Client-Modell, UEFI/Secure Boot/Legacy-BIOS, Windows-Version des Admin-PCs. / Thin client model, UEFI/Secure Boot/legacy BIOS, Windows version of the admin PC.
+    validations:
+      required: true
+  - type: textarea
+    id: passiert
+    attributes:
+      label: Was passiert? / What happens?
+    validations:
+      required: true
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was hast du erwartet? / What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Auszug aus `reports\<gerät>\logs\` oder dem ThinClientManager-Log, ohne Geheimnisse. / Excerpt from `reports\<device>\logs\` or the ThinClientManager log, without secrets.
+      render: text

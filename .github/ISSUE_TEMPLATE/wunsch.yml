@@ -1,0 +1,24 @@
+name: Wunsch / Feature request
+description: Eine Idee oder Verbesserung vorschlagen. / Suggest an idea or improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Keine Geheimnisse posten** (Passwörter, Schlüssel, echte IP-Adressen, Hostnamen). / **Do not post secrets** (passwords, keys, real IP addresses, host names).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Welches Problem soll gelöst werden? / What problem should be solved?
+    validations:
+      required: true
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Vorschlag / Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: alternativen
+    attributes:
+      label: Andere Wege, die du schon probiert hast / Alternatives you have tried
