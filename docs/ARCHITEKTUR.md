@@ -19,7 +19,7 @@ src/windows/                     Thin-Clients-Uebersicht.cmd/.ps1 (Übersichtsse
                                  .ps1 → TCDATA\payload\windows; Windows-Dateien, CRLF, nur ASCII),
                                  Stick-verwalten.cmd (→ TCDATA, startet TCDATA\builder\ mit -Manage)
 tests/                           Test-BuildFunctions.ps1, Test-ConnectCmd.ps1, Test-StickVerwalten.ps1, Test-Uebersicht.ps1, test-diag-logs.sh,
-                                 test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh, test-vnc.sh,
+                                 test-helpers.sh, test-hostname.sh, test-install-end.sh, test-kiosk.sh, test-vnc.sh, test-wipe-confirm.sh,
                                  test-late-sim.sh (alle ohne Admin/Root lauffähig, siehe VM-TEST.md)
 docs/                            Anforderungen, Recherche (geprüfte Fakten), Architektur, Status,
                                  Fehlerbehebung, Sicherheit, VM-Test
@@ -152,6 +152,19 @@ siehe STATUS.md.
 4. **early-commands** hängen TCDATA unter `/run/tcdata` ein und rufen `payload/scripts/early.sh` auf:
    - Hardware erkennen, Hostnamen bilden (eindeutig gegenüber `/reports`), Ordner reservieren.
    - Zielplatte bestimmen: größte Platte, kein USB, nicht entfernbar, kein SD, nicht das Boot-Medium.
+   - **Rückfrage vor dem Löschen (ab v0.4.5)**, direkt nach der Wahl der Zielplatte und vor der
+     Reservierung des Report-Ordners: `disk_content` prüft mit `wipefs` (Kennungen der Platte selbst,
+     z. B. `gpt`, `PMBR`) und `lsblk` (Partitionen), ob etwas auf der Platte liegt. Ist sie nicht leer
+     und `TC_WIPE_CONFIRM` nicht `false`, zeigt `confirm_wipe` auf VT 8 den Inhalt und einen
+     vierstelligen Zufallscode (Ziffern, weil die Konsole beim Start oft US-Tastatur hat). Leere
+     Eingaben zählen nicht (klemmende Enter-Taste), nach drei falschen Codes oder 10 Minuten:
+     `abort_no_wipe` vermerkt den Abbruch in `reports/abgebrochen.txt`, zeigt „ABGEBROCHEN – ES WURDE
+     NICHTS GELÖSCHT“ und schaltet aus; `early.sh` endet nie mit Exit 0, sodass Subiquity nichts
+     löscht. Keine Rückfrage bei leerer Platte, bei abgewählter Option und nach „NEU INSTALLIEREN“
+     im GRUB-Menü: Dieser Eintrag setzt `tc.reinstall=1` (vor `---`, also nicht im installierten
+     System), die Wahl war schon bewusst (Rückmeldung 2026-12-18). Nach richtigem Code entfällt der
+     15-s-Countdown. Verworfen: Abfrage in GRUB (kein Zufall, kein Blick auf die Platte, `read` im
+     signierten Ubuntu-GRUB nicht geprüft) und ein Wort statt Ziffern (Tastaturbelegung).
    - Platzhalter in `/autoinstall.yaml` ersetzen. Subiquity liest die Datei danach neu ein (dokumentiert).
    - 15-s-Warnung mit Countdown auf einer Text-Konsole (VT) in großer Schrift.
      Danach bleibt VT 8 sichtbar: `progress.sh` läuft losgelöst vom Installer (eigene Sitzung, alle

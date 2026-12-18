@@ -128,6 +128,16 @@ try {
     Check 'VNC: Zusammenfassung aus' ((Get-TcSettingsText (New-Cfg @{ VncEnabled = $false })) -match 'Fernwartung:   AUS')
     Check 'VNC: Zusammenfassung ohne Zustimmung warnt' ((Get-TcSettingsText (New-Cfg @{ VncConsent = $false })) -match 'OHNE Rueckfrage')
     Check 'VNC: Test-TcFlagOn leer/fehlend -> an' ((Test-TcFlagOn ([pscustomobject]@{ X = '' }) 'X') -and (Test-TcFlagOn ([pscustomobject]@{}) 'VncEnabled') -and -not (Test-TcFlagOn ([pscustomobject]@{ X = $false }) 'X'))
+    # --- 3d. Rueckfrage vor dem Loeschen (ab v0.4.5): Standard an, abwaehlbar, alter Stick -> an ---
+    Check 'Loeschen: ohne Angabe Rueckfrage an (conf)' ((& $vt @{}) -match "(?m)^TC_WIPE_CONFIRM='true'$")
+    $w1 = & $vt @{ WipeConfirm = $false }
+    Check 'Loeschen: abgewaehlt (conf)' ($w1 -match "(?m)^TC_WIPE_CONFIRM='false'$")
+    Check 'Loeschen: Text "false" aus JSON gilt als aus' ((& $vt @{ WipeConfirm = 'false' }) -match "(?m)^TC_WIPE_CONFIRM='false'$")
+    Check 'Loeschen: Einstellungen hin und zurueck (aus)' (-not (Read-TcStickSettings -DataRoot $work -ConfText $w1 -RdpB64 '').WipeConfirm)
+    Check 'Loeschen: Einstellungen hin und zurueck (an)' ((Read-TcStickSettings -DataRoot $work -ConfText (& $vt @{}) -RdpB64 '').WipeConfirm)
+    Check 'Loeschen: alter Stick ohne Schluessel -> an' ($so.WipeConfirm -eq $true)
+    Check 'Loeschen: Zusammenfassung Standard' ((Get-TcSettingsText (New-Cfg @{})) -match 'Rueckfrage:    ist die Platte nicht leer')
+    Check 'Loeschen: Zusammenfassung aus warnt' ((Get-TcSettingsText (New-Cfg @{ WipeConfirm = $false })) -match 'Rueckfrage:    AUS - .*OHNE Eingabe')
     $bad = { param($o) $x = [pscustomobject]@{ RdpName = ''; RdpServer = '192.0.2.20'; RdpDomain = ''; RdpLogin = 'manual'; RdpUser = ''; RdpPassword = ''; RdpPasswordB64 = ''; RdpCertIgnore = $false }; foreach ($k in $o.Keys) { $x.$k = $o[$k] }; (Test-TcConfig (New-Cfg @{ RdpExtra = @($x) })) -join '; ' }
     Check 'Mehrere: Server 2 ungueltig -> Meldung mit Nummer' ((& $bad @{ RdpServer = 'x;y' }) -like '*Verbindung 2: RDP-Server ungueltig*')
     Check 'Mehrere: Name mit | -> Meldung' ((& $bad @{ RdpName = 'a|b' }) -like '*Verbindung 2: Name ungueltig*')

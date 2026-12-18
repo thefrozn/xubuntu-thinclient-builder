@@ -2,6 +2,18 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.4.5 (2026-12-18)
+
+- **Neu: Rückfrage vor dem Löschen** (Standard an). Liegt auf der Platte schon etwas, z. B. Windows
+  auf einem PC, in dem der Stick vergessen wurde, zeigt der Stick den Inhalt der Platte und löscht
+  erst, wenn ein vierstelliger Zufallscode eingetippt wird. Ohne Eingabe schaltet er nach 10 Minuten
+  aus, ohne zu löschen. Leere Platten und „NEU INSTALLIEREN“ im Startmenü laufen weiter ohne Code.
+  Abwählbar beim Stick-Bau und über „Stick verwalten“. Wirkt nach „Stick verwalten → Aktualisieren“.
+- Hinweis beim Stick-Bau: Das `admin`-Passwort lässt sich nicht aus dem Stick auslesen. Neuer
+  Handbuch-Abschnitt „Admin-Passwort vergessen“.
+- Sicherheitshinweise ergänzt: Wer vor dem Thin Client sitzt, kann Root werden (kein GRUB-Passwort,
+  keine Plattenverschlüsselung).
+
 ## v0.4.4 (2026-12-17)
 
 Korrekturen an der Fernwartung, gefunden beim Gerätetest von v0.4.3:

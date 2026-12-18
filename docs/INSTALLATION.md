@@ -74,11 +74,12 @@ git clone https://github.com/thefrozn/xubuntu-thinclient-builder.git
    | **RDP-Anmeldung** | „Benutzername merken“ lassen (empfohlen): Danach gibt man nur noch das Passwort ein. „Benutzername fest vorgeben“: für Geräte, die immer dieselbe Person nutzt. **„Automatisch anmelden“** speichert das Windows-Passwort auf Stick und Gerät, siehe [Sicherheit](SICHERHEIT.md). Details: [Handbuch](HANDBUCH.md#anmeldung-am-firmen-pc). |
    | **RDP-Benutzername / Passwort** | Nur bei „fest“ bzw. „automatisch“. Benutzername z. B. `max`, `FIRMA\max` oder `max@example.com`. |
    | **Zertifikat des RDP-Servers nicht prüfen** | nicht anhaken (empfohlen). Mit Haken fragt der Thin Client nie nach einem geänderten Zertifikat, merkt aber auch nicht, wenn sich ein anderes Gerät als Firmen-PC ausgibt. Nur im geschützten Firmennetz oder über VPN. Lässt sich später umschalten, siehe [Handbuch](HANDBUCH.md#zertifikat-des-rdp-servers). |
-   | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben |
+   | **Passwort „admin“** | Wartungskonto mit Adminrechten, mindestens 8 Zeichen, zweimal eingeben. **Gut aufbewahren:** Es lässt sich nicht aus dem Stick auslesen, und du brauchst es für Updates, RDP-Änderungen und die Fernwartung. Vergessen: siehe [Handbuch](HANDBUCH.md#admin-passwort-vergessen). |
    | **Passwort „user“** | Konto, das sich automatisch anmeldet, mindestens 8 Zeichen, zweimal eingeben |
    | **Cisco Secure Client VPN installieren** | nur anhaken, wenn der RDP-Server nur über VPN erreichbar ist |
    | VPN-Adresse / Linux-Paket / VPN-Profil | nur mit Haken: Adresse eintippen, Paket und Profil per „Auswählen …“ wählen |
    | **Schutz: bereits installierte … nicht erneut installieren** | angehakt lassen. Dann startet ein schon installierter Thin Client die Installation nicht noch einmal. |
+   | **Ist die Platte nicht leer: … Zufallscode eintippen lassen** | angehakt lassen (Standard). Liegt schon etwas auf der Platte (z. B. Windows), löscht der Stick erst, wenn am Gerät ein vierstelliger Code eingetippt wird; sonst schaltet er nach 10 Minuten aus, ohne zu löschen. Leere Platten und „NEU INSTALLIEREN“ im Startmenü laufen ohne Code durch. Nur abwählen, wenn viele Geräte ohne Aufsicht installiert werden. |
    | **Terminal sperren** | angehakt lassen. Dann kann der Kiosk-Benutzer `user` kein Terminal öffnen. |
    | **Updates schon bei der Installation einspielen** | ohne Haken (Standard) geht die Installation ca. 7 Minuten schneller; die Updates kommen danach über die Übersicht (Knopf „Updates“), bei Geräten ohne Nur-Lesen-Modus die Sicherheitsupdates auch von selbst. **Mit Nur-Lesen-Modus** anhaken oder direkt nach der Installation „Updates“ klicken, sonst fehlen Sicherheitsupdates. |
    | **Nur-Lesen-Modus** | nur anhaken, wenn jeder Neustart den Ausgangszustand herstellen soll. **Dann gibt es keine automatischen Updates.** Siehe [Handbuch](HANDBUCH.md#nur-lesen-modus). |
@@ -109,8 +110,17 @@ Ohne Fenster, mit Konfigurationsdatei: `-NoGui -ConfigFile <datei.json>`, Beispi
 
 3. Wähle den USB-Stick. Steht er zweimal da (einmal mit „UEFI“), nimm den UEFI-Eintrag. Alte Geräte
    ohne UEFI starten den Stick im Legacy-BIOS-Modus.
-4. Es erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt das Gerät und die Platte,
-   die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange drücken), löscht die Platte.**
+4. **Ist die Platte leer**, erscheint ein **roter Bildschirm mit 15-Sekunden-Countdown**. Er zeigt das
+   Gerät und die Platte, die gelöscht wird. **Wer jetzt nicht ausschaltet (Einschaltknopf lange
+   drücken), löscht die Platte.**
+   **Liegt schon etwas auf der Platte** (z. B. Windows), erscheint stattdessen **„ACHTUNG – DIESE
+   PLATTE IST NICHT LEER“** mit dem Inhalt der Platte und einem vierstelligen Code. Nur wenn dieser
+   Rechner gelöscht werden soll: Code mit den Zifferntasten oben eintippen und Enter drücken. Dann
+   beginnt die Installation sofort. Bei dreimal falschem Code oder nach 10 Minuten ohne Eingabe
+   schaltet sich der Rechner aus, **ohne etwas zu löschen** (vermerkt in `reports\abgebrochen.txt`).
+
+   <img src="bilder/test-loeschen-code.png" width="640" alt="Roter Hinweis: Diese Platte ist nicht leer. Darunter Platte, Größe und Partitionen, ein vierstelliger Code in einem blauen Feld und die Zeile Code mit Eingabemarke.">
+
 5. Warte. Die Installation läuft allein, ca. 15 Minuten, mit Updates ca. 20–40 Minuten. Der
    Bildschirm **„THIN CLIENT WIRD INSTALLIERT“** zeigt Schritt (1 bis 6), Laufzeit und Gerätename.
    Nichts drücken.

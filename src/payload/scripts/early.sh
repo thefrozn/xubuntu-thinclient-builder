@@ -8,7 +8,10 @@
 #   2. Zielplatte bestimmen: groesste interne Platte, niemals USB / Boot-Stick / SD-Karte
 #   3. Hostnamen bilden (vendor-cpu-ramG-diskG-mac4), eindeutig gegenueber /reports
 #   4. Platzhalter in /autoinstall.yaml ersetzen (Subiquity liest die Datei danach neu ein)
-#   5. 15 Sekunden deutliche Warnung mit Countdown anzeigen
+#   2b. Ist die Zielplatte nicht leer: Zufallscode verlangen (ausser "NEU INSTALLIEREN" im
+#       Startmenue gewaehlt oder TC_WIPE_CONFIRM=false). Ohne richtigen Code: nichts loeschen,
+#       ausschalten (abort_no_wipe).
+#   5. 15 Sekunden deutliche Warnung mit Countdown anzeigen (entfaellt nach richtigem Code)
 #  Bei jedem Fehler: Exit != 0 -> Subiquity bricht ab und ruft error.sh auf.
 #  Es wird dann NICHTS geloescht.
 # =============================================================================
@@ -81,6 +84,35 @@ done
 [ -n "$TARGET" ] || die "Keine geeignete interne Platte (NVMe/SATA/eMMC, >= 16 GB) gefunden."
 TARGET_MODEL="$(cat "/sys/block/${TARGET#/dev/}/device/model" 2>/dev/null | trim || true)"
 log "Zielplatte: $TARGET ($TARGET_MODEL, $TARGET_SIZE Bytes)"
+
+step "Zielplatte pruefen"
+# --- 2b. Liegt schon etwas auf der Platte? Dann vor dem Loeschen einen Code verlangen ----------
+#     Nicht noetig, wenn im Startmenue "NEU INSTALLIEREN" gewaehlt wurde (bewusste Entscheidung)
+#     oder die Abfrage beim Stick-Bau abgewaehlt wurde (TC_WIPE_CONFIRM=false).
+CONFIRMED=0
+CONTENT="$(disk_content "$TARGET")"
+if [ -z "$CONTENT" ]; then
+    log "Zielplatte ist leer - keine Rueckfrage noetig."
+else
+    log "Zielplatte ist NICHT leer:"$'\n'"$CONTENT"
+    if reinstall_chosen; then
+        log "Im Startmenue NEU INSTALLIEREN gewaehlt - keine weitere Rueckfrage."
+    elif [ "${TC_WIPE_CONFIRM:-true}" = false ]; then
+        log "Rueckfrage vor dem Loeschen beim Stick-Bau abgewaehlt."
+    else
+        vt_begin
+        confirm_wipe "$TARGET" "$TARGET_MODEL" "$(( TARGET_SIZE / 1000000000 ))" "$CONTENT"; rc=$?
+        case "$rc" in
+            0) CONFIRMED=1; log "Code richtig eingegeben - Platte wird geloescht." ;;
+            2) abort_no_wipe "Keine Eingabe (Zeit abgelaufen)" "$TARGET" ;;
+            *) abort_no_wipe "Code nicht bestaetigt" "$TARGET" ;;
+        esac
+        if [ "$CONFIRMED" != 1 ]; then
+            # Echtes Geraet: tc_poweroff kehrt nicht zurueck. Nie mit Exit 0 enden (sonst wuerde geloescht).
+            exit 3
+        fi
+    fi
+fi
 
 step "Hostname bilden"
 # --- 3. Hostname --------------------------------------------------------------------------------
@@ -212,7 +244,8 @@ step "Warnung mit Countdown"
 # --- 5. Warnung mit Countdown (15 s, keine Eingabe; Abbruch nur durch Ausschalten) ---------------
 SIZE_GB=$(( TARGET_SIZE / 1000000000 ))
 vt_begin
-for i in $(seq 15 -1 1); do
+COUNT=15; [ "$CONFIRMED" = 1 ] && COUNT=0     # Code eingegeben: nicht noch einmal warten
+for i in $(seq "$COUNT" -1 1); do
     vt_print '\033[H\033[2J\033[1;97;41m'
     vt_print "\n  !!!  ACHTUNG - AUTOMATISCHE THIN-CLIENT-INSTALLATION  !!!  \n\n"
     vt_print "\033[0;1;93m"

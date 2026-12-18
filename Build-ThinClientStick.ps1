@@ -31,6 +31,8 @@
     RdpUser, RdpPassword (nur auto), RdpCertIgnore. RdpClient gilt fuer alle.
     Fernwartung (ab v0.4.3): VncEnabled (true/false, Standard true: Bildschirm ueber die Uebersichtsseite
     per VNC, nur ueber SSH) und VncConsent (true/false, Standard true: Benutzer muss jedes Mal zustimmen).
+    Rueckfrage vor dem Loeschen (ab v0.4.5): WipeConfirm (true/false, Standard true: ist die Zielplatte
+    nicht leer, muss am Geraet ein Zufallscode eingetippt werden; nicht bei "NEU INSTALLIEREN" im Startmenue).
 .PARAMETER VhdxPath
     Statt eines USB-Sticks eine virtuelle Platte (VHDX) erzeugen und beschreiben, z. B. fuer
     einen Hyper-V-Test. Es wird KEIN physischer Datentraeger angefasst.
@@ -73,7 +75,7 @@ $script:TcLogDir = Join-Path $env:LOCALAPPDATA 'xubuntu-thinclient-builder\logs'
 $script:TcSync = $null
 $script:TcLogFile = $null
 
-function Get-TcVersion { '0.4.4' }
+function Get-TcVersion { '0.4.5' }
 
 # =============================================================================
 #  SHA-512-crypt ($6$) - Implementierung nach Ulrich Drepper, "Unix crypt using SHA-256 and
@@ -650,6 +652,7 @@ function New-TcConfText {
         "TC_CISCO_FILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoPackage } else { '' }))",
         "TC_CISCO_PROFILE=$(& $q $(if ($cisco) { Split-Path -Leaf $Cfg.CiscoProfile } else { '' }))",
         "TC_PROTECT_INSTALLED=$(& $q ([string][int][bool]$Cfg.ProtectInstalled))",
+        "TC_WIPE_CONFIRM=$(& $q $(if (Test-TcFlagOn $Cfg 'WipeConfirm') { 'true' } else { 'false' }))",
         "TC_LOCK_TERMINAL=$(& $q $(if (Test-TcFlag $Cfg 'LockTerminal') { 'true' } else { 'false' }))",
         "TC_READONLY=$(& $q $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'true' } else { 'false' }))",
         "TC_INSTALL_UPDATES=$(& $q $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'true' } else { 'false' }))",
@@ -1002,6 +1005,7 @@ function Get-TcSettingsText {
         'Ende:          Report 10 Minuten am Bildschirm, danach schaltet sich das Geraet AUS',
         'Passwoerter:   admin + user nur als SHA-512-crypt (100000 Runden)',
         "Schutz:        $(if ($Cfg.ProtectInstalled) { 'bereits installierte Thin Clients werden NICHT automatisch neu installiert' } else { 'AUS - jeder Start vom Stick installiert neu' })",
+        "Rueckfrage:    $(if (Test-TcFlagOn $Cfg 'WipeConfirm') { 'ist die Platte nicht leer, wird vor dem Loeschen ein Zufallscode verlangt' } else { 'AUS - auch eine nicht leere Platte wird nach 15 s Warnung OHNE Eingabe geloescht' })",
         "Terminal:      $(if (Test-TcFlag $Cfg 'LockTerminal') { 'fuer den Kiosk-Benutzer "user" gesperrt' } else { 'NICHT gesperrt - "user" kann ein Terminal oeffnen (Strg+Alt+T)' })",
         "Nur-Lesen:     $(if (Test-TcFlag $Cfg 'ReadOnlyMode') { 'EIN - Aenderungen am Thin Client sind nach jedem Neustart weg, KEINE automatischen Updates' } else { 'aus' })",
         "Updates:       $(if (Test-TcFlag $Cfg 'InstallUpdates') { 'bei der Installation einspielen (ca. 7 Minuten laenger)' } else { 'NICHT bei der Installation - spaeter ueber die Uebersichtsseite (Knopf Updates)' })",
@@ -1225,6 +1229,7 @@ function Read-TcStickSettings {
         CiscoPackage = $(if ($cisco -and (& $get 'TC_CISCO_FILE' '')) { Join-Path $cdir (& $get 'TC_CISCO_FILE' '') } else { '' })
         CiscoProfile = $(if ($cisco -and (& $get 'TC_CISCO_PROFILE' '')) { Join-Path $cdir (& $get 'TC_CISCO_PROFILE' '') } else { '' })
         ProtectInstalled = & $bool 'TC_PROTECT_INSTALLED' $true
+        WipeConfirm = & $bool 'TC_WIPE_CONFIRM' $true   # fehlt (vor v0.4.5) -> an
         LockTerminal = & $bool 'TC_LOCK_TERMINAL' $true
         ReadOnlyMode = & $bool 'TC_READONLY' $false
         InstallUpdates = & $bool 'TC_INSTALL_UPDATES' $true   # Sticks vor v0.4.0 haben immer aktualisiert
@@ -2011,7 +2016,10 @@ function Show-TcGui {
     # --- Passwoerter ---
     $lblPwHdr = New-Object Windows.Forms.Label; $lblPwHdr.Text = '3. Passwörter (mind. 8 Zeichen; werden nur als SHA-512-Hash gespeichert)'; $lblPwHdr.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold); $lblPwHdr.Location = New-Object Drawing.Point(12, $y); $lblPwHdr.Size = New-Object Drawing.Size(780, 22); $form.Controls.Add($lblPwHdr); $y += 26
     Add-Label 'Passwort "admin":' 20 $y | Out-Null; $tbA1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbA2 = Add-TextBox 535 $y 220 -Password; $y += 30
-    Add-Label 'Passwort "user":' 20 $y | Out-Null; $tbU1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbU2 = Add-TextBox 535 $y 220 -Password; $y += 38
+    Add-Label 'Passwort "user":' 20 $y | Out-Null; $tbU1 = Add-TextBox 200 $y 220 -Password; Add-Label 'Wiederholen:' 440 $y 90 | Out-Null; $tbU2 = Add-TextBox 535 $y 220 -Password; $y += 28
+    # Hinweis (Rueckmeldung 2026-12-18): Das admin-Passwort laesst sich nicht aus dem Stick zurueckholen
+    $lblPwHint = Add-Label 'admin-Passwort gut aufbewahren: nicht aus dem Stick auslesbar; ein neues gilt nur für danach installierte Geräte.' 20 ($y - 4) 765
+    $lblPwHint.ForeColor = [Drawing.Color]::DimGray; $y += 22
 
     # --- Cisco ---
     Add-Header '4. Cisco Secure Client (optional)' $y; $y += 26
@@ -2027,6 +2035,9 @@ function Show-TcGui {
     $chkProtect = New-Object Windows.Forms.CheckBox; $chkProtect.Checked = $true
     $chkProtect.Text = 'Schutz: bereits installierte Thin Clients nicht automatisch erneut installieren (empfohlen)'
     $chkProtect.Location = New-Object Drawing.Point(20, $y); $chkProtect.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkProtect); $y += 24
+    $chkWipe = New-Object Windows.Forms.CheckBox; $chkWipe.Checked = $true
+    $chkWipe.Text = 'Ist die Platte nicht leer: vor dem Löschen einen Zufallscode eintippen lassen (empfohlen)'
+    $chkWipe.Location = New-Object Drawing.Point(20, $y); $chkWipe.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkWipe); $y += 24
     $chkTerm = New-Object Windows.Forms.CheckBox; $chkTerm.Checked = $true
     $chkTerm.Text = 'Terminal für den Kiosk-Benutzer "user" sperren, auch Strg+Alt+T (empfohlen)'
     $chkTerm.Location = New-Object Drawing.Point(20, $y); $chkTerm.Size = New-Object Drawing.Size(760, 22); $form.Controls.Add($chkTerm); $y += 24
@@ -2131,7 +2142,8 @@ function Show-TcGui {
         $script:TcConnIdx = 0; & $loadConn; & $connItems
         $chkCisco.Checked = [bool]$s.CiscoEnabled; $tbVpn.Text = $s.VpnAddress; $tbPkg.Text = $s.CiscoPackage; $tbProf.Text = $s.CiscoProfile
         $chkProtect.Checked = [bool]$s.ProtectInstalled; $chkTerm.Checked = [bool]$s.LockTerminal; $chkReadOnly.Checked = [bool]$s.ReadOnlyMode; $chkUpd.Checked = [bool]$s.InstallUpdates
-        $script:TcVncQuiet = $true; $chkVnc.Checked = Test-TcFlagOn $s 'VncEnabled'; $chkVncAsk.Checked = Test-TcFlagOn $s 'VncConsent'; $script:TcVncQuiet = $false
+        $script:TcVncQuiet = $true; $chkVnc.Checked = Test-TcFlagOn $s 'VncEnabled'; $chkVncAsk.Checked = Test-TcFlagOn $s 'VncConsent'
+        $chkWipe.Checked = Test-TcFlagOn $s 'WipeConfirm'; $script:TcVncQuiet = $false
         $lblPwHdr.Text = '3. Passwörter (leer lassen = bisheriges Passwort bleibt; neu: mind. 8 Zeichen)'
     }
     if ($Stick) { & $prefill $Stick.Settings } else { & $connItems }
@@ -2158,6 +2170,13 @@ function Show-TcGui {
             [void][Windows.Forms.MessageBox]::Show(("Ohne Zustimmung kann jeder mit dem SSH-Schlüssel und dem Passwort von admin den Bildschirm " +
                     "ansehen und bedienen, ohne dass der Benutzer gefragt wird. Am Thin Client erscheint nur ein Hinweis.`n`n" +
                     "Nur verwenden, wenn die Benutzer darüber informiert sind (Datenschutz, ggf. Betriebsrat)."), 'Achtung: Fernwartung ohne Zustimmung', 'OK', 'Warning')
+        }
+    })
+    $chkWipe.Add_CheckedChanged({
+        if (-not $chkWipe.Checked -and -not $script:TcVncQuiet) {
+            [void][Windows.Forms.MessageBox]::Show(("Ohne Rückfrage löscht der Stick JEDEN Rechner, von dem er startet, nach 15 Sekunden Warnung, " +
+                    "auch einen Büro-PC mit Windows, in dem der Stick nur vergessen wurde.`n`n" +
+                    "Nur abwählen, wenn viele Geräte ohne Aufsicht installiert werden und der Stick danach sicher verwahrt wird."), 'Achtung: Löschen ohne Rückfrage', 'OK', 'Warning')
         }
     })
     $chkCertIgnore.Add_CheckedChanged({
@@ -2231,7 +2250,7 @@ function Show-TcGui {
             AdminPasswordHash = $null; UserPasswordHash = $null
             CiscoPackage = $(if ($chkCisco.Checked) { $tbPkg.Text.Trim() } else { '' }); CiscoProfile = $(if ($chkCisco.Checked) { $tbProf.Text.Trim() } else { '' }); ProtectInstalled = $chkProtect.Checked
             ReadOnlyMode = $chkReadOnly.Checked; LockTerminal = $chkTerm.Checked; InstallUpdates = $chkUpd.Checked
-            VncEnabled = $chkVnc.Checked; VncConsent = $chkVncAsk.Checked
+            VncEnabled = $chkVnc.Checked; VncConsent = $chkVncAsk.Checked; WipeConfirm = $chkWipe.Checked
         }
         Merge-TcKeptSecrets -Cfg $cfg -Keep $script:TcKeep
         foreach ($m in (Test-TcConfig $cfg)) { $errs.Add($m) }

@@ -256,11 +256,32 @@ das Menü bietet dann an, ihn zu installieren (nicht im Nur-Lesen-Modus).
 
 Startet ein schon installierter Thin Client vom Stick, erscheint das Menü „Thin Client ist bereits
 installiert“. Nach 10 Sekunden startet er von der internen Platte. Für eine Neuinstallation
-„NEU INSTALLIEREN“ wählen. **Das löscht das Gerät.**
+„NEU INSTALLIEREN“ wählen. **Das löscht das Gerät.** Ein Code wird dann nicht mehr abgefragt, die
+Wahl im Menü gilt als Bestätigung; es bleibt die 15-Sekunden-Warnung.
+
+Ohne den Schutz (beim Stick-Bau abgewählt) gibt es kein Menü. Dann fragt der Stick einen
+vierstelligen Code ab, weil die Platte nicht leer ist (siehe [Installation](INSTALLATION.md#c-thin-client-installieren)).
+
+## Admin-Passwort vergessen
+
+Das Passwort von `admin` brauchst du für Updates, RDP-Änderungen und die Fernwartung (sudo). Es liegt
+nur als Hash auf dem Stick und lässt sich **nicht zurückholen**. Der SSH-Schlüssel allein hilft nicht:
+Um das Passwort zu ändern, verlangt Linux das alte.
+
+- **Stick:** „Stick verwalten“ → „Einstellungen ändern“ → im Feld „Passwort ‚admin‘“ ein neues
+  eintragen (das alte wird nicht abgefragt) → speichern. Es gilt für alle Geräte, die **danach**
+  installiert werden.
+- **Bereits installierte Thin Clients:** mit dem Stick neu installieren („NEU INSTALLIEREN“ im
+  Startmenü). Report und Schlüssel werden dabei neu erzeugt.
+- Für Geübte gibt es den üblichen Linux-Weg über das GRUB-Startmenü (Wiederherstellungsmodus,
+  dort `passwd admin`). **Den haben wir nicht getestet.** Das Menü ist versteckt; es erscheint, wenn
+  man beim Start im richtigen Moment Esc (UEFI) bzw. Umschalt (BIOS) drückt. Im Nur-Lesen-Modus
+  wäre die Änderung nach dem nächsten Neustart wieder weg.
 
 ## Sicherheit
 
-- **Der Stick löscht jeden Rechner, von dem er bootet**, auch einen fremden PC.
+- **Der Stick löscht jeden Rechner, von dem er bootet**, auch einen fremden PC. Seit v0.4.5 aber
+  nur nach Eingabe eines Codes, wenn schon etwas auf der Platte liegt (Standard).
 - **Auf dem Stick liegen private Schlüssel** (`admin_ed25519`). Bewahre den Stick sicher auf und
   verschiebe die Schlüssel am besten in einen Passwort-Tresor.
 

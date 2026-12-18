@@ -408,6 +408,97 @@ tc_poweroff() {
 }
 
 # ---------------------------------------------------------------------------
+# Schutz vor versehentlichem Loeschen (ab v0.4.5): Steht auf der Zielplatte schon etwas, muss
+# vor dem Loeschen ein Zufallscode eingetippt werden (Rueckmeldung 2026-12-18: "Stick bleibt im
+# Rechner stecken ... die Gefahr ist gross, dass man sich etwas zerschiesst").
+# ---------------------------------------------------------------------------
+
+# disk_content <platte>: beschreibt, was auf der Platte liegt (eine Zeile je Fund).
+# Leere Ausgabe = Platte leer (keine Partitionstabelle, kein Dateisystem, keine Partitionen).
+disk_content() {
+    local d="$1" sig parts
+    sig="$(wipefs --noheadings --output TYPE "$d" 2>/dev/null | sort -u | tr '\n' ' ' | trim)"
+    parts="$(lsblk -lnpo NAME,SIZE,FSTYPE,LABEL "$d" 2>/dev/null | tail -n +2 | trim)"
+    [ -n "$sig" ] && echo "Kennung der Platte: $sig"
+    [ -n "$parts" ] && printf '%s\n' "$parts" | sed 's/^/Partition: /'
+    return 0
+}
+
+# Kernel-Parameter tc.reinstall=1 setzt nur der GRUB-Eintrag "NEU INSTALLIEREN" (bewusste Wahl).
+reinstall_chosen() {
+    grep -qw 'tc.reinstall=1' "${TC_CMDLINE:-/proc/cmdline}" 2>/dev/null
+}
+
+# Vierstelliger Zufallscode 1000..9999 (Ziffern: gleich auf deutscher und US-Tastatur)
+tc_random_code() {
+    local n
+    n="$(od -An -N4 -tu4 /dev/urandom 2>/dev/null | tr -dc 0-9)"
+    echo $(( ${n:-$RANDOM} % 9000 + 1000 ))
+}
+
+# confirm_wipe <platte> <modell> <groesse-gb> <inhalt>
+#   Rueckgabe 0 = Code richtig eingegeben, 1 = dreimal falsch / keine Tastatur, 2 = Zeit abgelaufen.
+#   Leere Eingabe (z. B. klemmende Enter-Taste) zaehlt nicht als Versuch.
+confirm_wipe() {
+    local disk="$1" model="$2" gb="$3" content="$4" code tries=0 end left line rc r _k
+    local secs="${TC_CONFIRM_TIMEOUT:-600}"
+    code="$(tc_random_code)"
+    if ! { [ -r "$TC_TTY_IN" ] && exec 7<"$TC_TTY_IN"; }; then
+        log "Bestaetigung: Tastatur ($TC_TTY_IN) nicht lesbar"
+        return 1
+    fi
+    # alte Tastendruecke verwerfen (nur an einer echten Konsole; in Tests ist die Eingabe eine Datei)
+    [ -c "$TC_TTY_IN" ] && while read -rsn1 -t 0.05 -u 7 _k; do :; done
+    stty -F "$TC_TTY" icanon echo 2>/dev/null || true
+    setterm --cursor on >> "$TC_TTY" 2>/dev/null || true
+    end=$(( SECONDS + secs ))
+    while :; do
+        left=$(( end - SECONDS ))
+        if [ "$left" -le 0 ]; then rc=2; break; fi
+        vt_print '\033[H\033[2J\033[1;97;41m'
+        vt_print "\n  !!!  ACHTUNG - DIESE PLATTE IST NICHT LEER  !!!  \033[0m\n\n"
+        vt_print "\033[1;97m  Die Thin-Client-Installation wuerde sie VOLLSTAENDIG LOESCHEN:\n\n"
+        vt_print "    Platte  : $disk  $model\n    Groesse : $gb GB\n\033[0m"
+        vt_raw "$(printf '%s\n' "$content" | head -n 12 | cut -c1-90 | sed 's/^/    /')"
+        vt_print "\n\n\033[1;93m  Nur wenn dieser Rechner geloescht werden soll, diesen Code eingeben\n"
+        vt_print "  (Zifferntasten oben auf der Tastatur) und Enter druecken:\033[0m\n\n"
+        vt_print "\033[1;97;44m        $code        \033[0m\n\n"
+        [ "$tries" -gt 0 ] && vt_print "\033[1;91m  Falscher Code ($tries von 3 Versuchen).\033[0m\n"
+        vt_print "\033[1;97m  Sonst nichts tun: nach $(( (left + 59) / 60 )) Min. Ausschalten, ohne etwas zu loeschen.\033[0m\n\n"
+        vt_print "  Code: "
+        read -r -t "$left" -u 7 line; r=$?
+        if [ "$r" -ne 0 ]; then
+            # Zeit abgelaufen (>128) oder Eingabe beendet (EOF): nichts loeschen
+            if [ "$r" -gt 128 ]; then rc=2; else rc=1; fi
+            break
+        fi
+        line="${line//[[:space:]]/}"
+        [ -z "$line" ] && continue
+        if [ "$line" = "$code" ]; then rc=0; break; fi
+        tries=$(( tries + 1 ))
+        log "Bestaetigung: falscher Code ($tries von 3)"
+        if [ "$tries" -ge 3 ]; then rc=1; break; fi
+    done
+    exec 7<&-
+    setterm --cursor off >> "$TC_TTY" 2>/dev/null || true
+    return "$rc"
+}
+
+# abort_no_wipe <grund> <platte>: nichts loeschen, Hinweis zeigen, auf dem Stick vermerken, ausschalten.
+abort_no_wipe() {
+    local why="$1" disk="$2"
+    log "ABGEBROCHEN ohne Loeschen: $why (Platte $disk)"
+    mkdir -p "$TC_DATA/reports" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S %Z') Installation abgebrochen, nichts geloescht: $why (Platte $disk)" \
+        >> "$TC_DATA/reports/abgebrochen.txt" 2>/dev/null || true
+    vt_print '\033[H\033[2J\033[1;97;42m\n  ABGEBROCHEN - ES WURDE NICHTS GELOESCHT  \033[0m\n\n'
+    vt_print "\033[1;97m  Grund: $why\n\n"
+    vt_print "  Bitte den Stick abziehen. Der Rechner schaltet sich gleich aus.\033[0m\n"
+    sleep "${TC_ABORT_WAIT:-20}"
+    tc_poweroff
+}
+
+# ---------------------------------------------------------------------------
 # Pruefung der Dateien auf dem Stick (vor dem Aushaengen, nach sync).
 #   verify_stick_files <report-ordner> <sha256-des-original-schluessels>
 #   Ergebnis: STICK_CHECK_OK=1|0, STICK_CHECK_LINES (eine Zeile je Datei),

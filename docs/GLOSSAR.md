@@ -38,6 +38,8 @@ Neue Begriffe kommen zuerst hierher.
 - **RDP (Remote Desktop Protocol):** Das Windows-Protokoll für die Fernanmeldung am Firmen-PC.
 - **Report:** Zusammenfassung einer Installation (Hardware, Netzwerk, Fingerabdrücke), am Bildschirm
   und auf dem Stick unter `reports\<gerätename>\`.
+- **Rückfrage vor dem Löschen:** Ab v0.4.5 (Standard an). Liegt schon etwas auf der Platte, löscht der
+  Stick erst, wenn am Gerät ein vierstelliger Zufallscode eingetippt wird; sonst schaltet er aus.
 - **Server-Zertifikat (RDP):** Ausweis des Firmen-PCs. Der Thin Client merkt es sich beim ersten
   Verbinden und fragt nach, wenn es sich ändert. Die Prüfung lässt sich abschalten (unsicher: dann
   fällt nicht auf, wenn sich ein anderes Gerät als Firmen-PC ausgibt, „Man-in-the-Middle“).

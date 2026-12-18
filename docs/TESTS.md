@@ -267,6 +267,28 @@ ist v0.3.2 noch nicht getestet.
 
 ![Während der Fernwartung: Hinweis „Fernwartung aktiv“ oben rechts](bilder/test-vnc-aktiv.jpg)
 
+### UEFI + Secure Boot · Rückfrage vor dem Löschen (v0.4.5)
+
+- Stick per „Stick verwalten“ auf v0.4.5 aktualisiert, für den Test der Schutz für bereits
+  installierte Thin Clients aus, Rückfrage an. Test-VM mit installiertem Thin Client (Platte nicht leer).
+- Start vom Stick: Statt des Countdowns erscheint „ACHTUNG – DIESE PLATTE IST NICHT LEER“ mit Platte,
+  Größe, Partitionstabelle, beiden Partitionen und einem vierstelligen Code.
+  - Nur Enter: zählt nicht als Versuch. Zweimal falscher Code: „Falscher Code (2 von 3 Versuchen)“,
+    der Code bleibt gleich.
+  - Dritter falscher Code: „ABGEBROCHEN – ES WURDE NICHTS GELÖSCHT“, die VM schaltet sich aus. Auf dem
+    Stick steht der Vermerk in `reports\abgebrochen.txt`, es wurde kein Report-Ordner angelegt.
+    Danach startet die VM ohne Stick wie vorher in den Kiosk: Die Platte ist unverändert.
+  - Neuer Start, richtiger Code: Die Installation beginnt sofort, ohne 15-Sekunden-Countdown, und
+    läuft erfolgreich durch (ca. 14 min).
+- Danach Schutz wieder an: Start vom Stick zeigt das Menü „Thin Client ist bereits installiert“.
+  „NEU INSTALLIEREN“ gewählt: kein Code (Log: „Im Startmenue NEU INSTALLIEREN gewaehlt – keine weitere
+  Rueckfrage“), 15-Sekunden-Countdown, Installation erfolgreich.
+- Installiertes Gerät: kein GRUB-Passwort gesetzt (`/etc/default/grub`, `/etc/grub.d`). Das
+  versteckte Startmenü ließ sich über die Testumgebung nicht öffnen (Tasten kommen zu spät an); der
+  Weg zum Zurücksetzen des Passworts über GRUB ist deshalb **nicht getestet**.
+
+![„ACHTUNG – DIESE PLATTE IST NICHT LEER“ mit Inhalt der Platte und vierstelligem Code](bilder/test-loeschen-code.png)
+
 ### Ältere Läufe (v0.1.x, UEFI + Secure Boot)
 
 - Komplette Installation vom damaligen GPT-Stick, Report, Ausschalten, Erststart bis zum Kiosk.
@@ -294,6 +316,8 @@ Laufen ohne Thin Client und ohne Adminrechte, unter Windows mit Git Bash:
   dazu mehrere Verbindungen mit Auswahlliste.
 - `tests/test-vnc.sh`: Fernwartung am Gerät (`thinclient-vnc`: Schalter, Zustimmung, Server nur auf
   127.0.0.1, Ende der Sitzung), mit Attrappen für zenity und den VNC-Server.
+- `tests/test-wipe-confirm.sh`: Rückfrage vor dem Löschen (leere/nicht leere Platte, Code richtig,
+  falsch, leer, Zeit abgelaufen, keine Tastatur, „NEU INSTALLIEREN“, abgewählt; nie Exit 0 ohne Code).
 - `tests/Test-StickVerwalten.ps1`: Stick verwalten (Einstellungen lesen und schreiben, Passwörter
   behalten, Sicherung verschlüsseln und prüfen, Aktualisieren nur mit Prüfsumme).
 - `tests/Test-Readme.ps1` und `tests/Test-PrivateData.ps1`: Regeln für README und GitHub.

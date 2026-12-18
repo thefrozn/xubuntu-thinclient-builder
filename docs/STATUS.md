@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-17 (v0.4.4 Fernwartung am Gerät getestet)
+Letzte Aktualisierung: 2026-12-18 (v0.4.5 Rückfrage vor dem Löschen, getestet)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -630,3 +630,19 @@ Letzte Aktualisierung: 2026-12-17 (v0.4.4 Fernwartung am Gerät getestet)
   Test-Stick zurückgesetzt (Original-Admin-Hash geprüft, Stand v0.4.4, 1 Verbindung, Nur-Lesen aus, VNC an mit
   Zustimmung), Testpasswort gelöscht, Test-VMs gestoppt. Nächster Schritt: Feld-Thin-Client (Fotos vom
   Auftraggeber abwarten).
+- **v0.4.5 Rückfrage vor dem Löschen (2026-12-18):** Anlass: Auftraggeber fand an der Test-VM das
+  admin-Passwort nicht (VM war noch mit dem Zufalls-Testpasswort installiert – Fehler im Aufräumen nach v0.4.4)
+  und: „beim deployment also stick bleibt im rechner stecken … wir müssen auf eine benutzer eingabe warten“.
+  Entscheidungen Auftraggeber: Code nur, wenn die Platte nicht leer ist; Standard an, wählbar beim Bau und in
+  „Stick verwalten“; nach „NEU INSTALLIEREN“ im GRUB-Menü kein zweites Mal fragen; Schutz für installierte Geräte
+  bleibt Standard an. Umgesetzt: common.sh disk_content/reinstall_chosen/tc_random_code/confirm_wipe/abort_no_wipe,
+  early.sh Block „Zielplatte pruefen“ (vor Hostname-Reservierung, nie Exit 0 ohne Code), grub.cfg
+  tc.reinstall=1 nur im NEU-INSTALLIEREN-Eintrag, conf TC_WIPE_CONFIRM (WipeConfirm, Test-TcFlagOn), GUI-Haken mit
+  Warnung beim Abwählen, Hinweis zum admin-Passwort unter den Passwortfeldern. Tests: test-wipe-confirm.sh (43),
+  StickVerwalten 3d, BuildFunctions (grub). VM-Test: Code-Abfrage, Enter zählt nicht, 3x falsch → Abbruch,
+  ausgeschaltet, Platte unverändert, Vermerk abgebrochen.txt; richtiger Code → Installation ohne Countdown.
+  Kein GRUB-Passwort am Gerät; Startmenü über die Testumgebung nicht erreichbar (GRUB-Weg nicht getestet, so dokumentiert).
+  Danach: Auftraggeber-Paket „portables Verwaltungstool“ (3 Phasen) – vorher Versionsnummern klären.
+  Zweiter VM-Lauf: Schutz wieder an, GRUB-Menü → NEU INSTALLIEREN → kein Code, Countdown, ERFOLGREICH. Test-Stick:
+  v0.4.5, Schutz an, Rückfrage an, Original-Admin-Hash (Gerät damit installiert), abgebrochen.txt gelöscht,
+  Test-VMs aus.

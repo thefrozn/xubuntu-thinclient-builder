@@ -169,6 +169,9 @@ Remove-Item $out
 $g = (Get-Content (Join-Path $root 'src\grub\grub.cfg') -Raw).Replace('@@BUILD_ID@@', 'x').Replace('@@PROTECT_INSTALLED@@', '1')
 Check 'grub.cfg: keine Restplatzhalter' ($g -notmatch '@@')
 Check 'grub.cfg: autoinstall vor ---' ($g -match 'vmlinuz autoinstall noprompt fsck\.mode=skip consoleblank=0 --- quiet splash')
+# v0.4.5: nur "NEU INSTALLIEREN" setzt tc.reinstall=1 (vor ---, also nicht im installierten System)
+Check 'grub.cfg: NEU INSTALLIEREN mit tc.reinstall=1 vor ---' ($g -match '(?s)NEU INSTALLIEREN[^\n]*\{[^}]*vmlinuz autoinstall noprompt tc\.reinstall=1 fsck\.mode=skip consoleblank=0 --- quiet splash')
+Check 'grub.cfg: tc.reinstall=1 genau einmal (nicht beim automatischen Start)' (([regex]::Matches($g, 'noprompt tc\.reinstall=1')).Count -eq 1)
 # Legacy-BIOS: eine Quelle fuer die Kernel-Parameter
 $gb = Get-Content (Join-Path $root 'src\grub\grub-bios.cfg') -Raw
 Check 'grub-bios.cfg laedt die gemeinsame grub.cfg' ($gb -match '(?m)^configfile /boot/grub/grub\.cfg\s*$')
@@ -177,7 +180,7 @@ $ge = (Get-Content (Join-Path $root 'src\grub\grub-bios-early.cfg') -Raw).Replac
 Check 'grub-bios-early.cfg: sucht diesen Stick' ($ge -match 'search --no-floppy --file --set=root /\.disk/tcboot-x' -and $ge -match 'set prefix=\(\$root\)/tcbios/grub' -and $ge -notmatch '@@')
 Check 'grub.cfg: BIOS-Weg startet interne Platte per chainloader' ($g -match '(?m)^\s*set root=\$\{tc_disk\}\s*\r?\n\s*chainloader \+1\s*$' -and $g -match "regexp --set=1:tc_disk '\^\(hd\[0-9\]\+\)'")
 Check 'grub.cfg: UEFI-Weg unveraendert (exit 1)' ($g -match '(?ms)else\s+exit 1\s+fi')
-Check 'grub.cfg: nur EIN Satz Kernel-Parameter (2 Eintraege, gleiche Zeile)' (([regex]::Matches($g, '(?m)^\s*linux\s+(.+)$') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique).Count -eq 1)
+Check 'grub.cfg: nur EIN Satz Kernel-Parameter (2 Eintraege, gleich bis auf tc.reinstall=1)' (([regex]::Matches($g, '(?m)^\s*linux\s+(.+)$') | ForEach-Object { $_.Groups[1].Value.Replace(' tc.reinstall=1', '') } | Sort-Object -Unique).Count -eq 1)
 foreach ($f in 'src\grub\grub.cfg', 'src\grub\grub-bios.cfg', 'src\grub\grub-bios-early.cfg') {
     Check "$f ohne CR (LF)" (-not ([IO.File]::ReadAllText((Join-Path $root $f)).Contains("`r")))
 }
@@ -220,7 +223,7 @@ $d = & $mkDisk; [BitConverter]::GetBytes([uint16]3).CopyTo($d, 512 + 0x1FC)
 Check 'BIOS-Sektoren: Blockliste zu kurz erkannt' (((Test-TcBiosBootSectors -Disk $d -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg) -join ';') -match 'Blockliste')
 Check 'BIOS-Sektoren: zu wenig gelesen erkannt' ((Test-TcBiosBootSectors -Disk (New-Object byte[] 1024) -MbrBefore $mbr0 -BootImg $bootImg -CoreImg $coreImg).Count -ge 1)
 Check 'thinclient.conf: Builder-Version' ((New-TcConfText -Cfg $noCisco -BuildId b -XubuntuVersion 1 -UserHash h -AdminHash h) -match "(?m)^TC_BUILDER_VERSION='$([regex]::Escape((Get-TcVersion)))'`$")
-Check 'Version 0.4.2' ((Get-TcVersion) -eq '0.4.4')
+Check 'Version 0.4.5' ((Get-TcVersion) -eq '0.4.5')
 # Jede .ps1 im Repo muss fehlerfrei parsen (v0.3.3 war unlesbar; das Laden oben ignoriert Parse-Fehler)
 foreach ($pf in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\\.git\\' }) {
     $pe = $null; $null = [Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$null, [ref]$pe)
