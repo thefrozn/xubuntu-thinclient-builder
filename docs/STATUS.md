@@ -719,3 +719,8 @@ Letzte Aktualisierung: 2026-12-18 (GitHub-Auftritt, Schritt 6)
   `schnellstart.ps1` für PowerShell 7.
   Logo: Entwurf C „Vom Stick zum Gerät“ gewählt (2026-12-18), `docs/bilder/logo-hell.svg`/`logo-dunkel.svg` oben in
   beiden READMEs; Test-Readme prüft es; Social Preview mit Logo neu erzeugt (Hochladen durch den Auftraggeber).
+  Hauptbild (2026-12-18): Variante V2 freigegeben, `docs/bilder/hauptbild-v0.6.0.jpg` (Raumfoto CC0 „Clean minimalist
+  office“, Apple-Logo überdeckt, Screenshot `anmeldung.png`), Prüfwerte `docs/bilder/v0.6.0-pruefung.json`, Quelle in
+  `docs/bilder/LIZENZEN.md` und THIRD_PARTY_NOTICES. Werkzeug `tools/medien/New-Hauptbild.ps1`. Regel „Logos immer
+  überdecken“ in GITHUB-RULES (DE/EN). Bisherige Anmelde-Animation ins Handbuch (DE/EN) verschoben. Offen: Winter-Foto
+  ohne Marken mit ≥ 40 % Bildschirmanteil fehlt noch (V1 hatte 38 %).

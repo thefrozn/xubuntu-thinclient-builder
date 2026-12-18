@@ -6,6 +6,13 @@ Operating and maintaining an installed thin client. Installation: [INSTALLATION.
 
 ## Logon to the office PC
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../bilder/anmeldung.png">
+  <img src="../bilder/anmeldung.webp" width="960" alt="Flow in three steps: 1. Switch on the thin client, Xubuntu starts. 2. The thin client logs on to the office PC without any input (Windows shows „Willkommen, Max Muster“, welcome). 3. The Windows desktop opens full screen.">
+</picture>
+
+Automatic logon with FreeRDP: switch on, and the Windows desktop opens without any input.
+
 - **Without VPN:** The window "Warte auf Firmen-PC …" (waiting for office PC …) appears until the RDP server
   answers. Then the logon comes. Enter in the password field connects.
 - **With VPN:** The Cisco window appears (password, possibly a second factor). As soon as the VPN is up,

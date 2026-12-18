@@ -6,6 +6,13 @@ Betrieb und Wartung eines installierten Thin Clients. Installation: [INSTALLATIO
 
 ## Anmeldung am Firmen-PC
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="bilder/anmeldung.png">
+  <img src="bilder/anmeldung.webp" width="960" alt="Ablauf in drei Schritten: 1. Thin Client einschalten, Xubuntu startet. 2. Der Thin Client meldet sich ohne Eingabe am Firmen-PC an (Windows zeigt „Willkommen, Max Muster“). 3. Der Windows-Desktop öffnet sich im Vollbild.">
+</picture>
+
+Automatische Anmeldung mit FreeRDP: einschalten, und der Windows-Desktop öffnet sich ohne Eingabe.
+
 - **Ohne VPN:** Das Fenster „Warte auf Firmen-PC …“ erscheint, bis der RDP-Server antwortet. Dann
   kommt die Anmeldung. Enter im Passwortfeld verbindet.
 - **Mit VPN:** Das Cisco-Fenster erscheint (Passwort, ggf. zweiter Faktor). Sobald das VPN steht,

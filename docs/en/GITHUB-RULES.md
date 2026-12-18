@@ -164,6 +164,9 @@ Decided by the project owner on 2026-12-18 unless stated otherwise.
   first-logon start menu.
 - Thin client images from test runs only with device and network data covered.
 - Record the main image again when the dialog shown changes visibly.
+- **Brand logos in room photos are always covered** (project owner 2026-12-18: "always cover logos, important so
+  that no licence issues come up"), even small or blurred ones. The edit is noted in `docs/bilder/LIZENZEN.md`.
+  Tool: `tools/medien/New-Hauptbild.ps1` (photos loaded at run time with a fixed SHA-256).
 - Until v0.6.0: main image `docs/bilder/anmeldung.gif`, FreeRDP with automatic logon up to the Windows desktop
   (project owner 2026-12-10); gallery with `anmeldung-remmina.gif` (Remmina, fixed user) and `installation.gif`
   (the whole setup in about one minute, project owner 2026-12-11; also in INSTALLATION.md).

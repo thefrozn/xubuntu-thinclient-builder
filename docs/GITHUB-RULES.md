@@ -164,6 +164,9 @@ Vom Auftraggeber am 2026-12-18 entschieden, sofern nicht anders angegeben.
   Startmenü der Erstanmeldung.
 - Thin-Client-Bilder aus Testläufen nur mit abgedeckten Geräte- und Netzwerkdaten.
 - Hauptbild neu aufnehmen, wenn sich der gezeigte Dialog sichtbar ändert.
+- **Marken-Logos in Raumfotos werden immer überdeckt** (Auftraggeber 2026-12-18: „logos immer überdecken, wichtig
+  damit keine lizenz geschichten aufkommen“), auch kleine oder unscharfe. Die Bearbeitung steht in
+  `docs/bilder/LIZENZEN.md`. Werkzeug: `tools/medien/New-Hauptbild.ps1` (Fotos zur Laufzeit mit fester SHA-256).
 - Bisher (bis v0.6.0): Hauptbild `docs/bilder/anmeldung.gif`, FreeRDP mit automatischer Anmeldung bis zum
   Windows-Desktop (Auftraggeber 2026-12-10: „mach das gif … neu mit auto rdp login“); Galerie mit
   `anmeldung-remmina.gif` (Remmina, Benutzer fest) und `installation.gif` (Ablauf in gut einer Minute,

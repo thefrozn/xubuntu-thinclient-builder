@@ -14,8 +14,7 @@ One USB stick turns old PCs into RDP workstations for your office PC.
 [Install](docs/en/INSTALLATION.md) · [Docs](docs/en/README.md) · [Deutsch](README.md)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/anmeldung.png">
-  <img src="docs/bilder/anmeldung.webp" width="960" alt="Flow in three steps: 1. Switch on the thin client, Xubuntu starts. 2. The thin client logs on to the office PC without any input (Windows shows „Willkommen, Max Muster“, welcome). 3. The Windows desktop opens full screen.">
+  <img src="docs/bilder/hauptbild-v0.6.0.jpg" width="960" alt="A screen on a desk next to a plant shows the Windows logon "Willkommen, Max Muster" (welcome): after switching on, the thin client has logged on to the office PC by itself.">
 </picture>
 
 New in v0.6.0: a vault for SSH keys and passwords, an inventory of all thin clients and import from the stick with verified deletion. [Changelog](CHANGELOG.md)

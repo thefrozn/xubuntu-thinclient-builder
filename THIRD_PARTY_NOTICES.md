@@ -18,6 +18,7 @@ sind. / The repository contains no third-party code, only screenshots that show 
 | Bestandteil / Component | Version | Urheber / Copyright | Lizenz / License | Ort im Repo / Location |
 |---|---|---|---|---|
 | Xubuntu-Hintergrundbild / Xubuntu wallpaper (Paket `xubuntu-wallpapers`, Quellpaket `xubuntu-artwork`), sichtbar in den Bildschirmfotos / visible in the screenshots | 26.04.1 | © 2006–2008 Jozsef Mak, 2009–2024 Pasi Lallinaho, 2010–2011 Simon Steinbeiß | CC BY-SA 3.0 (<https://creativecommons.org/licenses/by-sa/3.0/>) | `docs/bilder/` |
+| Raumfoto „Clean minimalist office“ im Hauptbild / room photo in the main image (Marken-Logo überdeckt / brand logo covered) | – | Roman Bozhko (Unsplash) | CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>) | `docs/bilder/hauptbild-v0.6.0.jpg`, Details in `docs/bilder/LIZENZEN.md` |
 
 Die Bildschirmfotos in `docs/bilder/` sind selbst aufgenommen und stehen wegen des Hintergrundbilds unter
 CC BY-SA 3.0, nicht unter der Projektlizenz. Die Namen darin („Firmen-PC“, `firmen-pc.local`, „Max Muster“) sind

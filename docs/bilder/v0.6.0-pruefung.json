@@ -1,0 +1,17 @@
+{
+  "variante": "v2-buero",
+  "foto": "https://upload.wikimedia.org/wikipedia/commons/6/60/Clean_minimalist_office_%28Unsplash%29.jpg",
+  "groesse": "1600x900",
+  "seitenverhaeltnis": "16:9",
+  "jpg_kb": 192,
+  "jpg_qualitaet": 88,
+  "produkt_anteil_breite": 0.57,
+  "foto_vergroesserung": 0.468,
+  "kleinste_schrift_anteil_hoehe": 0.0171,
+  "helligkeit_mittel": 0.365,
+  "verzerrung": 0.0002,
+  "logos_ueberdeckt": 1,
+  "datei": "docs/bilder/hauptbild-v0.6.0.jpg",
+  "screenshot": "docs/bilder/anmeldung.png (VM-Bild 800x500 mittig auf 16:9 schwarz)",
+  "erzeugt": "2026-12-18"
+}
