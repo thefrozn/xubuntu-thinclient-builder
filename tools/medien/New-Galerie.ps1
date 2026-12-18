@@ -1,4 +1,4 @@
-# Erzeugt die README-Bilder aus vorhandenen echten Aufnahmen in docs/bilder/ (Regel 3 in docs/GITHUB-RULES.md):
+﻿# Erzeugt die README-Bilder aus vorhandenen echten Aufnahmen in docs/bilder/ (Regel 3 in docs/GITHUB-RULES.md):
 #   - Animationen (GIF) -> animiertes WebP, Standbild bleibt das vorhandene PNG
 #   - Standbilder -> 960x540 PNG fuer die Galerie (nur verkleinert, nichts veraendert)
 #   - prueft 16:9, Groesse < 5 MB, Laenge <= 10 s
