@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-18 (v0.8.1: Tailnet im ThinClientManager)
+Letzte Aktualisierung: 2026-12-25 (v0.8.2: Live-Test Tailscale, Warnung zu OAuth-Rechten)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -800,3 +800,11 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.1: Tailnet im ThinClientManager)
   Manager prüft den Scope nicht. Vorschlag an den Auftraggeber: Client mit nur Devices: Core neu anlegen; optional
   Warnung im Manager bei zu weitem Scope.
   **Offen:** Freigabe eines wartenden Geräts, Headscale, Screenshot für diesen Test.
+- **v0.8.2 Warnung zu den Rechten des OAuth-Clients (2026-12-25, Auftraggeber: „mach was nötig ist und Sinn
+  macht“).** `Get-TcmTailnetToken` merkt sich `scope` aus der Token-Antwort (`$script:TcmTailnetScope`),
+  `Get-TcmTailnetScopeWarning`: mehr als `devices:core`/`devices:core:read` (z. B. `all`) → Warnung „mehr Rechte als
+  nötig“, nur `:read` → „darf Geräte nur lesen“, leer → nichts. Warnung im Log (WARN), bei „Testen“ (Meldung +
+  Dialog) und in „Tailnet: Status“/Rückfragen. Headscale ohne Scope-Prüfung. Test-Manager +4 Prüfungen, alle
+  PS-Tests grün (5.1, Test-Manager auch 7), echtes Token (Scope `all`) → Warnung. Doku DE/EN: Handbuch,
+  Fehlerbehebung (2 Zeilen), TESTS, CHANGELOG, README „Neu in v0.8.2“. Hauptbild v0.8.2, v0.6.0 entfernt (letzte 4:
+  v0.7.0, v0.8.0, v0.8.1, v0.8.2), LIZENZEN.md auf alle Hauptbilder erweitert.

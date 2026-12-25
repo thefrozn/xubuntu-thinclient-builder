@@ -14,11 +14,11 @@ Ein USB-Stick macht alte PCs vollautomatisch zu RDP-Arbeitsplätzen für den Fir
 [Installieren](docs/INSTALLATION.md) · [Doku](docs/README.md) · [English](README.en.md)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.1.jpg">
-  <img src="docs/bilder/hauptbild-v0.8.1.webp" width="960" alt="Ein Thin-Client-Arbeitsplatz: Monitor, daneben das kleine Thin-Client-Gerät. Auf dem Monitor läuft der Ablauf: Xubuntu startet, die Anmeldung am Firmen-PC läuft ohne Eingabe („Willkommen, Max Muster“), dann erscheint der Windows-Desktop im Vollbild.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.2.jpg">
+  <img src="docs/bilder/hauptbild-v0.8.2.webp" width="960" alt="Ein Thin-Client-Arbeitsplatz: Monitor, daneben das kleine Thin-Client-Gerät. Auf dem Monitor läuft der Ablauf: Xubuntu startet, die Anmeldung am Firmen-PC läuft ohne Eingabe („Willkommen, Max Muster“), dann erscheint der Windows-Desktop im Vollbild.">
 </picture>
 
-Neu in v0.8.1: Thin Clients im Tailnet direkt im ThinClientManager freigeben und entfernen, Tailnet-Regeln auf Knopfdruck. [Changelog](CHANGELOG.md)
+Neu in v0.8.2: Tailnet-Zugang gegen das echte Tailscale getestet, Warnung, wenn der OAuth-Client mehr Rechte hat als nötig. [Changelog](CHANGELOG.md)
 
 ## Ausprobieren
 

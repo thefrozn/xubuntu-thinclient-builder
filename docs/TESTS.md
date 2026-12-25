@@ -374,6 +374,9 @@ ist v0.3.2 noch nicht getestet.
   Port 22 über die Tailnet-IP danach nicht mehr erreichbar, erneute Abfrage meldet „nicht im Tailnet gefunden“,
   Protokoll und Inventar mit Zeitstempel. Die vorhandenen Tailnet-Regeln (nur `tcp:22` von Admins zu
   `tag:thinclient`) gelten.
+- **v0.8.2, Warnung zu den Rechten des OAuth-Clients:** `Test-Manager.ps1` (4 neue Prüfungen): `devices:core` ohne
+  Warnung, `all` und zusätzliche Rechte warnen, nur Lesen warnt, leer warnt nicht; die Warnung steht im Log, das
+  Secret nicht. Mit dem echten Token des Test-Tailnets (Scope `all`) kommt die Warnung.
 - **Noch nicht geprüft:** Freigabe eines wartenden Geräts (im Test-Tailnet ist die Geräte-Freigabe aus, das Gerät war
   schon freigegeben), Headscale, die Dialoge durch einen Menschen.
 

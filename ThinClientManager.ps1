@@ -973,6 +973,7 @@ function Save-TcmClientLogs {
 #  Sicherheitsregel: Freigeben/Entfernen nur fuer Geraete mit einem der eingestellten Tags.
 # -----------------------------------------------------------------------------
 $script:TcmTailnetEntry = 'Tailnet/API-Zugang'
+$script:TcmTailnetScope = ''     # Rechte des OAuth-Clients aus der letzten Token-Antwort (nur Tailscale)
 
 function Get-TcmTailnetConfig {
     param([Parameter(Mandatory)]$Settings)
@@ -1021,7 +1022,22 @@ function Get-TcmTailnetToken {
     $r = Invoke-TcmTailnetApi -Method POST -Url "$($Config.Api)/oauth/token" -ContentType 'application/x-www-form-urlencoded' `
         -Body @{ client_id = $Config.ClientId; client_secret = (ConvertFrom-TcmSecure $sec); grant_type = 'client_credentials' }
     if (-not $r -or -not $r.access_token) { throw 'Tailscale hat kein Zugangs-Token geliefert.' }
+    $script:TcmTailnetScope = [string](Get-TcmProp $r 'scope')
+    $w = Get-TcmTailnetScopeWarning $script:TcmTailnetScope
+    if ($w) { Write-TcLog "Tailnet: $w" 'WARN' }
     return [string]$r.access_token
+}
+
+function Get-TcmTailnetScopeWarning {
+    <# Rechte des OAuth-Clients (Feld scope der Token-Antwort, durch Leerzeichen getrennt). Noetig und genug:
+       devices:core (Schreiben). Leer = unbekannt, keine Warnung. #>
+    param([string]$Scope)
+    $sc = @(([string]$Scope) -split '[\s,]+' | Where-Object { $_ })
+    if (-not $sc.Count) { return '' }
+    $extra = @($sc | Where-Object { $_ -ne 'devices:core' -and $_ -ne 'devices:core:read' })
+    if ($extra.Count) { return "Der OAuth-Client hat mehr Rechte als nötig (Scope: $($sc -join ' ')). Wer das Secret hat, kann damit mehr als Geräte verwalten. Empfohlen: neuen Client nur mit Devices: Core (Write) und dem Thin-Client-Tag anlegen, den alten löschen." }
+    if ($sc -notcontains 'devices:core') { return "Der OAuth-Client darf Geräte nur lesen (Scope: $($sc -join ' ')). Freigeben und Entfernen schlagen fehl. Nötig: Devices: Core (Write)." }
+    return ''
 }
 
 function Get-TcmProp {
@@ -2008,6 +2024,8 @@ function Show-TcmMain {
         $d = $st.Found.Device
         $how = @{ nodekey = 'Geräteschlüssel aus dem Report (eindeutig)'; ip = 'Tailnet-IP aus dem Report'; name = 'nur über den Namen - bitte genau prüfen' }[$st.Found.Match]
         $info = "Gerät im Tailnet: $($d.Name)`nIP: $(@($d.Ips) -join ', ')`nTags: $(@($d.Tags) -join ', ')`nZugeordnet über: $how`nFreigegeben: $(if ($d.Authorized) { 'ja' } else { 'NEIN' })   Online: $(if ($d.Online) { 'ja' } else { 'nein' })"
+        $w = $(if ($st.Config.Headscale) { '' } else { Get-TcmTailnetScopeWarning $script:TcmTailnetScope })
+        if ($w) { $info += "`n`nACHTUNG: $w" }
         if ($Do -eq 'state') { [void][Windows.Forms.MessageBox]::Show($info, "Tailnet: $($c.Id)", 'OK', 'Information'); return }
         if ($Do -eq 'approve' -and $d.Authorized) { [void][Windows.Forms.MessageBox]::Show("$info`n`nDas Gerät ist schon freigegeben.", 'Tailnet', 'OK', 'Information'); return }
         $q = $(if ($Do -eq 'approve') { "$info`n`nDieses Gerät im Tailnet freigeben? Danach ist es per SSH über das Tailnet erreichbar." }
@@ -2446,6 +2464,8 @@ function Show-TcmMain {
                 $all = Get-TcmTailnetDevices $cfg (Get-TcmTailnetToken $cfg)
                 $mine = @($all | Where-Object { Test-TcmTailnetTagged $_ $cfg })
                 $N.Msg.Text = "OK: $($all.Count) Gerät(e) im Tailnet, davon $($mine.Count) mit $($cfg.Tags -join '/')$(if (@($mine | Where-Object { -not $_.Authorized }).Count) { ", $(@($mine | Where-Object { -not $_.Authorized }).Count) warten auf Freigabe" })."
+                $w = $(if ($cfg.Headscale) { '' } else { Get-TcmTailnetScopeWarning $script:TcmTailnetScope })
+                if ($w) { $N.Msg.Text += " ACHTUNG: $w"; [void][Windows.Forms.MessageBox]::Show($w, 'Tailnet: Rechte des OAuth-Clients', 'OK', 'Warning') }
                 Write-TcmAudit 'Tailnet-Zugang getestet' $(if ($cfg.Headscale) { 'Headscale' } else { 'Tailscale' })
             } catch { $N.Msg.Text = $_.Exception.Message }
             finally { $script:Tcm.Form.Cursor = 'Default' }

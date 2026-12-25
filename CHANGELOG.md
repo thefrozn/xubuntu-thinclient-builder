@@ -2,6 +2,17 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.8.2 (2026-12-25)
+
+Tailnet-Zugang gegen das echte Tailscale getestet, Warnung bei zu weiten Rechten.
+
+- **Neu: Warnung zu den Rechten des OAuth-Clients.** Hat der Client mehr als „Devices: Core“ (zum Beispiel „all“),
+  warnen „Testen“ unter Einstellungen → Tailnet und „Tailnet: Status“. Die Warnung steht auch im Log. Darf der Client
+  Geräte nur lesen, sagt der Manager, dass Freigeben und Entfernen nicht gehen.
+- **Getestet gegen das echte Tailscale** (Test-Tailnet, OAuth-Client): Gerät über den Geräteschlüssel aus dem
+  Report finden, Status und SSH über die Tailnet-IP, Freigeben, Entfernen. Noch **ungetestet**: Freigabe eines
+  wartenden Geräts, Headscale.
+
 ## v0.8.1 (2026-12-18)
 
 Fernzugang im ThinClientManager: Thin Clients im Tailnet finden, freigeben und entfernen.

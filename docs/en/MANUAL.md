@@ -551,7 +551,9 @@ the console.
    building the stick, the **OAuth-Client-ID** (Tailscale only) and the **Secret / API-Key**. Then
    **Speichern** (Save). The secret goes only into the vault (entry `Tailnet/API-Zugang`), never into
    `settings.json`.
-3. **Testen** (Test) shows how many devices are in the tailnet and how many are waiting for approval.
+3. **Testen** (Test) shows how many devices are in the tailnet and how many are waiting for approval. From
+   v0.8.2, **Testen** (and **Tailnet: Status**) warns if the OAuth client has more rights than **Devices: Core**,
+   for example `all`. Then create a new client with Devices: Core only and delete the old one.
 
 > **Caution, Headscale:** a Headscale API key has full admin rights over the whole server. It is kept only
 > in the vault, but whoever can open the vault can change everything in Headscale with it. Create the key

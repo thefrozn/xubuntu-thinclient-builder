@@ -378,6 +378,9 @@ thin client hardware.
   without errors, noted in the inventory. "Aus Tailnet entfernen" (remove from tailnet): device gone from the device
   list, port 22 over the tailnet IP no longer reachable afterwards, a new query reports "not found in the tailnet",
   log and inventory with timestamp. The existing tailnet rules (only `tcp:22` from admins to `tag:thinclient`) apply.
+- **v0.8.2, warning about the rights of the OAuth client:** `Test-Manager.ps1` (4 new checks): `devices:core` without
+  a warning, `all` and additional rights warn, read only warns, empty does not warn; the warning is in the log, the
+  secret is not. With the real token of the test tailnet (scope `all`) the warning appears.
 - **Not yet checked:** approving a waiting device (device approval is off in the test tailnet, the device was
   already approved), Headscale, the dialogs by a human.
 

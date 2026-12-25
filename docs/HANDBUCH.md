@@ -547,7 +547,9 @@ Freigeben, Entfernen und die Regeln gehen auch direkt im ThinClientManager, ohne
    (Tailscale) oder `https://headscale.example.com`, **Tags** wie beim Stick-Bau, die **OAuth-Client-ID**
    (nur Tailscale) und das **Secret** bzw. den **API-Key**. Dann **Speichern**.
    Das Secret kommt nur in den Tresor (Eintrag `Tailnet/API-Zugang`), nie in `settings.json`.
-3. **Testen** zeigt, wie viele Geräte im Tailnet sind und wie viele auf Freigabe warten.
+3. **Testen** zeigt, wie viele Geräte im Tailnet sind und wie viele auf Freigabe warten. Ab v0.8.2 warnt
+   **Testen** (und **Tailnet: Status**), wenn der OAuth-Client mehr Rechte hat als **Devices: Core**,
+   zum Beispiel `all`. Dann einen neuen Client nur mit Devices: Core anlegen und den alten löschen.
 
 > **Achtung, Headscale:** Ein API-Key von Headscale hat volle Admin-Rechte über den ganzen Server. Er liegt
 > nur im Tresor, aber wer den Tresor öffnen kann, kann damit alles in Headscale ändern. Den Key mit kurzer

@@ -14,11 +14,11 @@ One USB stick turns old PCs into RDP workstations for your office PC.
 [Install](docs/en/INSTALLATION.md) · [Docs](docs/en/README.md) · [Deutsch](README.md)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.1.jpg">
-  <img src="docs/bilder/hauptbild-v0.8.1.webp" width="960" alt="A thin client workstation: a monitor with the small thin client device next to it. The monitor shows the flow: Xubuntu starts, the logon to the office PC runs without input ("Willkommen, Max Muster", welcome), then the Windows desktop appears full screen.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/bilder/hauptbild-v0.8.2.jpg">
+  <img src="docs/bilder/hauptbild-v0.8.2.webp" width="960" alt="A thin client workstation: a monitor with the small thin client device next to it. The monitor shows the flow: Xubuntu starts, the logon to the office PC runs without input ("Willkommen, Max Muster", welcome), then the Windows desktop appears full screen.">
 </picture>
 
-New in v0.8.1: approve and remove thin clients in the tailnet right in the ThinClientManager, tailnet rules at the push of a button. [Changelog](CHANGELOG.md)
+New in v0.8.2: tailnet access tested against the real Tailscale, warning if the OAuth client has more rights than needed. [Changelog](CHANGELOG.md)
 
 ## Try it
 

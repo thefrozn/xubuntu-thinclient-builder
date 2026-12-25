@@ -403,11 +403,12 @@ if ($cli) {
     function Invoke-TcmTailnetApi {
         param([string]$Method, [string]$Url, [string]$Token, $Body, [string]$ContentType = 'application/json')
         [void]$script:Api.Add([pscustomobject]@{ Method = $Method; Url = $Url; Token = $Token; Body = $Body })
-        if ($Url -like '*/oauth/token') { return [pscustomobject]@{ access_token = 'tok-123'; expires_in = 3600 } }
+        if ($Url -like '*/oauth/token') { return [pscustomobject]@{ access_token = 'tok-123'; expires_in = 3600; scope = $script:ApiScope } }
         if ($Url -like '*/tailnet/-/devices') { return [pscustomobject]@{ devices = $script:ApiDevices } }
         if ($Url -like '*/api/v1/node') { return [pscustomobject]@{ nodes = @([pscustomobject]@{ id = '7'; name = 'tc-tail-01'; givenName = 'tc-tail-01'; ipAddresses = @('100.101.102.103'); nodeKey = $nkT; online = $true; tags = @('tag:thinclient') }) } }
         return $null
     }
+    $script:ApiScope = 'devices:core'
     $secT = 'tskey-client-TESTSECRET-' + [guid]::NewGuid().ToString('N')
     $sT = Read-TcmSettings $VP
     Check 'Einstellungen: Tailnet-Standard (Tailscale, tag:thinclient)' ($sT.Tailnet.Server -eq '' -and $sT.Tailnet.Tags -eq 'tag:thinclient')
@@ -422,7 +423,14 @@ if ($cli) {
     $stTs = Get-TcmTailnetState -Paths $VP -Settings $sT -Hostname 'tc-tail-01'
     $tokCall = @($script:Api | Where-Object { $_.Url -like '*/oauth/token' })[0]
     Check 'Tailscale: OAuth-Token per POST mit Client-ID, Secret aus dem Tresor, client_credentials' ($tokCall.Method -eq 'POST' -and $tokCall.Url -eq 'https://api.tailscale.com/api/v2/oauth/token' -and $tokCall.Body.client_id -eq 'kXYZ123' -and $tokCall.Body.client_secret -eq $secT -and $tokCall.Body.grant_type -eq 'client_credentials')
-    Check 'Tailscale: Geraeteliste mit dem Token' (@($script:Api | Where-Object { $_.Url -eq 'https://api.tailscale.com/api/v2/tailnet/-/devices' -and $_.Token -eq 'tok-123' }).Count -eq 1)
+    Check 'Scope devices:core: gemerkt, keine Warnung' ($script:TcmTailnetScope -eq 'devices:core' -and -not (Get-TcmTailnetScopeWarning $script:TcmTailnetScope))
+    Check 'Scope-Warnung: all und zusaetzliche Rechte -> zu viele Rechte' ((Get-TcmTailnetScopeWarning 'all') -like '*mehr Rechte als nötig*' -and (Get-TcmTailnetScopeWarning 'devices:core policy_file') -like '*mehr Rechte*')
+    Check 'Scope-Warnung: nur lesen -> Freigeben/Entfernen gehen nicht; leer -> keine Warnung' ((Get-TcmTailnetScopeWarning 'devices:core:read') -like '*nur lesen*' -and -not (Get-TcmTailnetScopeWarning '') -and -not (Get-TcmTailnetScopeWarning 'devices:core:read devices:core'))
+    $script:ApiScope = 'all'
+    [void](Get-TcmTailnetToken (Get-TcmTailnetConfig $sT))
+    Check 'Token mit Scope all: Warnung im Log, Secret nicht' ($script:TcmTailnetScope -eq 'all' -and ([IO.File]::ReadAllText($script:TcLogFile)) -match 'Tailnet: Der OAuth-Client hat mehr Rechte')
+    $script:ApiScope = 'devices:core'
+    Check 'Tailscale: Geraeteliste mit dem Token'(@($script:Api | Where-Object { $_.Url -eq 'https://api.tailscale.com/api/v2/tailnet/-/devices' -and $_.Token -eq 'tok-123' }).Count -eq 1)
     Check 'Zuordnung ueber den Geraeteschluessel aus dem Report' ($stTs.Found.Match -eq 'nodekey' -and $stTs.Found.Device.Id -eq 'nT1')
     $invT = Read-TcmInventory $VP 'tc-tail-01'
     Check 'Inventar: Stand im Tailnet mit Zeitstempel (wartet auf Freigabe)' ($invT.Tailnet.Found -and -not $invT.Tailnet.Authorized -and $invT.Tailnet.Ip -eq '100.101.102.103' -and $invT.Tailnet.At)
