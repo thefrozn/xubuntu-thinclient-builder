@@ -790,3 +790,13 @@ Letzte Aktualisierung: 2026-12-18 (v0.8.1: Tailnet im ThinClientManager)
   **Offen:** echter Test gegen Tailscale-API (OAuth-Client vom Auftraggeber nötig), Headscale, Geräte-Freigabe.
   **Veröffentlicht als Pre-Release v0.8.1** (Commit 37a223c, ZIP sha256 219217c9…de22d, 115 Dateien, Digest auf GitHub
   geprüft, Test-PrivateData -History -Online und -Online OK). Shell-Tests nicht neu gelaufen (src/payload unverändert).
+  **Live-Test v0.8.1 gegen Tailscale (2026-12-25, Auftraggeber: „Die Tailscale Instanz ist für dich zum Testen“):**
+  OAuth-Client lokal außerhalb des Repos (Datei mit `client-id:`/`client-secret:`). Test-Tresor im Scratchpad,
+  Report-Ordner als Kopie importiert (Stick unverändert). Gefunden über nodekey, Erreichbarkeit über Tailnet-IP,
+  Status + SSH über Tailnet OK, Freigeben (API OK), Entfernen OK (Gerät weg, Port 22 zu, Abfrage „nicht gefunden“).
+  Test-VM danach gestoppt; sie ist nicht mehr im Tailnet (Auth-Key vom Stick ist im Tailnet nicht mehr gelistet,
+  ein erneuter Join braucht einen neuen Key). Geräte-Freigabe im Test-Tailnet: aus (per API gelesen).
+  **Befund:** Der OAuth-Client des Auftraggebers hat Scope `all` statt nur `devices:core` (Token-Antwort). Der
+  Manager prüft den Scope nicht. Vorschlag an den Auftraggeber: Client mit nur Devices: Core neu anlegen; optional
+  Warnung im Manager bei zu weitem Scope.
+  **Offen:** Freigabe eines wartenden Geräts, Headscale, Screenshot für diesen Test.

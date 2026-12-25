@@ -370,8 +370,16 @@ thin client hardware.
 
   ![ThinClientManager v0.8.1: settings, tailnet section](../bilder/manager-tailnet.png)
 
-- **Not yet checked:** against the real Tailscale API with an OAuth client (lookup, approve, remove), connecting
-  via the tailnet IP from the ThinClientManager, Headscale, the dialogs by a human.
+- **Against the real Tailscale (2026-12-25, test tailnet, OAuth client, VM from the v0.8.0 test):** functions of the
+  ThinClientManager with a separate test vault. Secret in the vault, token fetched via OAuth (valid for 1 hour).
+  Report folder (a copy) imported; the device is found by the node key from the report (tagged, approved, online).
+  Reachability: LAN address set to an invalid one, the tailnet IP is used. Status query and SSH as `admin` over the
+  tailnet IP with key and known_hosts from the vault: works. "Im Tailnet freigeben" (approve in tailnet): API call
+  without errors, noted in the inventory. "Aus Tailnet entfernen" (remove from tailnet): device gone from the device
+  list, port 22 over the tailnet IP no longer reachable afterwards, a new query reports "not found in the tailnet",
+  log and inventory with timestamp. The existing tailnet rules (only `tcp:22` from admins to `tag:thinclient`) apply.
+- **Not yet checked:** approving a waiting device (device approval is off in the test tailnet, the device was
+  already approved), Headscale, the dialogs by a human.
 
 ### Vault, inventory, import from stick (v0.6.0)
 

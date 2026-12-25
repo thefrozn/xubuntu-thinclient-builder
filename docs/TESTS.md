@@ -365,8 +365,17 @@ ist v0.3.2 noch nicht getestet.
 
   ![ThinClientManager v0.8.1: Einstellungen, Bereich Tailnet](bilder/manager-tailnet.png)
 
-- **Noch nicht geprüft:** gegen das echte Tailscale-API mit einem OAuth-Client (Abfrage, Freigabe, Entfernen),
-  Verbinden über die Tailnet-IP aus dem ThinClientManager, Headscale, die Dialoge durch einen Menschen.
+- **Gegen das echte Tailscale (2026-12-25, Test-Tailnet, OAuth-Client, VM aus dem v0.8.0-Test):** Funktionen des
+  ThinClientManagers mit einem eigenen Test-Tresor. Secret im Tresor, Token per OAuth geholt (1 Stunde gültig).
+  Report-Ordner (Kopie) übernommen; das Gerät wird über den Geräteschlüssel aus dem Report gefunden (getaggt,
+  freigegeben, online). Erreichbarkeit: LAN-Adresse ungültig gesetzt, die Tailnet-IP wird genommen. Status-Abfrage
+  und SSH als `admin` über die Tailnet-IP mit Schlüssel und known_hosts aus dem Tresor: geht. „Im Tailnet freigeben“:
+  API-Aufruf ohne Fehler, im Inventar vermerkt. „Aus Tailnet entfernen“: Gerät aus der Geräteliste verschwunden,
+  Port 22 über die Tailnet-IP danach nicht mehr erreichbar, erneute Abfrage meldet „nicht im Tailnet gefunden“,
+  Protokoll und Inventar mit Zeitstempel. Die vorhandenen Tailnet-Regeln (nur `tcp:22` von Admins zu
+  `tag:thinclient`) gelten.
+- **Noch nicht geprüft:** Freigabe eines wartenden Geräts (im Test-Tailnet ist die Geräte-Freigabe aus, das Gerät war
+  schon freigegeben), Headscale, die Dialoge durch einen Menschen.
 
 ### Tresor, Inventar, Übernahme vom Stick (v0.6.0)
 
