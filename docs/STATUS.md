@@ -808,3 +808,7 @@ Letzte Aktualisierung: 2026-12-25 (v0.8.2: Live-Test Tailscale, Warnung zu OAuth
   PS-Tests grün (5.1, Test-Manager auch 7), echtes Token (Scope `all`) → Warnung. Doku DE/EN: Handbuch,
   Fehlerbehebung (2 Zeilen), TESTS, CHANGELOG, README „Neu in v0.8.2“. Hauptbild v0.8.2, v0.6.0 entfernt (letzte 4:
   v0.7.0, v0.8.0, v0.8.1, v0.8.2), LIZENZEN.md auf alle Hauptbilder erweitert.
+  **Veröffentlicht als Pre-Release v0.8.2** (Commit e66de98, ZIP sha256 6164922c…f50a6, 115 Dateien, Digest auf GitHub
+  geprüft, Test-PrivateData -History -Online und -Online OK). Shell-Tests nicht neu gelaufen (src/payload unverändert).
+  **Empfehlung an den Auftraggeber:** OAuth-Client mit Scope `all` durch einen mit nur Devices: Core ersetzen;
+  die lokale Datei mit dem Klartext-Secret (außerhalb des Repos) nach den Tests löschen.
