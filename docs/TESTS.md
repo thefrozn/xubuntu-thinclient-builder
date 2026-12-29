@@ -377,6 +377,12 @@ ist v0.3.2 noch nicht getestet.
 - **v0.8.2, Warnung zu den Rechten des OAuth-Clients:** `Test-Manager.ps1` (4 neue Prüfungen): `devices:core` ohne
   Warnung, `all` und zusätzliche Rechte warnen, nur Lesen warnt, leer warnt nicht; die Warnung steht im Log, das
   Secret nicht. Mit dem echten Token des Test-Tailnets (Scope `all`) kommt die Warnung.
+- **v0.8.3, Tempo:** `tests/Bench-Manager.ps1` mit 200 erzeugten Geräten, Median, Windows PowerShell 5.1, lokale
+  Platte, v0.8.2 → v0.8.3: ein ausgeschaltetes Gerät prüfen 4188 → 1517 ms, 50 Geräte 4624 → 1608 ms, Inventar
+  963 → 652 ms, neue Reports suchen 1772 → 625 ms, Prüfsummen (800 Dateien) 511 → 219 ms, Abgleich ohne Änderung
+  1246 → 651 ms, erster Abgleich 6770 → 3874 ms (Einzelmessung). `Test-Manager.ps1`: 6 neue Prüfungen (Vorrang der
+  Adressen, ein Zeitlimit, Report-Felder). **Nicht geprüft:** Abgleich über ein echtes Netzlaufwerk, Einfrieren
+  bei weggefallenem Netzlaufwerk (nur der Code ist geprüft), echte Thin Clients.
 - **Noch nicht geprüft:** Freigabe eines wartenden Geräts (im Test-Tailnet ist die Geräte-Freigabe aus, das Gerät war
   schon freigegeben), Headscale, die Dialoge durch einen Menschen.
 

@@ -4,7 +4,7 @@
 > `RECHERCHE.md` (geprüfte Fakten und offene Punkte) und `ARCHITEKTUR.md` (Entscheidungen).
 > Nach jedem Arbeitsschritt diese Datei aktualisieren.
 
-Letzte Aktualisierung: 2026-12-25 (v0.8.2: Live-Test Tailscale, Warnung zu OAuth-Rechten)
+Letzte Aktualisierung: 2026-12-29 (v0.8.3: Tempo)
 
 ## Umgebung (Rechner des Auftraggebers)
 - Windows 11 Pro, PowerShell 7.7 (das Skript muss trotzdem unter 5.1 laufen), Git 2.56.
@@ -813,3 +813,11 @@ Letzte Aktualisierung: 2026-12-25 (v0.8.2: Live-Test Tailscale, Warnung zu OAuth
   **Entscheidung Auftraggeber (2026-12-26):** Der OAuth-Client mit Scope `all` bleibt; das Test-Tailnet ist nur für
   Tests da. Die Manager-Warnung erscheint dort deshalb bei jedem Test, das ist erwartet. Für echte Kunden-Tailnets
   bleibt die Empfehlung: nur Devices: Core (Write) mit dem Thin-Client-Tag.
+- **v0.8.3 Tempo (2026-12-29, Auftraggeber: Performance-Engpässe suchen, beheben, messen).** Datenbank und
+  Web-Frontend gibt es nicht; geprüft wurden die Entsprechungen. Geändert: `Test-TcReach` (alle Adressen parallel,
+  Vorrang bleibt), `Get-TcFields` ersetzt `Get-TcField` (Report einmal zerlegen), `Get-TcmFileHash`,
+  `Copy-TcmFileAtomic`, Laufwerks-Timer ohne Netzlaufwerke, ZIP ohne Test-Screenshots und alte Hauptbilder.
+  Gemessen und unauffällig gelassen: Tresor-Aufruf (77 ms), Suchfeld (69 ms bei 200 Geräten), Fensterstart, Handles.
+  Bewusst nicht geändert: Der Abgleich liest weiter jede zentrale Datei für die Prüfsumme (Zeitstempel-Cache wäre
+  schneller, könnte aber Änderungen übersehen); Status, Logs und Abgleich laufen im Fenster-Thread (blockieren kurz).
+  Messwerte in TESTS.md, Werkzeug `tests/Bench-Manager.ps1`. Hauptbild v0.8.3, v0.7.0 entfernt.

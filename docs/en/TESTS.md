@@ -381,6 +381,12 @@ thin client hardware.
 - **v0.8.2, warning about the rights of the OAuth client:** `Test-Manager.ps1` (4 new checks): `devices:core` without
   a warning, `all` and additional rights warn, read only warns, empty does not warn; the warning is in the log, the
   secret is not. With the real token of the test tailnet (scope `all`) the warning appears.
+- **v0.8.3, speed:** `tests/Bench-Manager.ps1` with 200 generated devices, median, Windows PowerShell 5.1, local disk,
+  v0.8.2 → v0.8.3: checking one switched-off device 4188 → 1517 ms, 50 devices 4624 → 1608 ms, inventory
+  963 → 652 ms, looking for new reports 1772 → 625 ms, checksums (800 files) 511 → 219 ms, sync without changes
+  1246 → 651 ms, first sync 6770 → 3874 ms (single run). `Test-Manager.ps1`: 6 new checks (address priority, one
+  time limit, report fields). **Not checked:** sync over a real network drive, freezing when a network drive is gone
+  (only the code is checked), real thin clients.
 - **Not yet checked:** approving a waiting device (device approval is off in the test tailnet, the device was
   already approved), Headscale, the dialogs by a human.
 

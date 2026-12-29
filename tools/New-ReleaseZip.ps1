@@ -16,7 +16,10 @@ $top = 'ThinClientManager'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $zip = Join-Path $OutDir "$name.zip"
 $parts = @('Build-ThinClientStick.ps1', 'ThinClientManager.ps1', 'Stick-erstellen.cmd', 'src', 'docs', 'README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'CLA.md', 'CONTRIBUTING.md')
-$excl = @(':(exclude)docs/STATUS.md', ':(exclude)docs/RECHERCHE.md', ':(exclude)docs/ANFORDERUNGEN.md')
+$excl = @(':(exclude)docs/STATUS.md', ':(exclude)docs/RECHERCHE.md', ':(exclude)docs/ANFORDERUNGEN.md',
+    # Beleg-Screenshots der Tests und Hauptbilder alter Versionen: mehr als die Haelfte der Downloadgroesse, stehen auf GitHub
+    ':(exclude)docs/bilder/test-[!l]*', ':(exclude)docs/bilder/v*-pruefung.json')
+$excl += @(git -C $root ls-files 'docs/bilder/hauptbild-v*' | Where-Object { $_ -notlike "*hauptbild-v$ver.*" } | ForEach-Object { ":(exclude)$_" })
 git -C $root archive --format=zip --prefix="$top/app/" -o $zip HEAD -- @parts @excl
 if ($LASTEXITCODE) { throw 'git archive fehlgeschlagen' }
 

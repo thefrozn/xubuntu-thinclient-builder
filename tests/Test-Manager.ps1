@@ -696,6 +696,23 @@ if ($cli) {
     Check 'Tresor im zentralen Ordner: kein Klartext' (-not ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $vc 'data\tresor.kdbx'))) -match 'geheim-|admin'))
 }
 
+# ------------------------------------------------------------------ Erreichbarkeit und Report-Felder (Tempo, gleiche Ergebnisse)
+Write-Host "`n== Erreichbarkeit parallel, Report-Felder"
+$ls = [Net.Sockets.TcpListener]::Create(0); $ls.Start(); $lp = $ls.LocalEndpoint.Port
+try {
+    $mk = { param($id, $ip, $ts) [pscustomobject]@{ Id = $id; Ip = $ip; TailnetIp = $ts } }
+    $re = Test-TcReach -SshPort $lp -TimeoutMs 1000 -Clients @((& $mk 'localhost' '127.0.0.1' '127.0.0.2'), (& $mk 'tc-gibt-es-nicht-x9' '192.0.2.1' '127.0.0.3'), (& $mk 'tc-gibt-es-nicht-x8' '127.0.0.1' ''))
+    Check 'Alle Adressen offen: die LAN-IP hat Vorrang' ($re['localhost'].ok -and $re['localhost'].addr -eq '127.0.0.1')
+    Check 'LAN-IP und Name tot: Tailnet-IP' ($re['tc-gibt-es-nicht-x9'].ok -and $re['tc-gibt-es-nicht-x9'].addr -eq '127.0.0.3')
+    $re = Test-TcReach -SshPort $lp -TimeoutMs 1000 -Clients @((& $mk 'localhost' '192.0.2.1' '127.0.0.2'))
+    Check 'LAN-IP tot, Name und Tailnet-IP offen: der Name hat Vorrang' ($re['localhost'].ok -and $re['localhost'].addr -eq 'localhost') $re['localhost'].addr
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $re = Test-TcReach -SshPort $lp -TimeoutMs 1000 -Clients @((& $mk 'tc-gibt-es-nicht-x9' '192.0.2.1' '192.0.2.2'))
+    Check "Geraet aus: ein Zeitlimit fuer alle Adressen, nicht drei ($($sw.ElapsedMilliseconds) ms)" (-not $re['tc-gibt-es-nicht-x9'].ok -and $sw.ElapsedMilliseconds -lt 1900)
+} finally { $ls.Stop() }
+$ft = Get-TcFields "Datum   : 2026-12-01 10:00:00`r`nSeriennummer      : `r`nCPU : X`r`nCPU : Y`r`ncpu : z`r`nTerminal (user) : an: ja  `r`n   Eingerueckt : 1"
+Check 'Report-Felder: Wert mit Doppelpunkt, leeres Feld, erster Treffer, Gross/klein' ($ft['Datum'] -eq '2026-12-01 10:00:00' -and $ft['Seriennummer'] -eq '' -and $ft['CPU'] -ceq 'X' -and $ft['cpu'] -ceq 'z' -and $ft['Terminal (user)'] -eq 'an: ja' -and $null -eq $ft['Eingerueckt'])
+Check 'Timer fragt keine Netzlaufwerke ab' ([IO.File]::ReadAllText((Join-Path $repo 'ThinClientManager.ps1')) -match "GetDrives\(\) \| Where-Object \{ \`$_\.DriveType -ne 'Network' \}")
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "`n$fail Test(s) fehlgeschlagen" -ForegroundColor Red; exit 1 }
 Write-Host "`nAlle Tests bestanden" -ForegroundColor Green

@@ -297,10 +297,16 @@ function Get-TcVncScript {
     return (Get-TcToolScript -Template $script:VncScript -ToolName 'thinclient-vnc.sh' -Dir $Dir)
 }
 
-function Get-TcField([string]$Text, [string]$Name) {
+function Get-TcFields([string]$Text) {
+    <# Alle Felder "Name : Wert" eines Reports als Tabelle (Gross/klein genau, erster Treffer gilt, fehlt = $null).
+       Einmal je Report aufrufen: ein Funktionsaufruf je Feld war bei vielen Geraeten der groesste Zeitanteil. #>
     # [ \t] statt \s: ein leeres Feld darf nicht in die naechste Zeile greifen (z. B. Seriennummer leer)
-    $m = [regex]::Match($Text, '(?m)^' + [regex]::Escape($Name) + '[ \t]*:[ \t]*(.*?)[ \t]*\r?$')
-    if ($m.Success) { return $m.Groups[1].Value } else { return '' }
+    $h = New-Object Collections.Hashtable
+    foreach ($m in [regex]::Matches($Text, '(?m)^([^:\r\n]*?)[ \t]*:[ \t]*(.*?)[ \t]*\r?$')) {
+        $g = $m.Groups; $k = $g[1].Value
+        if (-not $h.ContainsKey($k)) { $h[$k] = $g[2].Value }
+    }
+    return $h
 }
 
 function Get-TcClients {
@@ -311,8 +317,8 @@ function Get-TcClients {
     foreach ($d in Get-ChildItem -LiteralPath $Root -Directory | Sort-Object Name) {
         $rep = ''; $sta = ''
         $rf = Join-Path $d.FullName 'report.txt'; $sf = Join-Path $d.FullName 'status.txt'
-        if (Test-Path -LiteralPath $rf) { $rep = [IO.File]::ReadAllText($rf, [Text.Encoding]::UTF8) }
-        if (Test-Path -LiteralPath $sf) { $sta = [IO.File]::ReadAllText($sf, [Text.Encoding]::UTF8) }
+        if ([IO.File]::Exists($rf)) { $rep = [IO.File]::ReadAllText($rf, [Text.Encoding]::UTF8) }
+        if ([IO.File]::Exists($sf)) { $sta = [IO.File]::ReadAllText($sf, [Text.Encoding]::UTF8) }
         $first = (($sta -split "`r?`n") | Select-Object -First 1)
         if ($null -eq $first) { $first = '' }
         $state = 'unbekannt'
@@ -321,22 +327,23 @@ function Get-TcClients {
         elseif ($first -match '^INSTALLIERT, ABER') { $state = 'warnung' }
         elseif ($first -match '^FEHLGESCHLAGEN') { $state = 'fehler' }
         elseif ($first -match '^INSTALLATION LAEUFT') { $state = 'abgebrochen' }
-        $ip = (Get-TcField $rep 'IP-Adresse (LAN)') -replace '\s.*$', ''
+        $fld = Get-TcFields $rep
+        $ip = ([string]$fld['IP-Adresse (LAN)']) -replace '\s.*$', ''
         if ($ip -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') { $ip = '' }
-        $date = Get-TcField $rep 'Datum'
+        $date = [string]$fld['Datum']
         $dm = [regex]::Match($date, '^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})')
         if ($dm.Success) { $date = '{0}.{1}.{2} {3}' -f $dm.Groups[3].Value, $dm.Groups[2].Value, $dm.Groups[1].Value, $dm.Groups[4].Value }
         $ver = ''
-        $vm = [regex]::Match((Get-TcField $rep 'Stick-Build'), 'Builder v([0-9][0-9.]*)')
+        $vm = [regex]::Match(([string]$fld['Stick-Build']), 'Builder v([0-9][0-9.]*)')
         if ($vm.Success) { $ver = $vm.Groups[1].Value }
-        $ro = (Get-TcField $rep 'Nur-Lesen-Modus') -match '^EIN'
-        $tsIp = Get-TcField $rep 'Tailnet-IP'                       # Fernzugang ueber Tailscale (ab v0.8.0)
+        $ro = ([string]$fld['Nur-Lesen-Modus']) -match '^EIN'
+        $tsIp = [string]$fld['Tailnet-IP']                       # Fernzugang ueber Tailscale (ab v0.8.0)
         if ($tsIp -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') { $tsIp = '' }
-        $model = ((Get-TcField $rep 'Hersteller') + ' ' + (Get-TcField $rep 'Modell')).Trim()
+        $model = (([string]$fld['Hersteller']) + ' ' + ([string]$fld['Modell'])).Trim()
         $list += [pscustomobject]@{
             Id       = $d.Name
             Path     = $d.FullName
-            Login    = (Test-Path -LiteralPath (Join-Path $d.FullName 'admin_ed25519') -PathType Leaf)
+            Login    = ([IO.File]::Exists((Join-Path $d.FullName 'admin_ed25519')))
             State    = $state
             StateText = $first.Trim()
             Date     = $date
@@ -344,9 +351,9 @@ function Get-TcClients {
             Ip       = $ip
             ReadOnly = $ro
             TailnetIp = $tsIp
-            Tailscale = Get-TcField $rep 'Tailscale'
+            Tailscale = [string]$fld['Tailscale']
             Model    = $model
-            HasErrorLog = (Test-Path -LiteralPath (Join-Path $d.FullName 'logs\FEHLER.txt'))
+            HasErrorLog = ([IO.File]::Exists((Join-Path $d.FullName 'logs\FEHLER.txt')))
         }
     }
     return , $list
@@ -483,7 +490,7 @@ function Resolve-TcLogFile {
 }
 
 function Test-TcReach {
-    <# Prueft parallel TCP-Port 22: zuerst die IP aus dem Report, dann den Geraetenamen, zuletzt die Tailnet-IP (Fernzugang). #>
+    <# Prueft parallel TCP-Port 22. Vorrang: IP aus dem Report, dann Geraetename, zuletzt Tailnet-IP (Fernzugang). #>
     param([Parameter(Mandatory)]$Clients, [int]$TimeoutMs = 1500, [int]$SshPort = 22)
     $res = @{}
     if ($env:TC_UEBERSICHT_DEMO_REACH) {     # nur fuer Screenshots: diese Geraete gelten als erreichbar
@@ -491,23 +498,36 @@ function Test-TcReach {
         foreach ($c in $Clients) { $ok = $demo -contains $c.Id; $res[$c.Id] = @{ id = $c.Id; ok = $ok; addr = $(if ($ok) { $c.Ip } else { '' }); ip = $c.Ip } }
         return $res
     }
-    foreach ($round in 'ip', 'name', 'tailnet') {
-        $jobs = @()
-        foreach ($c in $Clients) {
-            if ($res.ContainsKey($c.Id) -and $res[$c.Id].ok) { continue }
-            $a = switch ($round) { 'ip' { $c.Ip } 'name' { $c.Id } default { if ($c.PSObject.Properties['TailnetIp']) { $c.TailnetIp } else { '' } } }
-            if (-not $a -or $a -notmatch '^[A-Za-z0-9.-]+$') { continue }
-            $tcp = New-Object Net.Sockets.TcpClient
-            try { $task = $tcp.ConnectAsync($a, $SshPort) } catch { $tcp.Close(); continue }
-            $jobs += [pscustomobject]@{ C = $c; Tcp = $tcp; Task = $task; Addr = $a }
-        }
-        if ($jobs.Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($jobs | ForEach-Object Task), $TimeoutMs) } catch { } }
-        foreach ($j in $jobs) {
-            $ok = $j.Task.IsCompleted -and -not $j.Task.IsFaulted -and -not $j.Task.IsCanceled -and $j.Tcp.Connected
-            if ($ok -or -not $res.ContainsKey($j.C.Id)) { $res[$j.C.Id] = @{ id = $j.C.Id; ok = [bool]$ok; addr = $(if ($ok) { $j.Addr } else { '' }); ip = $j.C.Ip } }
-            $j.Tcp.Close()
-        }
+    # Alle Adressen gleichzeitig (ein ausgeschaltetes Geraet kostet ein Zeitlimit statt drei). Die Reihenfolge
+    # entscheidet weiterhin: eine spaetere Adresse gilt erst, wenn die davor gescheitert sind (oder Zeit um).
+    # IPs zuerst starten und ohne DNS: haengende Namensaufloesungen sollen sie nicht aufhalten.
+    $rank = @{ ip = 0; name = 1; tailnet = 2 }
+    $jobs = @(foreach ($kind in 'ip', 'tailnet', 'name') {
+            foreach ($c in $Clients) {
+                $a = switch ($kind) { 'ip' { $c.Ip } 'name' { $c.Id } default { if ($c.PSObject.Properties['TailnetIp']) { $c.TailnetIp } else { '' } } }
+                if (-not $a -or $a -notmatch '^[A-Za-z0-9.-]+$') { continue }
+                $tcp = New-Object Net.Sockets.TcpClient; $lit = $null
+                try { $task = $(if ([Net.IPAddress]::TryParse($a, [ref]$lit)) { $tcp.ConnectAsync($lit, $SshPort) } else { $tcp.ConnectAsync([string]$a, $SshPort) }) } catch { $tcp.Close(); continue }
+                [pscustomobject]@{ C = $c; Tcp = $tcp; Task = $task; Addr = $a; Rank = $rank[$kind] }
+            }
+        })
+    $open = @($jobs | Group-Object { $_.C.Id } | ForEach-Object { , @($_.Group | Sort-Object Rank) })
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($open.Count) {
+        $late = $sw.ElapsedMilliseconds -ge $TimeoutMs
+        $open = @(foreach ($g in $open) {
+                $hit = $null; $wait = $false
+                foreach ($j in $g) {
+                    if (-not $j.Task.IsCompleted) { if ($late) { continue }; $wait = $true; break }
+                    if ($j.Task.Status -eq 'RanToCompletion' -and $j.Tcp.Connected) { $hit = $j; break }
+                }
+                if ($wait) { , $g; continue }
+                $c = $g[0].C; $res[$c.Id] = @{ id = $c.Id; ok = [bool]$hit; addr = $(if ($hit) { $hit.Addr } else { '' }); ip = $c.Ip }
+            })
+        $tasks = @($open | ForEach-Object { $_ } | Where-Object { -not $_.Task.IsCompleted } | ForEach-Object { $_.Task })
+        if ($tasks.Count) { [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]$tasks, [int][Math]::Max(0, $TimeoutMs - $sw.ElapsedMilliseconds)) }
     }
+    foreach ($j in $jobs) { $j.Tcp.Close() }
     foreach ($c in $Clients) { if (-not $res.ContainsKey($c.Id)) { $res[$c.Id] = @{ id = $c.Id; ok = $false; addr = ''; ip = $c.Ip } } }
     return $res
 }

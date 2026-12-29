@@ -2,6 +2,21 @@
 
 Alle Versionen sind Vorabversionen. Downloads: [Releases](https://github.com/thefrozn/xubuntu-thinclient-builder/releases).
 
+## v0.8.3 (2026-12-29)
+
+Tempo: ThinClientManager und Übersichtsseite warten weniger. Keine neuen Funktionen.
+
+- **Erreichbarkeit:** LAN-IP, Gerätename und Tailnet-IP werden gleichzeitig geprüft statt nacheinander. Ein
+  ausgeschaltetes Gerät kostet noch etwa 1,5 s statt 4,2 s. Der Vorrang bleibt: LAN-IP, dann Name, dann Tailnet-IP.
+- **Inventar und Reports:** Mit 200 Geräten lädt das Inventar in etwa 0,65 s statt 0,96 s, die Suche nach neuen
+  Reports dauert 0,6 s statt 1,8 s.
+- **Abgleich mit dem zentralen Ordner:** etwa doppelt so schnell (gemessen mit 800 Dateien auf lokaler Platte).
+- **Behoben:** Der Manager fragte alle 3 Sekunden auch Netzlaufwerke ab. Ein nicht erreichbarer Server konnte das
+  Fenster dadurch einfrieren lassen.
+- **Kleinerer Download:** Die Beleg-Screenshots der Tests und alte Hauptbilder sind nicht mehr in der ZIP-Datei, sie
+  stehen auf GitHub.
+- Neu für Entwickler: `tests/Bench-Manager.ps1` misst diese Wege.
+
 ## v0.8.2 (2026-12-25)
 
 Tailnet-Zugang gegen das echte Tailscale getestet, Warnung bei zu weiten Rechten.

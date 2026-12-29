@@ -620,7 +620,7 @@ function Get-TcmClientDir { param([Parameter(Mandatory)]$Paths) Join-Path $Paths
 function ConvertFrom-TcmReport {
     <# report.txt -> Felder fuer das Inventar. #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
-    $f = { param($n) Get-TcField $Text $n }
+    $f = Get-TcFields $Text
     $lines = $Text -split "`r?`n"
     $hk = @()
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -629,31 +629,31 @@ function ConvertFrom-TcmReport {
             for ($j = $i + 1; $j -lt $lines.Count -and $lines[$j] -match '^\s{10,}(\S.*?)\s*$'; $j++) { $hk += $Matches[1] }
         }
     }
-    $date = & $f 'Datum'
+    $date = [string]$f['Datum']
     $iso = ''; $dm = [regex]::Match($date, '^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})')
     if ($dm.Success) { $iso = "$($dm.Groups[1].Value) $($dm.Groups[2].Value)" }
-    $ip = (& $f 'IP-Adresse (LAN)') -replace '\s.*$', ''
+    $ip = ([string]$f['IP-Adresse (LAN)']) -replace '\s.*$', ''
     if ($ip -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') { $ip = '' }
     $mac = ''; $nic = ''
-    $mm = [regex]::Match((& $f 'MAC-Adresse'), '^([0-9A-Fa-f:]{17})\s*\((.*)\)')
+    $mm = [regex]::Match(([string]$f['MAC-Adresse']), '^([0-9A-Fa-f:]{17})\s*\((.*)\)')
     if ($mm.Success) { $mac = $mm.Groups[1].Value.ToLower(); $nic = $mm.Groups[2].Value }
-    $ver = ''; $vm = [regex]::Match((& $f 'Stick-Build'), 'Builder v([0-9][0-9.]*)')
+    $ver = ''; $vm = [regex]::Match(([string]$f['Stick-Build']), 'Builder v([0-9][0-9.]*)')
     if ($vm.Success) { $ver = $vm.Groups[1].Value }
-    $akfp = ''; $am = [regex]::Match((& $f 'Admin-Schluessel'), 'SHA256:[A-Za-z0-9+/]+')
+    $akfp = ''; $am = [regex]::Match(([string]$f['Admin-Schluessel']), 'SHA256:[A-Za-z0-9+/]+')
     if ($am.Success) { $akfp = $am.Value }
     $cisco = @($lines | Where-Object { $_ -match '^Cisco' } | ForEach-Object { $_.Trim() }) -join '; '
     $ts = $null                                     # Fernzugang ueber Tailscale (ab v0.8.0)
-    if (& $f 'Tailscale') {
-        $tsIp = & $f 'Tailnet-IP'; if (-not (Test-TcmTailnetIp $tsIp)) { $tsIp = '' }
-        $nk = & $f 'Tailnet-Geraet'; if ($nk -notmatch '^nodekey:[0-9a-f]+$') { $nk = '' }
-        $ts = [pscustomobject]@{ Text = & $f 'Tailscale'; Server = & $f 'Tailnet-Server'; NodeKey = $nk; Ip = $tsIp }
+    if ([string]$f['Tailscale']) {
+        $tsIp = [string]$f['Tailnet-IP']; if (-not (Test-TcmTailnetIp $tsIp)) { $tsIp = '' }
+        $nk = [string]$f['Tailnet-Geraet']; if ($nk -notmatch '^nodekey:[0-9a-f]+$') { $nk = '' }
+        $ts = [pscustomobject]@{ Text = [string]$f['Tailscale']; Server = [string]$f['Tailnet-Server']; NodeKey = $nk; Ip = $tsIp }
     }
     [pscustomobject]@{
-        Hostname = & $f 'Hostname'; Ip = $ip; Mac = $mac; Nic = $nic; InstalledAt = $iso; DateText = $date
-        Hardware = [pscustomobject]@{ Vendor = & $f 'Hersteller'; Model = & $f 'Modell'; Serial = & $f 'Seriennummer'; Cpu = & $f 'CPU'; Ram = & $f 'RAM'; Disk = & $f 'Platte' }
-        Os = & $f 'Betriebssystem'; BootMode = & $f 'Bootmodus'; Version = $ver; Build = & $f 'Stick-Build'
-        Options = [pscustomobject]@{ Rdp = & $f 'RDP-Server'; RdpLogin = & $f 'RDP-Anmeldung'; RdpCert = & $f 'RDP-Zertifikat'; Terminal = & $f 'Terminal (user)'
-            ReadOnly = & $f 'Nur-Lesen-Modus'; Vnc = & $f 'Fernwartung (VNC)'; Updates = & $f 'Updates'; Cisco = $cisco }
+        Hostname = [string]$f['Hostname']; Ip = $ip; Mac = $mac; Nic = $nic; InstalledAt = $iso; DateText = $date
+        Hardware = [pscustomobject]@{ Vendor = [string]$f['Hersteller']; Model = [string]$f['Modell']; Serial = [string]$f['Seriennummer']; Cpu = [string]$f['CPU']; Ram = [string]$f['RAM']; Disk = [string]$f['Platte'] }
+        Os = [string]$f['Betriebssystem']; BootMode = [string]$f['Bootmodus']; Version = $ver; Build = [string]$f['Stick-Build']
+        Options = [pscustomobject]@{ Rdp = [string]$f['RDP-Server']; RdpLogin = [string]$f['RDP-Anmeldung']; RdpCert = [string]$f['RDP-Zertifikat']; Terminal = [string]$f['Terminal (user)']
+            ReadOnly = [string]$f['Nur-Lesen-Modus']; Vnc = [string]$f['Fernwartung (VNC)']; Updates = [string]$f['Updates']; Cisco = $cisco }
         Fingerprints = [pscustomobject]@{ HostKeys = @($hk); AdminKey = $akfp }
         Tailnet = $ts
     }
@@ -1229,19 +1229,20 @@ function Test-TcmPathReachable {
 function Get-TcmFileHash {
     param([Parameter(Mandatory)][string]$Path)
     $s = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
-    try { return (-join ([Security.Cryptography.SHA256]::Create().ComputeHash($s) | ForEach-Object { $_.ToString('x2') })) } finally { $s.Dispose() }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose(); $s.Dispose() }
 }
 
 function Copy-TcmFileAtomic {
     <# Kopiert erst in eine Temp-Datei neben dem Ziel und benennt dann um: andere sehen nie eine halbe Datei. #>
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
     $dir = Split-Path -Parent $Destination
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [void][IO.Directory]::CreateDirectory($dir)      # .NET statt Cmdlets: laeuft beim Abgleich je Datei
     $tmp = "$Destination.tmp-" + [guid]::NewGuid().ToString('N').Substring(0, 12)
     try {
         [IO.File]::Copy($Source, $tmp, $true)
-        if (Test-Path -LiteralPath $Destination) { [IO.File]::Replace($tmp, $Destination, [NullString]::Value) } else { [IO.File]::Move($tmp, $Destination) }
-    } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
+        if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($tmp, $Destination, [NullString]::Value) } else { [IO.File]::Move($tmp, $Destination) }
+    } finally { if ([IO.File]::Exists($tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
 }
 
 function Get-TcmLockInfo {
@@ -2505,7 +2506,8 @@ function Show-TcmMain {
     $timer.Add_Tick({
             & $script:Tcm.CleanKeys
             if ($script:TcBusy -or $script:Tcm.InTick -or [Windows.Forms.Form]::ActiveForm -ne $script:Tcm.Form) { return }
-            $sig = (@([IO.DriveInfo]::GetDrives() | ForEach-Object { "$($_.Name)$($_.IsReady)" }) -join ',')
+            # Netzlaufwerke auslassen: IsReady haengt bei nicht erreichbarem Server und friert sonst das Fenster ein
+            $sig = (@([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -ne 'Network' } | ForEach-Object { "$($_.Name)$($_.IsReady)" }) -join ',')
             if ($sig -eq $script:Tcm.Drives) { return }
             $first = -not $script:Tcm.Drives; $script:Tcm.Drives = $sig
             if ($first) { return }
