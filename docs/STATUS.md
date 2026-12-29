@@ -821,3 +821,5 @@ Letzte Aktualisierung: 2026-12-29 (v0.8.3: Tempo)
   Bewusst nicht geändert: Der Abgleich liest weiter jede zentrale Datei für die Prüfsumme (Zeitstempel-Cache wäre
   schneller, könnte aber Änderungen übersehen); Status, Logs und Abgleich laufen im Fenster-Thread (blockieren kurz).
   Messwerte in TESTS.md, Werkzeug `tests/Bench-Manager.ps1`. Hauptbild v0.8.3, v0.7.0 entfernt.
+  **Veröffentlicht als Pre-Release v0.8.3** (Commit b8c6efd, ZIP sha256 c506d688…cbd32, 96 Dateien, 2,2 MB, Digest auf
+  GitHub geprüft, Test-PrivateData OK). Shell-Tests nicht neu gelaufen (src/payload unverändert).
